@@ -123,10 +123,15 @@ struct UsageStatementView: View {
     }
 
     private var footer: some View {
-        Text("RoyM音乐 v1.0 · 自签名个人使用版本")
+        Text("RoyM音乐 v\(appVersion) · 自签名个人使用版本")
             .font(LXFont.caption(11))
             .foregroundStyle(LXPalette.textTertiary)
             .frame(maxWidth: .infinity)
             .padding(.top, 4)
+    }
+
+    private var appVersion: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        ?? "1.1.0"
     }
 }

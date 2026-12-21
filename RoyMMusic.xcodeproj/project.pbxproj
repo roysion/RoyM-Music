@@ -10,6 +10,7 @@
 		A14320CAD843346032D37B01 /* AddSourceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4934EF09825ED4171B29BF2 /* AddSourceView.swift */; };
 		A35C47C86AD6F7EDF88475B0 /* AddToPlaylistSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7B6DE2EBB6C8F724C93F9D5 /* AddToPlaylistSheet.swift */; };
 		A27D75AE47F3576411AD717F /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A701828652B0A914711CC2B0 /* AppModel.swift */; };
+		A35008C32E3518B93890CAC1 /* AppUpdate.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE2AD6C0E66D40739BFE7847 /* AppUpdate.swift */; };
 		AEC4A27B2F6D174DB697ABC5 /* ArtworkView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A87E045A13D662FBCA364DED /* ArtworkView.swift */; };
 		A6AFC928D271B556391D38D7 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A22EBA3D165A23D9726BF938 /* Assets.xcassets */; };
 		A112F139D8B0C45B6CB840D3 /* Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA224FEA5CA19107EBB3BF48 /* Components.swift */; };
@@ -58,6 +59,7 @@
 		AC5123CA1B1DACCD7E9D740B /* Settings.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8DD425A7A56139272A87055 /* Settings.swift */; };
 		A94BFE583A72F19ED0B77BE3 /* SettingsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A21A4D97DC1BB58570363220 /* SettingsStore.swift */; };
 		AC53DD013AB80F8471A50444 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD621202DB7E5E5B91D9A0C6 /* SettingsView.swift */; };
+		A01A21EA1FAB412174BDD04D /* SharePresenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC62E59CB469AD117552877D /* SharePresenter.swift */; };
 		A17BE6AC6618BFC8ACDB6952 /* SourceClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00C816ABE065FCAF7989D17 /* SourceClient.swift */; };
 		A8CAF55F2B0925FB11E7DE1B /* SourceDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE78BDDEF47228369895F43A /* SourceDetailView.swift */; };
 		AFA6A9DB228B98B834765806 /* SourceGuideView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A103D5FF13E4BCB81B9E7E34 /* SourceGuideView.swift */; };
@@ -67,6 +69,8 @@
 		AB1746653B0A4E5A7BF58C5E /* Track.swift in Sources */ = {isa = PBXBuildFile; fileRef = A814562002D33E1FE61FCA1A /* Track.swift */; };
 		A3EA8175430A73A689C15F5D /* TrackPickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF23120D82CFA9E691E5C4C3 /* TrackPickerView.swift */; };
 		A41B9B396667666A2246992A /* TrackRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = AEC27B6FB44522B37077963D /* TrackRow.swift */; };
+		A8A3348D8FEB3F1FAB64EA7A /* UpdateCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9E89971856CAF05C31B5788 /* UpdateCard.swift */; };
+		A8DECBBABF6FF50FFB6BA7DA /* UpdateManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC317F8FE27EF2146691995A /* UpdateManager.swift */; };
 		A84EAC4A730BD1B70C847F1B /* UsageStatementView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1CDA955251532ED29A4D16F /* UsageStatementView.swift */; };
 		AA2AC836AC96FB4291EAF85F /* Utilities.swift in Sources */ = {isa = PBXBuildFile; fileRef = ADB86CB2EB3BD9350AFC98F0 /* Utilities.swift */; };
 /* End PBXBuildFile section */
@@ -75,6 +79,7 @@
 		A4934EF09825ED4171B29BF2 /* AddSourceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddSourceView.swift; sourceTree = "<group>"; };
 		A7B6DE2EBB6C8F724C93F9D5 /* AddToPlaylistSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddToPlaylistSheet.swift; sourceTree = "<group>"; };
 		A701828652B0A914711CC2B0 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
+		AE2AD6C0E66D40739BFE7847 /* AppUpdate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppUpdate.swift; sourceTree = "<group>"; };
 		A87E045A13D662FBCA364DED /* ArtworkView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArtworkView.swift; sourceTree = "<group>"; };
 		A22EBA3D165A23D9726BF938 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		AA224FEA5CA19107EBB3BF48 /* Components.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components.swift; sourceTree = "<group>"; };
@@ -124,6 +129,7 @@
 		A8DD425A7A56139272A87055 /* Settings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Settings.swift; sourceTree = "<group>"; };
 		A21A4D97DC1BB58570363220 /* SettingsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsStore.swift; sourceTree = "<group>"; };
 		AD621202DB7E5E5B91D9A0C6 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		AC62E59CB469AD117552877D /* SharePresenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharePresenter.swift; sourceTree = "<group>"; };
 		A00C816ABE065FCAF7989D17 /* SourceClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SourceClient.swift; sourceTree = "<group>"; };
 		AE78BDDEF47228369895F43A /* SourceDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SourceDetailView.swift; sourceTree = "<group>"; };
 		A103D5FF13E4BCB81B9E7E34 /* SourceGuideView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SourceGuideView.swift; sourceTree = "<group>"; };
@@ -133,6 +139,8 @@
 		A814562002D33E1FE61FCA1A /* Track.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Track.swift; sourceTree = "<group>"; };
 		AF23120D82CFA9E691E5C4C3 /* TrackPickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackPickerView.swift; sourceTree = "<group>"; };
 		AEC27B6FB44522B37077963D /* TrackRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackRow.swift; sourceTree = "<group>"; };
+		A9E89971856CAF05C31B5788 /* UpdateCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateCard.swift; sourceTree = "<group>"; };
+		AC317F8FE27EF2146691995A /* UpdateManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateManager.swift; sourceTree = "<group>"; };
 		A1CDA955251532ED29A4D16F /* UsageStatementView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsageStatementView.swift; sourceTree = "<group>"; };
 		ADB86CB2EB3BD9350AFC98F0 /* Utilities.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Utilities.swift; sourceTree = "<group>"; };
 		A13EDB705129E302797954BB /* ATTRIBUTION.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = ATTRIBUTION.md; sourceTree = "<group>"; };
@@ -184,6 +192,7 @@
 		ABF657CFE8769AAE6C0570C2 /* Models */ = {
 			isa = PBXGroup;
 			children = (
+				AE2AD6C0E66D40739BFE7847 /* AppUpdate.swift */,
 				A1BEDBD9AAD3246BDDD77BA2 /* LibraryModels.swift */,
 				A686773ACDE14ED6A5E3C215 /* MusicSource.swift */,
 				A8DD425A7A56139272A87055 /* Settings.swift */,
@@ -198,6 +207,7 @@
 				A0BBBCB187AEB78B9744AAA5 /* DiskStore.swift */,
 				A766D935108BE63DA7BB8C5F /* ImageCache.swift */,
 				A6E1447D0377343EFEDFF1B0 /* JSONTraversal.swift */,
+				AC62E59CB469AD117552877D /* SharePresenter.swift */,
 				ADB86CB2EB3BD9350AFC98F0 /* Utilities.swift */,
 			);
 			path = Core;
@@ -218,6 +228,7 @@
 				A21A4D97DC1BB58570363220 /* SettingsStore.swift */,
 				A00C816ABE065FCAF7989D17 /* SourceClient.swift */,
 				A27F8B78F3B39F83C7B94522 /* SourceRegistry.swift */,
+				AC317F8FE27EF2146691995A /* UpdateManager.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -252,6 +263,7 @@
 			isa = PBXGroup;
 			children = (
 				AEC27B6FB44522B37077963D /* TrackRow.swift */,
+				A9E89971856CAF05C31B5788 /* UpdateCard.swift */,
 			);
 			path = Components;
 			sourceTree = "<group>";
@@ -461,6 +473,7 @@
 				A14320CAD843346032D37B01 /* AddSourceView.swift in Sources */,
 				A35C47C86AD6F7EDF88475B0 /* AddToPlaylistSheet.swift in Sources */,
 				A27D75AE47F3576411AD717F /* AppModel.swift in Sources */,
+				A35008C32E3518B93890CAC1 /* AppUpdate.swift in Sources */,
 				AEC4A27B2F6D174DB697ABC5 /* ArtworkView.swift in Sources */,
 				A112F139D8B0C45B6CB840D3 /* Components.swift in Sources */,
 				A5E5D9739ECAE119F2B79339 /* DemoLibrary.swift in Sources */,
@@ -492,6 +505,7 @@
 				AC5123CA1B1DACCD7E9D740B /* Settings.swift in Sources */,
 				A94BFE583A72F19ED0B77BE3 /* SettingsStore.swift in Sources */,
 				AC53DD013AB80F8471A50444 /* SettingsView.swift in Sources */,
+				A01A21EA1FAB412174BDD04D /* SharePresenter.swift in Sources */,
 				A17BE6AC6618BFC8ACDB6952 /* SourceClient.swift in Sources */,
 				A8CAF55F2B0925FB11E7DE1B /* SourceDetailView.swift in Sources */,
 				AFA6A9DB228B98B834765806 /* SourceGuideView.swift in Sources */,
@@ -501,6 +515,8 @@
 				AB1746653B0A4E5A7BF58C5E /* Track.swift in Sources */,
 				A3EA8175430A73A689C15F5D /* TrackPickerView.swift in Sources */,
 				A41B9B396667666A2246992A /* TrackRow.swift in Sources */,
+				A8A3348D8FEB3F1FAB64EA7A /* UpdateCard.swift in Sources */,
+				A8DECBBABF6FF50FFB6BA7DA /* UpdateManager.swift in Sources */,
 				A84EAC4A730BD1B70C847F1B /* UsageStatementView.swift in Sources */,
 				AA2AC836AC96FB4291EAF85F /* Utilities.swift in Sources */,
 			);
@@ -640,7 +656,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0.0;
+				MARKETING_VERSION = 1.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.roym.music;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -668,7 +684,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0.0;
+				MARKETING_VERSION = 1.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.roym.music;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";

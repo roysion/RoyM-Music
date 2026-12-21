@@ -5,6 +5,7 @@ struct RootView: View {
     @EnvironmentObject private var settings: SettingsStore
     @EnvironmentObject private var player: PlaybackController
     @EnvironmentObject private var registry: SourceRegistry
+    @EnvironmentObject private var updates: UpdateManager
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -43,14 +44,20 @@ struct RootView: View {
             bottomDock
         }
         .overlay(alignment: .top) {
-            if let toast = app.toast {
-                ToastView(toast: toast)
-                    .padding(.top, 6)
-                    .transition(.move(edge: .top).combined(with: .opacity))
-                    .zIndex(10)
+            VStack(spacing: 8) {
+                if let update = updates.prompt {
+                    UpdateCard(update: update)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                }
+                if let toast = app.toast {
+                    ToastView(toast: toast)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                }
             }
+            .padding(.top, 6)
         }
         .animation(.spring(response: 0.4, dampingFraction: 0.86), value: app.toast)
+        .animation(.spring(response: 0.45, dampingFraction: 0.85), value: updates.prompt?.id)
         .sheet(isPresented: $app.isSettingsPresented) {
             SettingsView()
                 .environmentObject(app)
@@ -90,9 +97,15 @@ struct RootView: View {
         .task {
             await registry.refreshHealth()
         }
+        .task {
+            await app.updates.checkForUpdate(force: true)
+        }
         .onChange(of: scenePhase) { _, newPhase in
             guard newPhase == .active else { return }
-            Task { await registry.refreshHealth() }
+            Task {
+                await updates.checkForUpdate()
+                await registry.refreshHealth()
+            }
         }
         .ignoresSafeArea(.keyboard, edges: .bottom)
     }

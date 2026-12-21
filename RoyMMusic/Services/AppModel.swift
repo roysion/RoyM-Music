@@ -71,6 +71,7 @@ final class AppModel: ObservableObject {
     let player: PlaybackController
     let search: SearchService
     let lyrics: LyricsService
+    let updates: UpdateManager
 
     private var cancellables: Set<AnyCancellable> = []
     private var toastTask: Task<Void, Never>?
@@ -84,6 +85,7 @@ final class AppModel: ObservableObject {
         let player = PlaybackController(resolver: resolver, library: library, settings: settings)
         let search = SearchService(registry: registry)
         let lyrics = LyricsService(registry: registry)
+        let updates = UpdateManager()
 
         self.settings = settings
         self.registry = registry
@@ -93,6 +95,7 @@ final class AppModel: ObservableObject {
         self.player = player
         self.search = search
         self.lyrics = lyrics
+        self.updates = updates
 
         player.$errorMessage
             .dropFirst()
