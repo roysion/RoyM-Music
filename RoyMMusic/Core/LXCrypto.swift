@@ -102,11 +102,103 @@ enum LXCrypto {
         let message = LXBigUInt(data: input)
         return message.pow(exponent, mod: modulus).data(count: outputCount)
     }
+
+    /// RSA public-key encryption without padding, matching LX Music's mobile
+    /// `lx.utils.crypto.rsaEncrypt` behavior. The input is left-padded to the
+    /// modulus size before exponentiation.
+    static func rsaEncryptNoPadding(input: Data, publicKeyPEM: String) -> Data? {
+        guard let key = parseRSAPublicKey(publicKeyPEM) else { return nil }
+        guard input.count <= key.modulus.count else { return nil }
+        let modulus = LXBigUInt(data: key.modulus)
+        var padded = Data(repeating: 0, count: key.modulus.count - input.count)
+        padded.append(input)
+        let message = LXBigUInt(data: padded)
+        return message.pow(key.exponent, mod: modulus).data(count: key.modulus.count)
+    }
+
+    private static func parseRSAPublicKey(_ pem: String) -> (modulus: Data, exponent: UInt32)? {
+        let isPKCS1 = pem.contains("BEGIN RSA PUBLIC KEY")
+        let base64 = pem
+            .split(whereSeparator: { $0 == "\n" || $0 == "\r" })
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty && !$0.hasPrefix("-----") }
+            .joined()
+        guard let der = Data(base64Encoded: base64) else { return nil }
+
+        let keyDER: Data
+        if isPKCS1 {
+            keyDER = der
+        } else {
+            var outer = DERReader(data: der)
+            guard let sequence = outer.next(), sequence.tag == 0x30 else { return nil }
+            var inner = DERReader(data: sequence.value)
+            guard let algorithm = inner.next(), algorithm.tag == 0x30 else { return nil }
+            guard let bitString = inner.next(), bitString.tag == 0x03,
+                  bitString.value.count > 1 else { return nil }
+            keyDER = bitString.value.subdata(in: 1..<bitString.value.count)
+        }
+
+        var reader = DERReader(data: keyDER)
+        guard let sequence = reader.next(), sequence.tag == 0x30 else { return nil }
+        var fields = DERReader(data: sequence.value)
+        guard let modulusValue = fields.next(), modulusValue.tag == 0x02,
+              let exponentValue = fields.next(), exponentValue.tag == 0x02 else {
+            return nil
+        }
+        var modulus = modulusValue.value
+        while modulus.count > 1, modulus.first == 0 {
+            modulus.removeFirst()
+        }
+        var exponentBytes = exponentValue.value
+        while exponentBytes.count > 1, exponentBytes.first == 0 {
+            exponentBytes.removeFirst()
+        }
+        guard exponentBytes.count <= 4 else { return nil }
+        var exponent: UInt32 = 0
+        for byte in exponentBytes {
+            exponent = (exponent << 8) | UInt32(byte)
+        }
+        guard !modulus.isEmpty, exponent > 0 else { return nil }
+        return (modulus, exponent)
+    }
 }
 
 private extension Array where Element == UInt8 {
     var hexString: String {
         map { String(format: "%02x", $0) }.joined()
+    }
+}
+
+private struct DERReader {
+    let data: Data
+    var offset: Int = 0
+
+    mutating func next() -> (tag: UInt8, value: Data)? {
+        guard offset < data.count else { return nil }
+        let tag = data[offset]
+        offset += 1
+        guard offset < data.count else { return nil }
+        let firstLengthByte = data[offset]
+        offset += 1
+        let length: Int
+        if firstLengthByte & 0x80 == 0 {
+            length = Int(firstLengthByte)
+        } else {
+            let byteCount = Int(firstLengthByte & 0x7F)
+            guard byteCount > 0, byteCount <= 4, offset + byteCount <= data.count else {
+                return nil
+            }
+            var parsed = 0
+            for _ in 0..<byteCount {
+                parsed = (parsed << 8) | Int(data[offset])
+                offset += 1
+            }
+            length = parsed
+        }
+        guard offset + length <= data.count else { return nil }
+        let value = data.subdata(in: offset..<(offset + length))
+        offset += length
+        return (tag, value)
     }
 }
 

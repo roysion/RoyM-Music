@@ -33,8 +33,10 @@
 		A96FEE69FA40ACB1CC76AAB5 /* LibraryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A83E2678EC65D39DAA81DCDF /* LibraryView.swift */; };
 		A28CDDE99B39BF0EA29EFEF4 /* LocalMusicView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE79F0BD3FD4D1267EACF253 /* LocalMusicView.swift */; };
 		AAE308D44CC7F720D2B3A1F7 /* LXCrypto.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9814EE6D516811F45177E02 /* LXCrypto.swift */; };
+		A2E855D83789DBB06F1D3854 /* LXJSPrelude.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6C313575F46D7C51A2C64FB /* LXJSPrelude.swift */; };
 		A3D62842C1985132A84A6FB3 /* LXMusic.swift in Sources */ = {isa = PBXBuildFile; fileRef = A524793AA3EE3749A7F25CA7 /* LXMusic.swift */; };
 		ACADC2CFA22108A069CA6559 /* LXPlatformSearch.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC602E0707D5630835FDA688 /* LXPlatformSearch.swift */; };
+		A845AF975904C76C80DC5978 /* LXScriptRuntime.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2A5D42EB13D391B39A2261A /* LXScriptRuntime.swift */; };
 		AB1F6F353E9A7DA01EBB4C4A /* lyric_backlight.lrc in Resources */ = {isa = PBXBuildFile; fileRef = A59E2D2E3CA65DAAAF3B744F /* lyric_backlight.lrc */; };
 		ADBD163B9E67A3A5AB82A65C /* lyric_city_slowmo.lrc in Resources */ = {isa = PBXBuildFile; fileRef = A9302EA8A4B1A49D9CBF989B /* lyric_city_slowmo.lrc */; };
 		AC9C51A854043F8B8993A34B /* lyric_cloud_walk.lrc in Resources */ = {isa = PBXBuildFile; fileRef = A74657C095335B62DA2FB969 /* lyric_cloud_walk.lrc */; };
@@ -106,8 +108,10 @@
 		A83E2678EC65D39DAA81DCDF /* LibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryView.swift; sourceTree = "<group>"; };
 		AE79F0BD3FD4D1267EACF253 /* LocalMusicView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalMusicView.swift; sourceTree = "<group>"; };
 		A9814EE6D516811F45177E02 /* LXCrypto.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LXCrypto.swift; sourceTree = "<group>"; };
+		A6C313575F46D7C51A2C64FB /* LXJSPrelude.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LXJSPrelude.swift; sourceTree = "<group>"; };
 		A524793AA3EE3749A7F25CA7 /* LXMusic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LXMusic.swift; sourceTree = "<group>"; };
 		AC602E0707D5630835FDA688 /* LXPlatformSearch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LXPlatformSearch.swift; sourceTree = "<group>"; };
+		A2A5D42EB13D391B39A2261A /* LXScriptRuntime.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LXScriptRuntime.swift; sourceTree = "<group>"; };
 		A59E2D2E3CA65DAAAF3B744F /* lyric_backlight.lrc */ = {isa = PBXFileReference; lastKnownFileType = text; path = lyric_backlight.lrc; sourceTree = "<group>"; };
 		A9302EA8A4B1A49D9CBF989B /* lyric_city_slowmo.lrc */ = {isa = PBXFileReference; lastKnownFileType = text; path = lyric_city_slowmo.lrc; sourceTree = "<group>"; };
 		A74657C095335B62DA2FB969 /* lyric_cloud_walk.lrc */ = {isa = PBXFileReference; lastKnownFileType = text; path = lyric_cloud_walk.lrc; sourceTree = "<group>"; };
@@ -227,7 +231,9 @@
 				A701828652B0A914711CC2B0 /* AppModel.swift */,
 				A6E5AC65237D68F9F7478D2A /* DemoLibrary.swift */,
 				AC739E7DAAA7C3888FB60276 /* DownloadManager.swift */,
+				A6C313575F46D7C51A2C64FB /* LXJSPrelude.swift */,
 				AC602E0707D5630835FDA688 /* LXPlatformSearch.swift */,
+				A2A5D42EB13D391B39A2261A /* LXScriptRuntime.swift */,
 				AEF55A6EE1FDA871A32C4109 /* LibraryStore.swift */,
 				AC3F4A99630038242A16ADE4 /* LyricParser.swift */,
 				A01215914F9BD20A7965C50C /* LyricsService.swift */,
@@ -496,8 +502,10 @@
 				A96FEE69FA40ACB1CC76AAB5 /* LibraryView.swift in Sources */,
 				A28CDDE99B39BF0EA29EFEF4 /* LocalMusicView.swift in Sources */,
 				AAE308D44CC7F720D2B3A1F7 /* LXCrypto.swift in Sources */,
+				A2E855D83789DBB06F1D3854 /* LXJSPrelude.swift in Sources */,
 				A3D62842C1985132A84A6FB3 /* LXMusic.swift in Sources */,
 				ACADC2CFA22108A069CA6559 /* LXPlatformSearch.swift in Sources */,
+				A845AF975904C76C80DC5978 /* LXScriptRuntime.swift in Sources */,
 				A1184399CB11ABB837C76FAC /* LyricParser.swift in Sources */,
 				A4D65E724DDA4E4E93E1A0E4 /* LyricsPane.swift in Sources */,
 				AD411998CBEBB3C292617FB6 /* LyricsService.swift in Sources */,
