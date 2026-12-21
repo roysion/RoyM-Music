@@ -1,7 +1,7 @@
 # RoyM音乐 (RoyMMusic)
 
 一款参考洛雪音乐使用体验、面向 iOS 17+ 的原生 SwiftUI 音乐播放器。  
-**自签名个人使用** · 多音源聚合 · **洛雪 JS 自定义源** · 自动最优线路 · 原生硬解播放 · 应用内更新 · 歌词 · 歌单 · 离线下载 · 本地音乐
+**自签名个人使用** · 多音源聚合 · **洛雪 JS 自定义源** · 自动最优线路 · 原生硬解播放 · 每日精选 · 排行榜 · 音效 · 应用内更新 · 歌词 · 歌单 · 离线下载 · 本地音乐
 
 > RoyM音乐与洛雪音乐（LX Music）及其作者没有关联，也不是洛雪音乐的官方 iOS 版本。应用不内置音乐内容、音乐平台账号或受版权保护的内容。从 v1.2.0 起，为了兼容洛雪 JS 自定义源，应用内置了面向酷我、酷狗、QQ音乐、网易云音乐和咪咕音乐的搜索适配；只有在你导入并启用声明支持对应平台的 JS 自定义源后，应用才会请求这些搜索接口。
 
@@ -26,21 +26,27 @@ GitHub: [roysion/RoyM-Music](https://github.com/roysion/RoyM-Music) · [Actions]
 - **原生硬解播放**：音频播放直接使用 AVFoundation / AVPlayer 原生链路，由系统按设备硬件能力解码 MP3、AAC、FLAC 等格式，不引入软件解码器或基于 WebView 的播放器。（JavaScriptCore 只用于洛雪音源解析播放地址。）
 - **应用内更新**：启动或回到前台时查询 GitHub 最新 Release；检测到新版本会自动弹出顶部悬浮卡片，可直接下载最新 IPA，下载过程中显示实时进度条与百分比，下载完成后自动打开系统分享菜单，交给签名工具安装。
 - **歌词**：LRC 时间轴解析、逐行高亮、点击歌词跳转、翻译歌词展示（音源提供时）。歌曲没有自带歌词时，会调用 LRCLIB 开源歌词库补全同步歌词；可在设置中关闭在线歌词。
+- **两行卡拉OK歌词**：播放器封面下显示当前 / 下一行卡拉OK预览；全屏歌词支持逐字时间轴（增强 LRC 与 LRCLIB word-sync）、翻译和点击返回封面；LRCLIB 记录自带 words 时会逐字高亮。
+- **每日精选**：首页「今日精选」按本地日期每天 0 点切换主题（流行 / 经典 / 民谣 / 摇滚 / 粤语 / 治愈 / 都市），最近 7 天尽量不重复；可通过下拉刷新。
+- **排行榜**：聚合热歌 / 新歌 / 飙升 / 经典榜，以及 5 个平台的官方榜（酷我 4 个、其余平台 3 个，共 16 个官方榜；没有官方经典榜的平台使用聚合回退并明确标注）。
+- **音效与播放增强**：5 段 EQ 预设（标准 / 流行 / 摇滚 / 人声 / 重低音）、现场混响、3D 环绕、RMS 音量均衡、真实重叠交叉淡入淡出、睡眠定时（15 / 30 / 60 分钟或本曲结束）、16 段音频可视化、播放队列拖动排序、「下一首播放」。
+- **锁屏 / 灵动岛歌词**：通过 WidgetKit Live Activity 在锁屏和灵动岛显示当前 / 下一行歌词，可在设置中关闭。
 - **音乐库**：收藏、歌单、最近播放、离线下载、本地音乐导入。本地音乐从「文件」App 选择音频，复制到应用文档目录后离线播放。
+- **高级音乐库**：搜索可按音源、音质、时长筛选，并提供热门搜索；歌单可导入 / 导出 M3U 与 JSON；支持批量下载和本地 7 天收听报告；下载时缓存封面以便离线显示。
 - **下载**：把线上歌曲下载为本地文件；之后播放同一首歌时优先使用离线文件。
 - **外观**：系统 / 浅色 / 深色；六套主题色；自动跟随系统；设置与元数据本地持久化。
-- **隐私**：无账号、无广告、无第三方 SDK、无数据上报。网络请求发往你配置的 JSON 音源、洛雪 JS 脚本指定的地址、内置平台搜索接口（仅在启用对应 JS 音源时）、LRCLIB 歌词接口（可关闭），以及公开的 GitHub Releases 更新接口。
+- **隐私**：无账号、无广告、无第三方 SDK、无数据上报。网络请求发往你配置的 JSON 音源、洛雪 JS 脚本指定的地址、内置平台搜索接口（仅在启用对应 JS 音源时）、LRCLIB 歌词接口（可关闭），以及公开的 GitHub Releases 更新接口。音效、音量均衡、可视化与每周报告均在设备本地处理；锁屏 / 灵动岛歌词由系统 Live Activity 在本机显示。
 
 ## 界面结构
 
 | 标签 | 内容 |
 | --- | --- |
-| 首页 | 发现页、问候、搜索入口、今日精选、为你推荐、新歌速递、最近播放、快捷入口、音源状态 |
-| 搜索 | 已启用音源聚合搜索、最近搜索、失败音源详情、结果列表（多源标记） |
-| 音乐库 | 歌单、收藏、最近播放、下载、本地音乐 |
+| 首页 | 发现页、每日主题、问候、搜索入口、排行榜、今日精选、为你推荐、新歌速递、最近播放、快捷入口、音源状态 |
+| 搜索 | 已启用音源聚合搜索、热门搜索、音源 / 音质 / 时长筛选、失败音源详情、结果列表（多源标记） |
+| 音乐库 | 歌单、收藏、最近播放、下载、本地音乐、M3U / JSON 导入导出、批量下载、本周收听报告 |
 | 音源 | 洛雪 JS 音源入口与管理、JSON 音源自动选路总览、线路统计、音源列表、启用 / 停用、优先级、删除、示例音源删除 / 恢复、重新测速 |
-| 播放器 | 全屏封面 / 歌词切换、进度与队列、收藏、添加歌单、下载、来源与音质标签 |
-| 设置 | 默认音质、自动最优线路、外观与主题色、歌词翻译、在线歌词、缓存、下载、重置、使用声明 |
+| 播放器 | 封面 + 两行卡拉OK预览、全屏逐字歌词、点击切回封面、音效 / 睡眠定时 / 可视化、队列拖动排序、收藏、添加歌单、下载、来源与音质标签 |
+| 设置 | 默认音质、自动最优线路、外观与主题色、歌词翻译、在线歌词、音效预设、音量均衡、交叉淡入淡出、可视化、锁屏歌词、缓存、下载、重置、使用声明 |
 
 ## 环境要求
 
@@ -53,7 +59,7 @@ GitHub: [roysion/RoyM-Music](https://github.com/roysion/RoyM-Music) · [Actions]
 
 ## GitHub Actions 免费构建与正式发行
 
-仓库包含两套发布相关工作流，以及五套手动诊断洛雪音源兼容层、首页推荐数据、封面与歌词数据的工作流：
+仓库包含两套发布相关工作流，以及六套手动诊断洛雪音源兼容层、首页推荐数据、封面、排行榜与歌词数据的工作流：
 
 | 工作流 | 文件 | 触发方式 | 产物 |
 | --- | --- | --- | --- |
@@ -64,6 +70,7 @@ GitHub: [roysion/RoyM-Music](https://github.com/roysion/RoyM-Music) · [Actions]
 | LX Registry Smoke | `.github/workflows/lx-registry-smoke.yml` | 手动运行 | 用合成脚本验证 SourceRegistry 搜索与播放解析链路、首页推荐自动更新、示例音源删除 / 恢复 |
 | LX Source Probe | `.github/workflows/lx-source-probe.yml` | 手动运行 | 导入真实洛雪自定义源，搜索、解析播放地址并用 Range 请求确认真实音频流 |
 | Lyrics Smoke | `.github/workflows/lyrics-smoke.yml` | 手动运行 | 实测 LRCLIB 精确查找、标题搜索回退与旧设置迁移 |
+| Chart Smoke | `.github/workflows/chart-smoke.yml` | 手动运行 | 实测 16 个平台官方榜接口与聚合榜搜索链路 |
 
 发布一个正式版本：
 
@@ -74,14 +81,14 @@ git push origin main
 先等 `iOS CI Build` 通过，再推版本标签：
 
 ```bash
-git tag v1.4.0
-git push origin v1.4.0
+git tag v1.5.0
+git push origin v1.5.0
 ```
 
 工作流会在 GitHub 上完成：
 
-1. 用 Runner 自带的 Xcode 归档 `RoyMMusic.xcodeproj`（`MARKETING_VERSION` 取自标签，例如 `v1.4.0` → `1.4.0`）。
-2. 将设备版 `.app` 打包为 `RoyM-Music-1.4.0-unsigned.ipa`。
+1. 用 Runner 自带的 Xcode 归档 `RoyMMusic.xcodeproj`（`MARKETING_VERSION` 取自标签，例如 `v1.5.0` → `1.5.0`）。
+2. 将设备版 `.app` 打包为 `RoyM-Music-1.5.0-unsigned.ipa`。
 3. 生成 SHA-256 校验文件。
 4. 在 GitHub Releases 中发布，并把 IPA 与校验文件作为附件。
 5. 每次构建同时上传 Actions Artifact，方便在 Release 之前下载测试。
@@ -97,6 +104,8 @@ git push origin v1.4.0
 
 免费 GitHub Actions Runner 上没有你的 Apple ID 私钥，因此 Release 提供的是 **未签名 IPA**。它不能直接安装到未越狱的 iPhone，需要用你的 Apple ID（免费个人团队或付费开发者账号）重新签名后安装。免费个人团队的签名通常 7 天后过期。
 
+从 v1.5.0 起 IPA 内含 `PlugIns/RoyMMusicWidgets.appex`（锁屏 / 灵动岛歌词的 Live Activity 扩展）。用第三方签名工具重签 IPA 时，请确认它能处理嵌套 App Extension，并同时重签主 App 与扩展；如果修改了主 App 的 Bundle ID，扩展的 Bundle ID 也必须是 `<主 App Bundle ID>.widgets`，二者保持前缀关系。
+
 如果希望 Release 直接提供已签名 IPA，需要把 Apple 开发者证书、描述文件和密码放入 GitHub Secrets，并在工作流里增加签名步骤；这涉及账号私钥托管，默认不启用。
 
 ## 在自己的 iPhone 上签名运行
@@ -105,9 +114,10 @@ git push origin v1.4.0
 2. 选中项目导航器中的 **RoyMMusic** 项目 → **TARGETS: RoyMMusic** → **Signing & Capabilities**。
 3. 勾选 **Automatically manage signing**，在 **Team** 中选择你的 Apple ID（Personal Team）。
 4. 如果提示 Bundle ID 冲突，把 `PRODUCT_BUNDLE_IDENTIFIER` 改成一个唯一的反向域名，例如 `com.yourname.roymusic`。
-5. 用数据线连接 iPhone，选择该设备作为运行目标，点击 **Run**（⌘R）。
-6. 首次安装后如果提示“不受信任的开发者”，在 iPhone 的 **设置 → 通用 → VPN 与设备管理** 中信任你的开发者证书。
-7. iOS 16 及以上需要在 **设置 → 隐私与安全性 → 开发者模式** 中开启开发者模式并重启手机。
+5. 同时打开 **TARGETS: RoyMMusicWidgets**，把它的 Bundle ID 改成 `<新的 App Bundle ID>.widgets`（例如 `com.yourname.roymusic.widgets`），并选择同一个 Team。
+6. 用数据线连接 iPhone，选择该设备作为运行目标，点击 **Run**（⌘R）。
+7. 首次安装后如果提示“不受信任的开发者”，在 iPhone 的 **设置 → 通用 → VPN 与设备管理** 中信任你的开发者证书。
+8. iOS 16 及以上需要在 **设置 → 隐私与安全性 → 开发者模式** 中开启开发者模式并重启手机。
 
 说明：
 
@@ -260,25 +270,29 @@ PRIMARY_DOWN=1 node server/server.js
 RoyMMusic.xcodeproj
 RoyMMusic/
   App/            入口、根部标签容器、Toast、玻璃标签栏
-  Models/         Track、JSON 音源配置、洛雪音源模型、歌单、歌词、设置
+  Models/         Track、JSON 音源配置、洛雪音源模型、歌单、歌词、设置、排行榜模型
   Core/           本地 JSON 持久层、JSON 点路径、图片缓存、LX 加密辅助
   Services/       音源注册与选路、网络客户端、播放器、下载、搜索、本地导入
                   HomeFeedStore、LXSourceManager、LXScriptRuntime（JavaScriptCore）、LXPlatformSearch、
-                  PlaybackStreamValidator、LRCLIBLyricsProvider
+                  PlaybackStreamValidator、LRCLIBLyricsProvider、AudioEffectEngine、AudioVisualizerAnalyzer、
+                  PlatformCharts、ChartStore、LiveLyricsActivityManager、NowPlayingLyricsCoordinator
   Design/         主题、玻璃卡片、封面、按钮、进度条、流式布局
   Features/
     Home/        首页
     Search/      聚合搜索
     Library/     歌单、收藏、下载、本地音乐、歌单选择器
     Player/      全屏播放器、迷你播放器、歌词、队列
+    Charts/      聚合 / 平台官方排行榜
     Sources/     JSON 音源列表、详情、添加 / 编辑、格式说明；洛雪 JS 音源列表与导入
     Settings/    设置、使用声明
     Components/  歌曲行与歌曲菜单
   Resources/     Info.plist、Assets.xcassets、内置演示音频 / 歌词
+  Shared/        主 App 与 Widget Extension 共享的 Live Activity 属性
+RoyMMusicWidgets/ WidgetKit Live Activity 扩展（锁屏 / 灵动岛歌词）
 Scripts/
   generate_xcodeproj.py   从文件树重新生成 Xcode 工程
   generate_demo_assets.py 演示内容生成脚本（如需重建）
-Tests/             macOS 冒烟测试：LX 运行时、平台搜索、真实音源导入、SourceRegistry、首页推荐数据、真实音源探测与 LRCLIB 歌词
+Tests/             macOS 冒烟测试：LX 运行时、平台搜索、真实音源导入、SourceRegistry、首页推荐数据、真实音源探测、LRCLIB 歌词与排行榜
 server/           参考音源服务（Node.js，无依赖）
 examples/         示例音源配置
 docs/             音源格式文档
@@ -303,7 +317,12 @@ docs/             音源格式文档
 - 封面图片加载不携带音源自定义请求头，需要鉴权的封面会显示占位图。
 - 本地导入不读取内嵌封面；使用默认渐变封面。
 - 离线歌曲下载不展示百分比进度，只显示“下载中 / 已下载”；应用内更新 IPA 的下载会显示进度条。
-- 首页的今日精选、为你推荐和新歌来自已启用音源对「热门」「新歌」等通用关键词的搜索，不是基于收听历史的个性化推荐；导入或启用音源后会自动刷新。
+- 首页的今日精选、为你推荐和新歌来自已启用音源对每日主题关键词的搜索，不是基于收听历史的个性化推荐；主题按本地日期每天 0 点切换，导入或启用音源后会自动刷新。
+- 官方排行榜的播放需要安装支持对应平台的洛雪 JS 自定义源；聚合榜使用当前已启用音源。缺少官方经典榜或官方接口失败时，应用会用聚合结果回退并在界面上标注。
+- 音效（EQ / 混响 / 3D / 均衡）依赖 `AVPlayerItem.audioMix` 与 `MTAudioProcessingTap`；如果某个音源不支持音频处理，会回退为未处理播放。交叉淡入淡出需要预加载下一首；若预加载来不及，会回退为普通切换并可能出现短暂加载。以上音频链路仍需在真机上验证。
+- Live Activity 需要系统允许「实时活动」；灵动岛界面仅支持 iPhone Pro 机型，锁屏实时活动需要 iOS 16.1+。关闭「锁屏歌词」会结束活动。
+- 每周收听报告基于本地播放日志与歌曲时长估算，只统计升级后记录的播放；升级前的历史记录没有时间戳，不会纳入报告。
+- 搜索筛选只在当前会话有效；M3U 导入依赖本地音频路径，跨设备 / 重装后可能失效；第三方 M3U 远程 URL 不会直接流式播放；JSON 播放列表只保存引用，需要源配置与文件仍然存在。
 - 洛雪 JS 音源如果可搜索却无法播放，可能是脚本自己的远程解析服务已失效，或它返回的代理地址本身不可用。应用会在播放前校验播放地址，遇到失败时继续尝试下一个脚本 / 音源候选；全部失败时会在播放提示和脚本卡片中给出解析 / 校验失败信息，但不能修复第三方服务。
 - LRCLIB 是外部歌词服务，可能缺少部分歌曲、版本不一致或被限流；应用会缓存命中与未命中结果，遇到 429 会遵守 `Retry-After` 并暂时停止请求。可在「设置 → 歌词」中关闭在线歌词。
 - 没有 iCloud 同步或跨设备同步。
@@ -315,19 +334,21 @@ docs/             音源格式文档
 
 本工程最初在 **Linux（无 Xcode）** 环境中编写，现已通过 GitHub Actions 在 macOS / Xcode 上实际编译：
 
-- 已通过 Swift 5.9 语法解析检查全部 60 个应用 Swift 文件；
-- GitHub Actions 的 `iOS CI Build` 在 macOS arm64 Runner、Xcode 26.6、iOS Simulator 26.5 SDK 上，以 iOS 17.0 为部署目标完成完整 Debug 编译（包含全部 SwiftUI 视图、JavaScriptCore 运行时、CommonCrypto 加密辅助与五平台搜索适配）；
+- 已通过 Swift 5.9 语法解析检查全部 70 个应用 Swift 文件（另含 2 个 Widget Extension Swift 文件）；
+- GitHub Actions 的 `iOS CI Build` 在 macOS arm64 Runner、Xcode 26.6、iOS Simulator 26.5 SDK 上，以 iOS 17.0 为部署目标完成完整 Debug 编译（包含全部 SwiftUI 视图、JavaScriptCore 运行时、CommonCrypto 加密辅助、五平台搜索适配与 WidgetKit Live Activity 扩展）；
 - `iOS CI Build` 还会运行 `Tests/LXRuntimeSmoke.swift`，在本地 JavaScriptCore 中验证 JS 桥接、Buffer / MD5、`lx.request` / `lx.on` / `lx.send`、定时器以及 `musicUrl` 解析路径；
 - 手动工作流 `LX Search Smoke` 已实际验证五个平台的搜索接口；`LX Import Smoke` 已用真实洛雪自定义源验证下载、元数据解析、初始化与五平台声明，并用测试脚本验证管理器搜索与播放地址解析；
 - 手动工作流 `LX Registry Smoke` 已用合成洛雪脚本验证 SourceRegistry 的搜索与播放解析、坏播放地址自动回退到下一个脚本、首页推荐从导入音源自动更新、示例音源的删除 / 恢复与持久化；
 - 手动工作流 `LX Source Probe` 已用真实洛雪脚本验证：`doubao` 11.11 与 `fish` 1.10.0 可在五个平台解析并通过 Range 请求拿到真实音频；`changqing` 1.3.0 解析出的代理地址返回 HTTP 522，`qingliang` 2.1.0 部分平台返回 403 / 超时；
 - 手动工作流 `Lyrics Smoke` 已实测 LRCLIB 精确查找（`晴天`）与标题搜索回退（`屋顶` / 周杰伦、温岚、吴宗宪），并验证旧 `settings.json` 迁移和在线歌词开关持久化；
+- 手动工作流 `Chart Smoke` 已实测 16 个平台官方榜接口与聚合榜搜索链路；音频层通过 Linux DSP 运行时套件验证 5 段 EQ、混响、3D、音量均衡、限幅、可视化与格式通过 / 旁路；
+- 音乐库的 M3U / JSON 编解码、歌单导入导出、批量下载与周报数据通过独立运行时测试；音效、歌词逐字、锁屏活动等 SwiftUI / AVFoundation 行为仍以真机验证为准；
 - 封面：`LX Search Smoke` 会检查酷我搜索结果封面，`LX Import Smoke` 会检查管理器搜索映射中的酷我封面，`LX Registry Smoke` 覆盖缺失封面从备用候选补齐与旧数据回退读取；
 - 已编译并运行独立的 Swift 逻辑测试，覆盖音源 JSON 解析与校验、请求模板与 URL 编码、LRC 解析、内置示例搜索、跨音源身份合并、更新版本比较与 GitHub Release 解析；
-- `project.pbxproj` 已生成并通过 `npm xcode` 解析器检查；
+- `project.pbxproj` 已生成并通过 plist / OpenStep 解析与目标检查（主 App、WidgetKit 扩展与嵌入关系）；
 - 参考音源服务的搜索、配置、歌词、封面、流媒体 Range 请求、两条线路均已用 `curl` 实测；
 - 音频时长、封面分辨率与 App Icon 透明度已用 ffmpeg / ImageMagick 检查；
-- **尚未在真机上运行验证，也没有做性能、后台播放、锁屏控制、更新卡片、IPA 下载、分享菜单或洛雪 JS 自定义源的运行时的真机测试。**
+- **尚未在真机上运行验证，也没有做性能、后台播放、锁屏 / 灵动岛活动、音频 Tap、交叉淡入淡出、更新卡片、IPA 下载、分享菜单或洛雪 JS 自定义源的运行时的真机测试。**
 
 可在 [GitHub Actions](https://github.com/roysion/RoyM-Music/actions) 查看每次编译记录。如果本地 Xcode 出现与 CI 不同的编译或链接问题，请附上具体报错继续排查。
 
