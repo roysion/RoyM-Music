@@ -12,6 +12,7 @@ struct LXScriptItem: Identifiable {
     var record: LXScriptRecord
     var state: LXScriptState = .idle
     var declarations: [LXPlatform: LXDeclaredSource] = [:]
+    var lastPlaybackError: String?
 
     var id: UUID { record.id }
 }
@@ -122,6 +123,9 @@ final class LXSourceManager: ObservableObject {
     func setEnabled(_ enabled: Bool, for id: UUID) {
         guard let index = items.firstIndex(where: { $0.id == id }) else { return }
         items[index].record.enabled = enabled
+        if !enabled {
+            items[index].lastPlaybackError = nil
+        }
         persist()
         guard enabled else { return }
         switch items[index].state {
@@ -140,6 +144,7 @@ final class LXSourceManager: ObservableObject {
         discardRuntime(for: id)
         items[index].state = .idle
         items[index].declarations = [:]
+        items[index].lastPlaybackError = nil
         if items[index].record.enabled {
             beginInitialization(for: id)
         }
@@ -178,6 +183,7 @@ final class LXSourceManager: ObservableObject {
         runtimes[id] = runtime
         items[index].state = .initializing
         items[index].declarations = [:]
+        items[index].lastPlaybackError = nil
 
         let task = Task { [weak self] in
             let outcome: Result<[LXPlatform: LXDeclaredSource], Error>
@@ -300,6 +306,7 @@ final class LXSourceManager: ObservableObject {
             items[existingIndex].record = record
             items[existingIndex].state = .ready
             items[existingIndex].declarations = declarations
+            items[existingIndex].lastPlaybackError = nil
         } else {
             runtimes[record.id] = runtime
             items.append(
@@ -450,7 +457,8 @@ final class LXSourceManager: ObservableObject {
 
     func resolve(lx: LXTrackPayload, quality: AudioQuality) async throws -> ResolvedPlayback? {
         var lastError: Error?
-        for item in items where item.record.enabled && item.state == .ready {
+        let snapshot = items
+        for item in snapshot where item.record.enabled && item.state == .ready {
             guard let declaration = item.declarations[lx.platform],
                   declaration.supportsMusicURL,
                   declaration.qualities.contains(quality),
@@ -463,6 +471,7 @@ final class LXSourceManager: ObservableObject {
                     musicInfoJSON: lx.musicInfoJSON,
                     quality: quality
                 )
+                clearPlaybackError(for: item.id)
                 return ResolvedPlayback(
                     url: resolution.url,
                     quality: quality,
@@ -473,6 +482,7 @@ final class LXSourceManager: ObservableObject {
                 throw CancellationError()
             } catch {
                 lastError = error
+                setPlaybackError(error, for: item.id)
                 continue
             }
         }
@@ -480,6 +490,17 @@ final class LXSourceManager: ObservableObject {
             throw lastError
         }
         return nil
+    }
+
+    private func setPlaybackError(_ error: Error, for id: UUID) {
+        guard let index = items.firstIndex(where: { $0.id == id }) else { return }
+        items[index].lastPlaybackError = error.localizedDescription
+    }
+
+    private func clearPlaybackError(for id: UUID) {
+        guard let index = items.firstIndex(where: { $0.id == id }),
+              items[index].lastPlaybackError != nil else { return }
+        items[index].lastPlaybackError = nil
     }
 }
 

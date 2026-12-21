@@ -111,7 +111,22 @@ struct LXRegistrySmoke {
         guard !reloaded.isBuiltinSourceEnabled else {
             throw RegistrySmokeError("Demo source removal did not persist")
         }
+        let emptyFeed = HomeFeedStore()
+        await emptyFeed.refresh(registry: demoRegistry)
+        guard emptyFeed.hero == nil,
+              emptyFeed.sections.isEmpty,
+              emptyFeed.errorMessage == nil,
+              !emptyFeed.isLoading else {
+            throw RegistrySmokeError("Home feed did not become empty after the demo source was removed")
+        }
         demoRegistry.restoreBuiltinSource()
+        let demoFeed = HomeFeedStore()
+        await demoFeed.refresh(registry: demoRegistry)
+        guard demoFeed.isDemoFallback,
+              demoFeed.hero?.kind == .demo,
+              !demoFeed.sections.isEmpty else {
+            throw RegistrySmokeError("Home feed did not return to the demo source after restoring it")
+        }
         print("LX_DEMO_SOURCE_DELETE_OK")
 
         registry.reset()

@@ -709,12 +709,19 @@ final class SourceRegistry: ObservableObject {
         }
 
         if let lastError {
-            throw SourceClientError.invalidPayload("无法播放《\(track.title)》：\(lastError.localizedDescription)")
+            throw SourceClientError.invalidPayload(
+                "无法播放《\(track.title)》：\(lastError.localizedDescription)\(lxPlaybackHint(for: track))"
+            )
         }
         if attempts == 0 {
-            throw SourceClientError.invalidPayload("《\(track.title)》没有可用的音源。")
+            throw SourceClientError.invalidPayload("《\(track.title)》没有可用的音源。\(lxPlaybackHint(for: track))")
         }
-        throw SourceClientError.invalidPayload("无法播放《\(track.title)》。")
+        throw SourceClientError.invalidPayload("无法播放《\(track.title)》。\(lxPlaybackHint(for: track))")
+    }
+
+    private func lxPlaybackHint(for track: Track) -> String {
+        guard track.allCandidates.contains(where: { $0.lx != nil }) else { return "" }
+        return "（该曲目使用了洛雪 JS 音源；若脚本搜索正常但无法播放，通常是脚本自己的远程解析服务不可用）"
     }
 
     private func orderedCandidates(for track: Track) -> [TrackCandidate] {

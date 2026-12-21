@@ -46,6 +46,10 @@ struct SearchView: View {
             .onChange(of: query) { _, newValue in
                 scheduleSearch(newValue, debounce: 0.35)
             }
+            .onChange(of: registry.homeSourceSignature) { _, _ in
+                guard !query.lxTrimmed.isEmpty else { return }
+                scheduleSearch(query, debounce: 0.25)
+            }
         }
     }
 

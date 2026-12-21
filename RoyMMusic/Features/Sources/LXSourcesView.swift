@@ -40,7 +40,7 @@ struct LXSourcesView: View {
                         }
                     }
 
-                    Text("脚本在本地 JavaScriptCore 中运行，可以向其声明的音源地址发起网络请求。请只导入可信来源的脚本。当前版本仅使用脚本解析播放地址，暂不提供脚本歌词。")
+                    Text("脚本在本地 JavaScriptCore 中运行，可以向其声明的音源地址发起网络请求。请只导入可信来源的脚本。当前版本仅使用脚本解析播放地址，暂不提供脚本歌词。若脚本可以搜索却无法播放，通常是脚本自己的远程解析服务已失效，请尝试更新脚本或更换其他音源。")
                         .font(LXFont.caption(11))
                         .foregroundStyle(LXPalette.textTertiary)
                         .lineSpacing(4)
@@ -300,6 +300,19 @@ private struct LXScriptCard: View {
                     }
                 }
                 .opacity(item.record.enabled ? 1 : 0.6)
+            }
+
+            if let playbackError = item.lastPlaybackError, item.state == .ready, item.record.enabled {
+                HStack(alignment: .top, spacing: 6) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 11, weight: .semibold))
+                        .padding(.top, 1)
+                    Text("最近解析播放地址失败：\(playbackError)")
+                        .font(LXFont.caption(11))
+                        .lineLimit(3)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .foregroundStyle(LXPalette.warning)
             }
 
             if let failureMessage {
