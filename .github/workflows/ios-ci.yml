@@ -45,6 +45,8 @@ jobs:
           set -euo pipefail
           mkdir -p build
           xcrun swiftc -parse-as-library -O -o build/lx-runtime-smoke \
+            RoyMMusic/Core/Utilities.swift \
+            RoyMMusic/Core/JSONTraversal.swift \
             RoyMMusic/Models/Track.swift \
             RoyMMusic/Models/LXMusic.swift \
             RoyMMusic/Core/LXCrypto.swift \
