@@ -254,7 +254,7 @@ struct LyricsPreview: View {
     @ViewBuilder
     private func currentLine(_ line: LyricsLine, index: Int, lyrics: ParsedLyrics) -> some View {
         let font = LXFont.title(19, weight: .bold)
-        if lyrics.isSynced, !line.words.isEmpty {
+        if lyrics.isSynced, line.hasWordTiming {
             // Word-synced lines highlight word by word. The current word uses
             // the accent so progress is still visible in the compact preview.
             highlightedWordsText(line, index: index, lyrics: lyrics)
@@ -578,7 +578,7 @@ struct LyricsPane: View {
         lyrics: ParsedLyrics
     ) -> some View {
         let font = isActive ? LXFont.title(25, weight: .bold) : LXFont.title(21, weight: .semibold)
-        if isActive, isSynced, !line.words.isEmpty {
+        if isActive, isSynced, line.hasWordTiming {
             wordLine(line, index: index, lyrics: lyrics, font: font)
         } else if isActive, isSynced {
             KaraokeText(
