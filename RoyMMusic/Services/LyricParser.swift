@@ -239,8 +239,9 @@ enum LyricParser {
 
         func finishWord() {
             guard let word = currentWord else { return }
-            if current != nil {
-                current?.words = (current?.words ?? []) + [word]
+            if var line = current {
+                line.words = (line.words ?? []) + [word]
+                current = line
             }
             currentWord = nil
         }
