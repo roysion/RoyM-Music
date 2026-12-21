@@ -11,6 +11,10 @@ struct AddSourceView: View {
 
     let editingSource: MusicSourceConfig?
 
+    init(editingSource: MusicSourceConfig? = nil) {
+        self.editingSource = editingSource
+    }
+
     @State private var mode: ImportMode = .paste
     @State private var jsonText = ""
     @State private var remoteURL = ""
