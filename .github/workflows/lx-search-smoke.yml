@@ -2,6 +2,11 @@ name: LX Search Smoke
 
 on:
   workflow_dispatch:
+    inputs:
+      query:
+        description: Search query
+        required: false
+        default: 周杰伦
 
 permissions:
   contents: read
@@ -24,6 +29,8 @@ jobs:
         run: xcodebuild -version
 
       - name: Search all five platforms
+        env:
+          LX_SMOKE_QUERY: ${{ inputs.query || '周杰伦' }}
         run: |
           set -euo pipefail
           mkdir -p build
