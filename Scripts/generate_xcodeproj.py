@@ -5,6 +5,13 @@ The repository ships a checked-in RoyMMusic.xcodeproj. Re-run this script only i
 add or remove source/resources files outside Xcode:
 
     python3 Scripts/generate_xcodeproj.py
+
+Targets generated:
+  - RoyMMusic: the iOS app (all Swift files under RoyMMusic/, plus demo media).
+  - RoyMMusicWidgets: the WidgetKit app extension that renders the Lock Screen /
+    Dynamic Island lyric Live Activity (all Swift files under RoyMMusicWidgets/).
+    RoyMMusic/Shared/*.swift is compiled into BOTH targets so the ActivityAttributes
+    and ContentState types are identical on both sides.
 """
 
 from __future__ import annotations
@@ -16,9 +23,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PROJECT_NAME = "RoyMMusic"
+WIDGETS_TARGET_NAME = "RoyMMusicWidgets"
 APP_DIR = ROOT / PROJECT_NAME
+WIDGETS_DIR = ROOT / WIDGETS_TARGET_NAME
 PROJECT_DIR = ROOT / f"{PROJECT_NAME}.xcodeproj"
 BUNDLE_ID = "com.roym.music"
+WIDGETS_BUNDLE_ID = f"{BUNDLE_ID}.widgets"
+WIDGETS_INFO_PLIST = WIDGETS_DIR / "Info.plist"
 
 
 def oid(key: str) -> str:
@@ -72,7 +83,7 @@ def file_type(path: Path) -> str:
 
 def preferred_order(group_rel: str, name: str) -> tuple[int, str]:
     if group_rel == PROJECT_NAME:
-        order = ["App", "Models", "Core", "Services", "Design", "Features", "Resources"]
+        order = ["App", "Models", "Core", "Services", "Shared", "Design", "Features", "Resources"]
         if name in order:
             return (order.index(name), name)
         return (50, name)
@@ -89,16 +100,22 @@ def preferred_order(group_rel: str, name: str) -> tuple[int, str]:
     return (0, name)
 
 
-def collect() -> tuple[list[Path], list[Path], list[Path]]:
+def collect() -> tuple[list[Path], list[Path], list[Path], list[Path], list[Path]]:
     swift_files = sorted(APP_DIR.rglob("*.swift"))
     mp3_files = sorted(APP_DIR.rglob("*.mp3"))
     lrc_files = sorted(APP_DIR.rglob("*.lrc"))
+    widget_swift_files = sorted(WIDGETS_DIR.rglob("*.swift"))
+    shared_swift_files = sorted((APP_DIR / "Shared").rglob("*.swift")) if (APP_DIR / "Shared").exists() else []
     assets = APP_DIR / "Resources" / "Assets.xcassets"
     if not assets.exists():
         raise SystemExit("Missing RoyMMusic/Resources/Assets.xcassets")
     if not (APP_DIR / "Resources" / "Info.plist").exists():
         raise SystemExit("Missing RoyMMusic/Resources/Info.plist")
-    return swift_files, mp3_files, lrc_files
+    if not widget_swift_files:
+        raise SystemExit("Missing RoyMMusicWidgets/*.swift sources")
+    if not WIDGETS_INFO_PLIST.exists():
+        raise SystemExit("Missing RoyMMusicWidgets/Info.plist")
+    return swift_files, mp3_files, lrc_files, widget_swift_files, shared_swift_files
 
 
 def build_settings_target() -> dict[str, str]:
@@ -116,6 +133,41 @@ def build_settings_target() -> dict[str, str]:
         "MARKETING_VERSION": "1.4.0",
         "PRODUCT_BUNDLE_IDENTIFIER": BUNDLE_ID,
         "PRODUCT_NAME": "$(TARGET_NAME)",
+        "SUPPORTED_PLATFORMS": "iphoneos iphonesimulator",
+        "SUPPORTS_MACCATALYST": "NO",
+        "SWIFT_EMIT_LOC_STRINGS": "YES",
+        "SWIFT_STRICT_CONCURRENCY": "minimal",
+        "SWIFT_VERSION": "5.9",
+        "TARGETED_DEVICE_FAMILY": "1",
+    }
+
+
+def build_settings_widgets() -> dict[str, str | list[str]]:
+    """Build settings for the WidgetKit app extension.
+
+    The extension inherits the project-level Debug/Release settings (Swift 5.9,
+    iOS 17.0 deployment target, warnings, unsanitized build behavior) and adds
+    only what an embedded appex needs. No entitlements or provisioning profiles
+    are required, so unsigned CI/archive builds work with CODE_SIGNING_ALLOWED=NO.
+    """
+    return {
+        "APPLICATION_EXTENSION_API_ONLY": "YES",
+        "CODE_SIGN_STYLE": "Automatic",
+        "CURRENT_PROJECT_VERSION": "1",
+        "DEVELOPMENT_TEAM": "",
+        "ENABLE_PREVIEWS": "YES",
+        "GENERATE_INFOPLIST_FILE": "NO",
+        "INFOPLIST_FILE": "RoyMMusicWidgets/Info.plist",
+        "IPHONEOS_DEPLOYMENT_TARGET": "17.0",
+        "LD_RUNPATH_SEARCH_PATHS": [
+            "$(inherited)",
+            "@executable_path/Frameworks",
+            "@executable_path/../../Frameworks",
+        ],
+        "MARKETING_VERSION": "1.4.0",
+        "PRODUCT_BUNDLE_IDENTIFIER": WIDGETS_BUNDLE_ID,
+        "PRODUCT_NAME": "$(TARGET_NAME)",
+        "SKIP_INSTALL": "YES",
         "SUPPORTED_PLATFORMS": "iphoneos iphonesimulator",
         "SUPPORTS_MACCATALYST": "NO",
         "SWIFT_EMIT_LOC_STRINGS": "YES",
@@ -276,49 +328,58 @@ def render_group(group: Group, objects: list[str]) -> None:
 
 
 def main() -> None:
-    swift_files, mp3_files, lrc_files = collect()
+    swift_files, mp3_files, lrc_files, widget_swift_files, shared_swift_files = collect()
     assets = APP_DIR / "Resources" / "Assets.xcassets"
     info_plist = APP_DIR / "Resources" / "Info.plist"
 
-    build_files: list[tuple[str, str, str]] = []  # ref id, name, phase
+    # File references are unique per repo-relative path and may be used by more
+    # than one target. Build files are per target/phase: RoyMMusic/Shared/*.swift
+    # gets one PBXBuildFile for the app Sources phase and another for the
+    # widget extension Sources phase, while sharing the same PBXFileReference.
     file_refs: list[tuple[str, str, str, str]] = []  # id, name, type, path
-    sources_build_ids: list[tuple[str, str]] = []
-    resources_build_ids: list[tuple[str, str]] = []
+    build_files: list[tuple[str, str, str, str]] = []  # id, file ref id, name, phase
+    app_sources: list[tuple[str, str]] = []  # build id, name
+    app_resources: list[tuple[str, str]] = []
+    widget_sources: list[tuple[str, str]] = []
+    registered_paths: set[str] = set()
 
-    def add_swift(path: Path) -> None:
+    def register_file_ref(path: Path) -> str:
         rel = path.relative_to(ROOT).as_posix()
         file_id = oid("fileref:" + rel)
-        build_id = oid("build:" + rel)
-        file_refs.append((file_id, path.name, "sourcecode.swift", path.name))
-        build_files.append((build_id, path.name, "Sources"))
-        sources_build_ids.append((build_id, path.name))
+        if rel not in registered_paths:
+            registered_paths.add(rel)
+            file_refs.append((file_id, path.name, file_type(path), path.name))
+        return file_id
 
-    def add_resource(path: Path) -> None:
+    def add_build_file(path: Path, scope: str, phase: str, target_list: list[tuple[str, str]]) -> None:
         rel = path.relative_to(ROOT).as_posix()
-        file_id = oid("fileref:" + rel)
-        build_id = oid("build:" + rel)
-        file_refs.append((file_id, path.name if path.suffix else path.name, file_type(path), path.name))
-        build_files.append((build_id, path.name if path.suffix else path.name, "Resources"))
-        resources_build_ids.append((build_id, path.name if path.suffix else path.name))
+        # Keep the app's original IDs ("build:<rel>"); namespace the extension's
+        # so one shared source can be built by both targets.
+        prefix = "build:" if scope == "app" else "build:" + scope + ":"
+        build_id = oid(prefix + rel)
+        file_id = register_file_ref(path)
+        build_files.append((build_id, file_id, path.name, phase))
+        target_list.append((build_id, path.name))
 
     for path in swift_files:
-        add_swift(path)
-    add_resource(assets)
-    for path in mp3_files:
-        add_resource(path)
-    for path in lrc_files:
-        add_resource(path)
+        add_build_file(path, "app", "Sources", app_sources)
+    for path in shared_swift_files:
+        add_build_file(path, "widgets", "Sources", widget_sources)
+    for path in widget_swift_files:
+        add_build_file(path, "widgets", "Sources", widget_sources)
 
-    # Info.plist is referenced by INFOPLIST_FILE and must not be copied as a resource.
-    info_rel = info_plist.relative_to(ROOT).as_posix()
-    info_id = oid("fileref:" + info_rel)
-    file_refs.append((info_id, "Info.plist", "text.plist.xml", "Info.plist"))
+    add_build_file(assets, "app", "Resources", app_resources)
+    for path in mp3_files + lrc_files:
+        add_build_file(path, "app", "Resources", app_resources)
 
-    extra_refs: list[tuple[str, str, str, str]] = []
+    # Info.plist files are referenced by INFOPLIST_FILE and must not be copied
+    # as resources. The widget extension has its own Info.plist.
+    info_id = register_file_ref(info_plist)
+    widget_info_id = register_file_ref(WIDGETS_INFO_PLIST)
+
     attribution = APP_DIR / "Resources" / "Demo" / "ATTRIBUTION.md"
     if attribution.exists():
-        rel = attribution.relative_to(ROOT).as_posix()
-        extra_refs.append((oid("fileref:" + rel), attribution.name, file_type(attribution), attribution.name))
+        register_file_ref(attribution)
 
     app_group = Group(name=PROJECT_NAME, rel=PROJECT_NAME)
     for path in swift_files + mp3_files + lrc_files:
@@ -328,31 +389,58 @@ def main() -> None:
 
     add_to_tree(app_group, ["Resources"], "Assets.xcassets", oid("fileref:" + assets.relative_to(ROOT).as_posix()))
     add_to_tree(app_group, ["Resources"], "Info.plist", info_id)
-    if extra_refs:
-        id_, name, _type, _ = extra_refs[0]
-        add_to_tree(app_group, ["Resources", "Demo"], name, id_)
+    if attribution.exists():
+        add_to_tree(
+            app_group,
+            ["Resources", "Demo"],
+            attribution.name,
+            oid("fileref:" + attribution.relative_to(ROOT).as_posix()),
+        )
+
+    # The widget extension gets its own group; shared sources stay visible in
+    # the app's Shared group but are compiled by both targets.
+    widget_group = Group(name=WIDGETS_TARGET_NAME, rel=WIDGETS_TARGET_NAME)
+    for path in widget_swift_files:
+        rel = path.relative_to(WIDGETS_DIR).as_posix().split("/")
+        add_to_tree(widget_group, rel[:-1], rel[-1], oid("fileref:" + path.relative_to(ROOT).as_posix()))
+    add_to_tree(widget_group, [], "Info.plist", widget_info_id)
 
     product_id = oid("product")
+    widget_product_id = oid("product:widgets")
     products_group = Group(name="Products", rel="Products")
     products_group.files.append((f"{PROJECT_NAME}.app", product_id))
+    products_group.files.append((f"{WIDGETS_TARGET_NAME}.appex", widget_product_id))
 
     main_group_id = oid("mainGroup")
     products_group_id = oid("group:Products")
     app_group_id = oid("group:" + PROJECT_NAME)
+    widget_group_id = oid("group:" + WIDGETS_TARGET_NAME)
     project_id = oid("project")
     target_id = oid("target")
+    widget_target_id = oid("target:widgets")
     sources_phase_id = oid("phase:sources")
     frameworks_phase_id = oid("phase:frameworks")
     resources_phase_id = oid("phase:resources")
+    embed_phase_id = oid("phase:embed:extensions")
+    widget_sources_phase_id = oid("phase:widgets:sources")
+    widget_frameworks_phase_id = oid("phase:widgets:frameworks")
+    widget_resources_phase_id = oid("phase:widgets:resources")
     project_config_list_id = oid("configlist:project")
     target_config_list_id = oid("configlist:target")
+    widget_config_list_id = oid("configlist:widgets:target")
     project_debug_id = oid("config:project:Debug")
     project_release_id = oid("config:project:Release")
     target_debug_id = oid("config:target:Debug")
     target_release_id = oid("config:target:Release")
+    widget_debug_id = oid("config:widgets:Debug")
+    widget_release_id = oid("config:widgets:Release")
+    embed_build_id = oid("build:embed:widgets")
+    dependency_id = oid("dependency:widgets")
+    proxy_id = oid("proxy:widgets")
 
     group_objects: list[str] = []
     render_group(app_group, group_objects)
+    render_group(widget_group, group_objects)
 
     # Products group plus root group.
     products = [
@@ -360,6 +448,7 @@ def main() -> None:
         "\t\t\tisa = PBXGroup;",
         "\t\t\tchildren = (",
         "\t\t\t\t" + product_id + f" /* {PROJECT_NAME}.app */,",
+        "\t\t\t\t" + widget_product_id + f" /* {WIDGETS_TARGET_NAME}.appex */,",
         "\t\t\t);",
         '\t\t\tsourceTree = "<group>";',
         "\t\t};",
@@ -369,6 +458,7 @@ def main() -> None:
         "\t\t\tisa = PBXGroup;",
         "\t\t\tchildren = (",
         "\t\t\t\t" + app_group_id + f" /* {PROJECT_NAME} */,",
+        "\t\t\t\t" + widget_group_id + f" /* {WIDGETS_TARGET_NAME} */,",
         "\t\t\t\t" + products_group_id + " /* Products */,",
         "\t\t\t);",
         '\t\t\tsourceTree = "<group>";',
@@ -376,31 +466,20 @@ def main() -> None:
     ]
 
     build_file_objects = []
-    for build_id, name, phase in sorted(build_files, key=lambda item: item[1].lower()):
-        rel = ""
-        if phase == "Sources":
-            for path in swift_files:
-                if path.name == name:
-                    rel = path.relative_to(ROOT).as_posix()
-                    break
-        else:
-            for path in [assets] + mp3_files + lrc_files:
-                if path.name == name or (path == assets and name == assets.name):
-                    rel = path.relative_to(ROOT).as_posix()
-                    break
-        file_ref_id = oid("fileref:" + rel) if rel else ""
+    for build_id, file_id, name, phase in sorted(build_files, key=lambda item: (item[2].lower(), item[3], item[0])):
         build_file_objects.append(
             "\t\t" + build_id + " /* " + name + " in " + phase + " */ = {isa = PBXBuildFile; fileRef = "
-            + file_ref_id + " /* " + name + " */; };"
+            + file_id + " /* " + name + " */; };"
         )
+    # The extension product is copied into the app's PlugIns folder.
+    build_file_objects.append(
+        "\t\t" + embed_build_id + " /* " + WIDGETS_TARGET_NAME + ".appex in Embed Foundation Extensions */ = "
+        + "{isa = PBXBuildFile; fileRef = " + widget_product_id + " /* " + WIDGETS_TARGET_NAME + ".appex */; "
+        + "settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };"
+    )
 
     file_ref_objects = []
     for file_id, name, type_, path in sorted(file_refs, key=lambda item: item[1].lower()):
-        file_ref_objects.append(
-            "\t\t" + file_id + " /* " + name + " */ = {isa = PBXFileReference; lastKnownFileType = " + type_
-            + "; path = " + quote(path) + '; sourceTree = "<group>"; };'
-        )
-    for file_id, name, type_, path in extra_refs:
         file_ref_objects.append(
             "\t\t" + file_id + " /* " + name + " */ = {isa = PBXFileReference; lastKnownFileType = " + type_
             + "; path = " + quote(path) + '; sourceTree = "<group>"; };'
@@ -409,20 +488,27 @@ def main() -> None:
         "\t\t" + product_id + " /* " + PROJECT_NAME + ".app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "
         + PROJECT_NAME + ".app; sourceTree = BUILT_PRODUCTS_DIR; };"
     )
+    file_ref_objects.append(
+        "\t\t" + widget_product_id + " /* " + WIDGETS_TARGET_NAME + ".appex */ = {isa = PBXFileReference; explicitFileType = \"wrapper.app-extension\"; includeInIndex = 0; path = "
+        + WIDGETS_TARGET_NAME + ".appex; sourceTree = BUILT_PRODUCTS_DIR; };"
+    )
 
     build_file_block = "\n".join(build_file_objects)
     file_ref_block = "\n".join(file_ref_objects)
     root_group_block = "\n".join(root_group)
     group_block = "\n".join(group_objects)
     products_block = "\n".join(products)
-    resources_block = "\n".join(
-        "\t\t\t\t" + build_id + " /* " + name + " in Resources */,"
-        for build_id, name in sorted(resources_build_ids, key=lambda item: item[1].lower())
-    )
-    sources_block = "\n".join(
-        "\t\t\t\t" + build_id + " /* " + name + " in Sources */,"
-        for build_id, name in sorted(sources_build_ids, key=lambda item: item[1].lower())
-    )
+
+    def render_phase_block(entries: list[tuple[str, str]], phase: str) -> str:
+        return "\n".join(
+            "\t\t\t\t" + build_id + " /* " + name + " in " + phase + " */,"
+            for build_id, name in sorted(entries, key=lambda item: item[1].lower())
+        )
+
+    resources_block = render_phase_block(app_resources, "Resources")
+    sources_block = render_phase_block(app_sources, "Sources")
+    widget_sources_block = render_phase_block(widget_sources, "Sources")
+    widget_resources_block = ""
 
     project_file = f"""// !$*UTF8*$!
 {{
@@ -436,12 +522,43 @@ def main() -> None:
 {build_file_block}
 /* End PBXBuildFile section */
 
+/* Begin PBXContainerItemProxy section */
+\t\t{proxy_id} /* PBXContainerItemProxy */ = {{
+\t\t\tisa = PBXContainerItemProxy;
+\t\t\tcontainerPortal = {project_id} /* Project object */;
+\t\t\tproxyType = 1;
+\t\t\tremoteGlobalIDString = {widget_target_id};
+\t\t\tremoteInfo = {WIDGETS_TARGET_NAME};
+\t\t}};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+\t\t{embed_phase_id} /* Embed Foundation Extensions */ = {{
+\t\t\tisa = PBXCopyFilesBuildPhase;
+\t\t\tbuildActionMask = 2147483647;
+\t\t\tdstPath = "";
+\t\t\tdstSubfolderSpec = 13;
+\t\t\tfiles = (
+\t\t\t\t{embed_build_id} /* {WIDGETS_TARGET_NAME}.appex in Embed Foundation Extensions */,
+\t\t\t);
+\t\t\tname = "Embed Foundation Extensions";
+\t\t\trunOnlyForDeploymentPostprocessing = 0;
+\t\t}};
+/* End PBXCopyFilesBuildPhase section */
+
 /* Begin PBXFileReference section */
 {file_ref_block}
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
 \t\t{frameworks_phase_id} /* Frameworks */ = {{
+\t\t\tisa = PBXFrameworksBuildPhase;
+\t\t\tbuildActionMask = 2147483647;
+\t\t\tfiles = (
+\t\t\t);
+\t\t\trunOnlyForDeploymentPostprocessing = 0;
+\t\t}};
+\t\t{widget_frameworks_phase_id} /* Frameworks */ = {{
 \t\t\tisa = PBXFrameworksBuildPhase;
 \t\t\tbuildActionMask = 2147483647;
 \t\t\tfiles = (
@@ -464,15 +581,34 @@ def main() -> None:
 \t\t\t\t{sources_phase_id} /* Sources */,
 \t\t\t\t{frameworks_phase_id} /* Frameworks */,
 \t\t\t\t{resources_phase_id} /* Resources */,
+\t\t\t\t{embed_phase_id} /* Embed Foundation Extensions */,
 \t\t\t);
 \t\t\tbuildRules = (
 \t\t\t);
 \t\t\tdependencies = (
+\t\t\t\t{dependency_id} /* PBXTargetDependency */,
 \t\t\t);
 \t\t\tname = {PROJECT_NAME};
 \t\t\tproductName = {PROJECT_NAME};
 \t\t\tproductReference = {product_id} /* {PROJECT_NAME}.app */;
 \t\t\tproductType = "com.apple.product-type.application";
+\t\t}};
+\t\t{widget_target_id} /* {WIDGETS_TARGET_NAME} */ = {{
+\t\t\tisa = PBXNativeTarget;
+\t\t\tbuildConfigurationList = {widget_config_list_id} /* Build configuration list for PBXNativeTarget "{WIDGETS_TARGET_NAME}" */;
+\t\t\tbuildPhases = (
+\t\t\t\t{widget_sources_phase_id} /* Sources */,
+\t\t\t\t{widget_frameworks_phase_id} /* Frameworks */,
+\t\t\t\t{widget_resources_phase_id} /* Resources */,
+\t\t\t);
+\t\t\tbuildRules = (
+\t\t\t);
+\t\t\tdependencies = (
+\t\t\t);
+\t\t\tname = {WIDGETS_TARGET_NAME};
+\t\t\tproductName = {WIDGETS_TARGET_NAME};
+\t\t\tproductReference = {widget_product_id} /* {WIDGETS_TARGET_NAME}.appex */;
+\t\t\tproductType = "com.apple.product-type.app-extension";
 \t\t}};
 /* End PBXNativeTarget section */
 
@@ -485,6 +621,9 @@ def main() -> None:
 \t\t\t\tLastUpgradeCheck = 1600;
 \t\t\t\tTargetAttributes = {{
 \t\t\t\t\t{target_id} = {{
+\t\t\t\t\t\tCreatedOnToolsVersion = 16.0;
+\t\t\t\t\t}};
+\t\t\t\t\t{widget_target_id} = {{
 \t\t\t\t\t\tCreatedOnToolsVersion = 16.0;
 \t\t\t\t\t}};
 \t\t\t\t}};
@@ -504,6 +643,7 @@ def main() -> None:
 \t\t\tprojectRoot = "";
 \t\t\ttargets = (
 \t\t\t\t{target_id} /* {PROJECT_NAME} */,
+\t\t\t\t{widget_target_id} /* {WIDGETS_TARGET_NAME} */,
 \t\t\t);
 \t\t}};
 /* End PBXProject section */
@@ -514,6 +654,14 @@ def main() -> None:
 \t\t\tbuildActionMask = 2147483647;
 \t\t\tfiles = (
 {resources_block}
+\t\t\t);
+\t\t\trunOnlyForDeploymentPostprocessing = 0;
+\t\t}};
+\t\t{widget_resources_phase_id} /* Resources */ = {{
+\t\t\tisa = PBXResourcesBuildPhase;
+\t\t\tbuildActionMask = 2147483647;
+\t\t\tfiles = (
+{widget_resources_block}
 \t\t\t);
 \t\t\trunOnlyForDeploymentPostprocessing = 0;
 \t\t}};
@@ -528,7 +676,23 @@ def main() -> None:
 \t\t\t);
 \t\t\trunOnlyForDeploymentPostprocessing = 0;
 \t\t}};
+\t\t{widget_sources_phase_id} /* Sources */ = {{
+\t\t\tisa = PBXSourcesBuildPhase;
+\t\t\tbuildActionMask = 2147483647;
+\t\t\tfiles = (
+{widget_sources_block}
+\t\t\t);
+\t\t\trunOnlyForDeploymentPostprocessing = 0;
+\t\t}};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+\t\t{dependency_id} /* PBXTargetDependency */ = {{
+\t\t\tisa = PBXTargetDependency;
+\t\t\ttarget = {widget_target_id} /* {WIDGETS_TARGET_NAME} */;
+\t\t\ttargetProxy = {proxy_id} /* PBXContainerItemProxy */;
+\t\t}};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 \t\t{project_debug_id} /* Debug */ = {{
@@ -559,6 +723,20 @@ def main() -> None:
 \t\t\t}};
 \t\t\tname = Release;
 \t\t}};
+\t\t{widget_debug_id} /* Debug */ = {{
+\t\t\tisa = XCBuildConfiguration;
+\t\t\tbuildSettings = {{
+{render_settings(build_settings_widgets())}
+\t\t\t}};
+\t\t\tname = Debug;
+\t\t}};
+\t\t{widget_release_id} /* Release */ = {{
+\t\t\tisa = XCBuildConfiguration;
+\t\t\tbuildSettings = {{
+{render_settings(build_settings_widgets())}
+\t\t\t}};
+\t\t\tname = Release;
+\t\t}};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -576,6 +754,15 @@ def main() -> None:
 \t\t\tbuildConfigurations = (
 \t\t\t\t{target_debug_id} /* Debug */,
 \t\t\t\t{target_release_id} /* Release */,
+\t\t\t);
+\t\t\tdefaultConfigurationIsVisible = 0;
+\t\t\tdefaultConfigurationName = Release;
+\t\t}};
+\t\t{widget_config_list_id} /* Build configuration list for PBXNativeTarget "{WIDGETS_TARGET_NAME}" */ = {{
+\t\t\tisa = XCConfigurationList;
+\t\t\tbuildConfigurations = (
+\t\t\t\t{widget_debug_id} /* Debug */,
+\t\t\t\t{widget_release_id} /* Release */,
 \t\t\t);
 \t\t\tdefaultConfigurationIsVisible = 0;
 \t\t\tdefaultConfigurationName = Release;
@@ -699,7 +886,9 @@ def main() -> None:
     )
 
     print(f"Wrote {PROJECT_DIR / 'project.pbxproj'}")
-    print(f"  Swift files: {len(swift_files)}")
+    print(f"  Targets: {PROJECT_NAME}, {WIDGETS_TARGET_NAME} (WidgetKit extension)")
+    print(f"  App Swift files: {len(swift_files)} (includes {len(shared_swift_files)} shared)")
+    print(f"  Widget Swift files: {len(widget_swift_files)} (+ {len(shared_swift_files)} shared)")
     print(f"  Audio files: {len(mp3_files)}")
     print(f"  Lyric files: {len(lrc_files)}")
 

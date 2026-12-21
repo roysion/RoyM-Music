@@ -3,6 +3,10 @@ import Combine
 
 @MainActor
 final class SearchService: ObservableObject {
+    /// Suggested searches shown on the discovery screen. Purely local; tapping one
+    /// fills the search field and starts the query.
+    static let hotQueries: [String] = ["周杰伦", "林俊杰", "邓紫棋", "晴天", "新歌", "经典"]
+
     @Published private(set) var recentQueries: [String] = []
 
     private let registry: SourceRegistry
@@ -42,5 +46,147 @@ final class SearchService: ObservableObject {
     func reset() {
         recentQueries = []
         DiskStore.remove("search-history.json")
+    }
+}
+
+// MARK: - Result filtering
+
+/// Duration buckets for the result filter. Boundaries are inclusive at the upper
+/// end so "3 分钟以内" covers 0–180s, "3–5 分钟" covers 180–300s and "5 分钟以上"
+/// covers anything longer.
+enum SearchDurationFilter: String, CaseIterable, Identifiable, Hashable, Sendable {
+    case any
+    case short
+    case medium
+    case long
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .any: return "全部时长"
+        case .short: return "3 分钟以内"
+        case .medium: return "3–5 分钟"
+        case .long: return "5 分钟以上"
+        }
+    }
+
+    func matches(_ duration: TimeInterval?) -> Bool {
+        switch self {
+        case .any:
+            return true
+        case .short:
+            guard let duration, duration.isFinite, duration > 0 else { return false }
+            return duration <= 180
+        case .medium:
+            guard let duration, duration.isFinite else { return false }
+            return duration > 180 && duration <= 300
+        case .long:
+            guard let duration, duration.isFinite else { return false }
+            return duration > 300
+        }
+    }
+}
+
+/// Quality floor for the result filter. A track matches when its best advertised
+/// quality is at least the selected level. Tracks without quality metadata are
+/// hidden while a quality filter is active.
+enum SearchQualityFilter: String, CaseIterable, Identifiable, Hashable, Sendable {
+    case any
+    case standard
+    case high
+    case lossless
+    case hiRes
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .any: return "全部音质"
+        case .standard: return "标准及以上"
+        case .high: return "高品质及以上"
+        case .lossless: return "无损及以上"
+        case .hiRes: return "Hi-Res"
+        }
+    }
+
+    var floor: AudioQuality? {
+        switch self {
+        case .any: return nil
+        case .standard: return .standard
+        case .high: return .high
+        case .lossless: return .lossless
+        case .hiRes: return .hiRes
+        }
+    }
+
+    func matches(_ track: Track) -> Bool {
+        guard let floor else { return true }
+        guard let best = track.bestAvailableQuality else { return false }
+        return best.rank >= floor.rank
+    }
+}
+
+extension Track {
+    /// Highest quality advertised by the primary candidate or any alternate.
+    var bestAvailableQuality: AudioQuality? {
+        var result: AudioQuality?
+        for quality in qualities {
+            if result == nil || quality.rank > (result?.rank ?? -1) {
+                result = quality
+            }
+        }
+        for alternate in alternates {
+            for quality in alternate.qualities {
+                if result == nil || quality.rank > (result?.rank ?? -1) {
+                    result = quality
+                }
+            }
+        }
+        return result
+    }
+
+    /// Source IDs that may be able to serve this track, primary first.
+    var searchableSourceIDs: [String] {
+        if kind == .demo { return [MusicSourceConfig.demoSourceID] }
+        var seen = Set<String>()
+        var ids: [String] = []
+        for candidate in allCandidates where seen.insert(candidate.sourceID).inserted {
+            ids.append(candidate.sourceID)
+        }
+        if let sourceID, seen.insert(sourceID).inserted {
+            ids.append(sourceID)
+        }
+        return ids
+    }
+}
+
+/// Applies platform/source, quality and duration constraints to already-fetched
+/// search results. Filtering never triggers a network request.
+struct SearchFilter: Equatable, Hashable, Sendable {
+    var sourceID: String?
+    var quality: SearchQualityFilter = .any
+    var duration: SearchDurationFilter = .any
+
+    var isActive: Bool {
+        sourceID != nil || quality != .any || duration != .any
+    }
+
+    var activeCount: Int {
+        (sourceID == nil ? 0 : 1) + (quality == .any ? 0 : 1) + (duration == .any ? 0 : 1)
+    }
+
+    mutating func reset() {
+        sourceID = nil
+        quality = .any
+        duration = .any
+    }
+
+    func matches(_ track: Track) -> Bool {
+        if let sourceID, !track.searchableSourceIDs.contains(sourceID) {
+            return false
+        }
+        guard quality.matches(track) else { return false }
+        return duration.matches(track.duration)
     }
 }

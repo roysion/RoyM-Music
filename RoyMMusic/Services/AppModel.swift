@@ -73,6 +73,7 @@ final class AppModel: ObservableObject {
     let player: PlaybackController
     let search: SearchService
     let lyrics: LyricsService
+    let lyricsActivity: NowPlayingLyricsCoordinator
     let updates: UpdateManager
 
     private var cancellables: Set<AnyCancellable> = []
@@ -90,6 +91,11 @@ final class AppModel: ObservableObject {
         let player = PlaybackController(resolver: resolver, library: library, settings: settings)
         let search = SearchService(registry: registry)
         let lyrics = LyricsService(registry: registry, settings: settings)
+        let lyricsActivity = NowPlayingLyricsCoordinator(
+            player: player,
+            lyricsService: lyrics,
+            settings: settings
+        )
         let updates = UpdateManager()
 
         self.settings = settings
@@ -102,6 +108,7 @@ final class AppModel: ObservableObject {
         self.player = player
         self.search = search
         self.lyrics = lyrics
+        self.lyricsActivity = lyricsActivity
         self.updates = updates
 
         player.$errorMessage
@@ -170,6 +177,7 @@ final class AppModel: ObservableObject {
         settings.reset()
         search.reset()
         lyrics.clearCache()
+        lyricsActivity.stop()
         ImageCache.shared.clear()
         URLCache.shared.removeAllCachedResponses()
         selectedTab = .home

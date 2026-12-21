@@ -9,6 +9,7 @@ struct HomeView: View {
     @EnvironmentObject private var downloads: DownloadManager
     @EnvironmentObject private var homeFeed: HomeFeedStore
     @Environment(\.colorScheme) private var colorScheme
+    @State private var showCharts = false
 
     var body: some View {
         NavigationStack {
@@ -25,6 +26,9 @@ struct HomeView: View {
                         homeErrorBanner(message)
                             .padding(.horizontal, 20)
                     }
+
+                    chartsEntry
+                        .padding(.horizontal, 20)
 
                     ForEach(homeFeed.sections) { section in
                         feedSection(section)
@@ -61,7 +65,47 @@ struct HomeView: View {
                 guard newValue == .home else { return }
                 Task { await homeFeed.refreshIfNeeded(registry: registry) }
             }
+            .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
+                Task { await homeFeed.refreshIfNeeded(registry: registry) }
+            }
+            .sheet(isPresented: $showCharts) {
+                ChartsView(onClose: { showCharts = false })
+                    .presentationDetents([.large])
+                    .presentationDragIndicator(.visible)
+            }
         }
+    }
+
+    private var chartsEntry: some View {
+        Button {
+            Haptic.light()
+            showCharts = true
+        } label: {
+            HStack(spacing: 12) {
+                SourceIcon(
+                    symbol: "chart.bar.fill",
+                    tint: settings.settings.accent.primary,
+                    size: 44
+                )
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("排行榜")
+                        .font(LXFont.body(15, weight: .semibold))
+                        .foregroundStyle(LXPalette.textPrimary)
+                    Text("热歌 · 新歌 · 飙升 · 经典 · 多平台")
+                        .font(LXFont.caption(11))
+                        .foregroundStyle(LXPalette.textSecondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(LXPalette.textTertiary)
+            }
+            .padding(14)
+            .lxGlass(radius: 22)
+        }
+        .buttonStyle(PressableButtonStyle(scale: 0.985))
+        .accessibilityLabel("打开排行榜")
     }
 
     // MARK: - Ambient cover
@@ -259,7 +303,11 @@ struct HomeView: View {
 
                         Spacer()
 
-                        Text("\(heroSourceLabel) · \(homeFeed.isDemoFallback ? "离线可用" : "持续更新")")
+                        Text(
+                            homeFeed.isDemoFallback
+                                ? "内置示例音源 · 离线可用"
+                                : "\(homeFeed.dailyThemeTitle) · \(heroSourceLabel)"
+                        )
                             .font(LXFont.caption(11, weight: .semibold))
                             .foregroundStyle(Color.white.opacity(0.65))
                             .tracking(1.2)

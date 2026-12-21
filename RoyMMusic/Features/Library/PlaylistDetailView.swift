@@ -1,4 +1,6 @@
 import SwiftUI
+import Foundation
+import UniformTypeIdentifiers
 
 struct PlaylistDetailView: View {
     @Environment(\.dismiss) private var dismiss
@@ -12,6 +14,11 @@ struct PlaylistDetailView: View {
     @State private var showRename = false
     @State private var showDeleteConfirm = false
     @State private var newName = ""
+    @State private var showBatchDownload = false
+    @State private var exportDocument: PlaylistExportFileDocument?
+    @State private var exportContentType: UTType = .json
+    @State private var exportFilename = "歌单"
+    @State private var showExporter = false
 
     private var playlist: Playlist? {
         library.playlist(withID: playlistID)
@@ -62,6 +69,22 @@ struct PlaylistDetailView: View {
                         } label: {
                             Label("添加歌曲", systemImage: "plus")
                         }
+                        Button {
+                            showBatchDownload = true
+                        } label: {
+                            Label("批量下载…", systemImage: "arrow.down.circle")
+                        }
+                        Divider()
+                        Button {
+                            startExport(playlist, format: .m3u)
+                        } label: {
+                            Label("导出 M3U", systemImage: "doc.text")
+                        }
+                        Button {
+                            startExport(playlist, format: .json)
+                        } label: {
+                            Label("导出 JSON", systemImage: "curlybraces")
+                        }
                         Divider()
                         Button(role: .destructive) {
                             showDeleteConfirm = true
@@ -78,6 +101,19 @@ struct PlaylistDetailView: View {
         }
         .sheet(isPresented: $showPicker) {
             TrackPickerView(playlistID: playlistID)
+        }
+        .sheet(isPresented: $showBatchDownload) {
+            if let playlist {
+                BatchDownloadView(title: playlist.name, tracks: playlist.tracks)
+            }
+        }
+        .fileExporter(
+            isPresented: $showExporter,
+            document: exportDocument,
+            contentType: exportContentType,
+            defaultFilename: exportFilename
+        ) { result in
+            handleExport(result)
         }
         .alert("重命名歌单", isPresented: $showRename) {
             TextField("歌单名称", text: $newName)
@@ -220,5 +256,78 @@ struct PlaylistDetailView: View {
         guard let first = playlist.tracks.first else { return }
         Haptic.medium()
         player.play(first, in: playlist.tracks)
+    }
+
+    // MARK: - Export
+
+    private func startExport(_ playlist: Playlist, format: PlaylistExportFormat) {
+        let data: Data?
+        let contentType: UTType
+        switch format {
+        case .m3u:
+            data = PlaylistTransferCodec.m3u(for: playlist).data(using: .utf8)
+            contentType = UTType(filenameExtension: "m3u", conformingTo: .plainText) ?? .plainText
+        case .json:
+            data = PlaylistTransferCodec.jsonData(for: playlist)
+            contentType = .json
+        }
+        guard let data else {
+            app.showToast("导出失败：无法生成文件内容", icon: "exclamationmark.triangle.fill")
+            return
+        }
+        Haptic.light()
+        exportContentType = contentType
+        exportFilename = safeExportName(playlist.name)
+        exportDocument = PlaylistExportFileDocument(data: data)
+        showExporter = true
+    }
+
+    private func safeExportName(_ name: String) -> String {
+        let forbidden = CharacterSet(charactersIn: "/\\:*?\"<>|\n\r\t")
+        let cleaned = name.components(separatedBy: forbidden).joined(separator: "-").lxTrimmed
+        let fallback = cleaned.isEmpty ? "歌单" : cleaned
+        return String(fallback.prefix(60))
+    }
+
+    private func handleExport(_ result: Result<URL, Error>) {
+        switch result {
+        case .success(let url):
+            Haptic.success()
+            app.showToast("已导出「\(url.lastPathComponent)」", icon: "square.and.arrow.up")
+        case .failure(let error):
+            if (error as NSError).code == NSUserCancelledError { return }
+            app.showToast("导出失败：\(error.localizedDescription)", icon: "exclamationmark.triangle.fill")
+        }
+    }
+}
+
+private enum PlaylistExportFormat {
+    case m3u
+    case json
+}
+
+/// Minimal `FileDocument` wrapper used by `fileExporter` for M3U/JSON playlist
+/// files. The bytes are prepared by `PlaylistTransferCodec`.
+struct PlaylistExportFileDocument: FileDocument {
+    private static let m3uType = UTType(filenameExtension: "m3u", conformingTo: .plainText) ?? .plainText
+
+    static var readableContentTypes: [UTType] { [.json, .plainText, m3uType] }
+    static var writableContentTypes: [UTType] { [.json, .plainText, m3uType] }
+
+    var data: Data
+
+    init(data: Data) {
+        self.data = data
+    }
+
+    init(configuration: ReadConfiguration) throws {
+        guard let data = configuration.file.regularFileContents else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        self.data = data
+    }
+
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+        FileWrapper(regularFileWithContents: data)
     }
 }

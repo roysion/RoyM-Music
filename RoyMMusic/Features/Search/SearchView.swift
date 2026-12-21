@@ -18,6 +18,11 @@ struct SearchView: View {
     @State private var searchTask: Task<Void, Never>?
     @State private var searchToken = UUID()
     @State private var isFailuresExpanded = false
+    @State private var filter = SearchFilter()
+    /// The trimmed term that has already been scheduled for the current text
+    /// change. This lets hot-keyword chips start a search immediately without the
+    /// debounced `onChange` handler scheduling the same term a second time.
+    @State private var scheduledTerm: String?
 
     private var totalSearchedSourceCount: Int {
         searchedSourceCount + (registry.isBuiltinSourceEnabled ? 1 : 0)
@@ -44,6 +49,7 @@ struct SearchView: View {
             .background(Color.clear)
             .toolbar(.hidden, for: .navigationBar)
             .onChange(of: query) { _, newValue in
+                guard newValue.lxTrimmed != scheduledTerm else { return }
                 scheduleSearch(newValue, debounce: 0.35)
             }
             .onChange(of: registry.homeSourceSignature) { _, _ in
@@ -68,7 +74,7 @@ struct SearchView: View {
                 }
                 Spacer()
                 if !query.isEmpty {
-                    Text("\(results.count) 首")
+                    Text("\(filteredResults.count) 首")
                         .font(LXFont.caption(12, weight: .semibold))
                         .foregroundStyle(LXPalette.textTertiary)
                         .opacity(didSearch && !isSearching ? 1 : 0)
@@ -122,8 +128,7 @@ struct SearchView: View {
                     FlowLayout(spacing: 8, lineSpacing: 8) {
                         ForEach(search.recentQueries, id: \.self) { term in
                             Button {
-                                Haptic.light()
-                                query = term
+                                runQuery(term)
                             } label: {
                                 HStack(spacing: 6) {
                                     Image(systemName: "clock")
@@ -152,15 +157,19 @@ struct SearchView: View {
             }
 
             VStack(alignment: .leading, spacing: 12) {
-                Text("试试搜索")
-                    .font(LXFont.title(19))
-                    .foregroundStyle(LXPalette.textPrimary)
+                HStack(spacing: 6) {
+                    Image(systemName: "flame.fill")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(LXPalette.warning)
+                    Text("热门搜索")
+                        .font(LXFont.title(19))
+                        .foregroundStyle(LXPalette.textPrimary)
+                }
 
                 FlowLayout(spacing: 8, lineSpacing: 8) {
-                    ForEach(["霓虹", "海", "云端", "NOVA", "电台", "月光"], id: \.self) { term in
+                    ForEach(SearchService.hotQueries, id: \.self) { term in
                         Button {
-                            Haptic.light()
-                            query = term
+                            runQuery(term)
                         } label: {
                             Text(term)
                                 .font(LXFont.caption(12, weight: .semibold))
@@ -264,8 +273,13 @@ struct SearchView: View {
     }
 
     private var resultsContent: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        let visible = filteredResults
+        return VStack(alignment: .leading, spacing: 16) {
             resultsSummary
+
+            if !results.isEmpty {
+                filterBar
+            }
 
             if !failures.isEmpty {
                 failureNotice
@@ -273,11 +287,13 @@ struct SearchView: View {
 
             if results.isEmpty {
                 emptyResults
+            } else if visible.isEmpty {
+                filteredEmptyResults
             } else {
                 VStack(spacing: 0) {
-                    ForEach(Array(results.enumerated()), id: \.element.id) { index, track in
-                        TrackRow(track: track, context: results)
-                        if index < results.count - 1 {
+                    ForEach(Array(visible.enumerated()), id: \.element.id) { index, track in
+                        TrackRow(track: track, context: visible)
+                        if index < visible.count - 1 {
                             Divider()
                                 .overlay(LXPalette.divider)
                                 .padding(.leading, 74)
@@ -299,22 +315,175 @@ struct SearchView: View {
         }
     }
 
+    private var filteredResults: [Track] {
+        filter.isActive ? results.filter { filter.matches($0) } : results
+    }
+
+    private var availableSourceIDs: [String] {
+        var seen = Set<String>()
+        var ids: [String] = []
+        for track in results {
+            for sourceID in track.searchableSourceIDs where seen.insert(sourceID).inserted {
+                ids.append(sourceID)
+            }
+        }
+        return ids
+    }
+
+    /// Filters are applied locally to the result set already in memory; changing
+    /// one never starts a network search.
+    private var filterBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                Menu {
+                    filterOptionButton("全部音源", selected: filter.sourceID == nil) {
+                        filter.sourceID = nil
+                    }
+                    Divider()
+                    ForEach(availableSourceIDs, id: \.self) { sourceID in
+                        filterOptionButton(
+                            registry.displayName(for: sourceID),
+                            selected: filter.sourceID == sourceID
+                        ) {
+                            filter.sourceID = sourceID
+                        }
+                    }
+                } label: {
+                    filterPill(
+                        icon: "dot.radiowaves.left.and.right",
+                        title: filter.sourceID.map { registry.displayName(for: $0) } ?? "音源",
+                        active: filter.sourceID != nil
+                    )
+                }
+
+                Menu {
+                    ForEach(SearchQualityFilter.allCases) { option in
+                        filterOptionButton(option.title, selected: filter.quality == option) {
+                            filter.quality = option
+                        }
+                    }
+                } label: {
+                    filterPill(
+                        icon: "waveform",
+                        title: filter.quality == .any ? "音质" : filter.quality.title,
+                        active: filter.quality != .any
+                    )
+                }
+
+                Menu {
+                    ForEach(SearchDurationFilter.allCases) { option in
+                        filterOptionButton(option.title, selected: filter.duration == option) {
+                            filter.duration = option
+                        }
+                    }
+                } label: {
+                    filterPill(
+                        icon: "clock",
+                        title: filter.duration == .any ? "时长" : filter.duration.title,
+                        active: filter.duration != .any
+                    )
+                }
+
+                if filter.isActive {
+                    Button {
+                        Haptic.light()
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            filter.reset()
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 9, weight: .bold))
+                            Text("重置")
+                                .font(LXFont.caption(12, weight: .semibold))
+                        }
+                        .foregroundStyle(LXPalette.textSecondary)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(Capsule().fill(.ultraThinMaterial))
+                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.15), lineWidth: 0.8))
+                    }
+                    .buttonStyle(PressableButtonStyle(scale: 0.96))
+                    .accessibilityLabel("重置筛选")
+                }
+            }
+            .padding(.vertical, 1)
+        }
+        .scrollClipDisabled()
+    }
+
+    private func filterPill(icon: String, title: String, active: Bool) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: icon)
+                .font(.system(size: 10, weight: .semibold))
+            Text(title)
+                .font(LXFont.caption(12, weight: .semibold))
+                .lineLimit(1)
+            Image(systemName: "chevron.down")
+                .font(.system(size: 8, weight: .bold))
+                .opacity(0.7)
+        }
+        .foregroundStyle(active ? settings.settings.accent.primary : LXPalette.textSecondary)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background {
+            Capsule()
+                .fill(.ultraThinMaterial)
+                .overlay {
+                    Capsule().fill(
+                        active
+                            ? settings.settings.accent.primary.opacity(0.14)
+                            : LXPalette.card.opacity(0.18)
+                    )
+                }
+        }
+        .overlay {
+            Capsule().strokeBorder(
+                active
+                    ? settings.settings.accent.primary.opacity(0.32)
+                    : Color.white.opacity(0.15),
+                lineWidth: 0.8
+            )
+        }
+    }
+
+    @ViewBuilder
+    private func filterOptionButton(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button {
+            Haptic.selection()
+            action()
+        } label: {
+            if selected {
+                Label(title, systemImage: "checkmark")
+            } else {
+                Text(title)
+            }
+        }
+    }
+
     private var resultsSummary: some View {
-        HStack(alignment: .firstTextBaseline) {
+        let visible = filteredResults
+        let title: String = {
+            if results.isEmpty { return "没有找到歌曲" }
+            if visible.isEmpty { return "没有符合筛选的歌曲" }
+            if filter.isActive { return "筛选后 \(visible.count) 首歌曲" }
+            return "找到 \(results.count) 首歌曲"
+        }()
+        return HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(results.isEmpty ? "没有找到歌曲" : "找到 \(results.count) 首歌曲")
+                Text(title)
                     .font(LXFont.title(20))
                     .foregroundStyle(LXPalette.textPrimary)
-                Text("耗时 \(Int(elapsed * 1000)) ms · 已搜索 \(totalSearchedSourceCount) 个音源")
+                Text(resultsSubtitle)
                     .font(LXFont.caption(11))
                     .foregroundStyle(LXPalette.textTertiary)
             }
             Spacer()
-            if !results.isEmpty {
+            if !visible.isEmpty {
                 Button {
                     Haptic.light()
-                    if let first = results.first {
-                        player.play(first, in: results)
+                    if let first = visible.first {
+                        player.play(first, in: visible)
                     }
                     app.openPlayer()
                 } label: {
@@ -329,6 +498,14 @@ struct SearchView: View {
                 .buttonStyle(.plain)
             }
         }
+    }
+
+    private var resultsSubtitle: String {
+        var text = "耗时 \(Int(elapsed * 1000)) ms · 已搜索 \(totalSearchedSourceCount) 个音源"
+        if filter.isActive, !results.isEmpty {
+            text += " · 已筛选 \(filter.activeCount) 项"
+        }
+        return text
     }
 
     private var failureNotice: some View {
@@ -420,11 +597,37 @@ struct SearchView: View {
         }
     }
 
+    private var filteredEmptyResults: some View {
+        EmptyStateView(
+            icon: "line.3.horizontal.decrease.circle",
+            title: "没有符合筛选的歌曲",
+            message: "当前找到的 \(results.count) 首歌曲都不符合所选条件。可以放宽音质或时长，切换音源，或者重置筛选查看全部结果。",
+            actionTitle: "重置筛选",
+            action: {
+                Haptic.light()
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    filter.reset()
+                }
+            }
+        )
+    }
+
     // MARK: - Search execution
+
+    /// Fills the search bar and runs immediately. `scheduledTerm` lets the
+    /// debounced `onChange` handler skip the duplicate scheduling pass.
+    private func runQuery(_ raw: String) {
+        let trimmed = raw.lxTrimmed
+        guard !trimmed.isEmpty else { return }
+        Haptic.light()
+        query = trimmed
+        scheduleSearch(trimmed, debounce: 0)
+    }
 
     private func scheduleSearch(_ raw: String, debounce: TimeInterval) {
         searchTask?.cancel()
         let trimmed = raw.lxTrimmed
+        scheduledTerm = trimmed.isEmpty ? nil : trimmed
 
         guard !trimmed.isEmpty else {
             searchToken = UUID()
@@ -434,6 +637,7 @@ struct SearchView: View {
             failures = []
             elapsed = 0
             searchedSourceCount = 0
+            filter.reset()
             return
         }
 
@@ -450,6 +654,7 @@ struct SearchView: View {
             isSearching = true
             didSearch = true
             isFailuresExpanded = false
+            filter.reset()
 
             let outcome = await search.search(query: trimmed)
 

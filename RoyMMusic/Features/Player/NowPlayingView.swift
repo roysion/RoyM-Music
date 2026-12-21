@@ -36,10 +36,8 @@ struct NowPlayingView: View {
         }
         .onChange(of: player.currentTrack?.id) { _, _ in
             scrubValue = nil
-            if showLyrics {
-                parsedLyrics = nil
-                isLoadingLyrics = true
-            }
+            parsedLyrics = nil
+            isLoadingLyrics = true
         }
         .sheet(isPresented: $showQueue) {
             QueueView()
@@ -118,9 +116,11 @@ struct NowPlayingView: View {
     // MARK: - Layout
 
     private func playerLayout(track: Track, size: CGSize) -> some View {
-        let bottomReserve: CGFloat = 188
+        let bottomReserve: CGFloat = 212
         let centerBudget = max(190, size.height - 40 - bottomReserve - 28)
-        let artSize = min(size.width - 48, max(150, centerBudget - 118))
+        let previewVisible = showsLyricsPreview
+        let previewBudget: CGFloat = previewVisible ? 78 : 0
+        let artSize = min(size.width - 48, max(140, centerBudget - 118 - previewBudget))
         let lyricHeight = max(190, centerBudget - 6)
 
         return VStack(spacing: 0) {
@@ -132,8 +132,12 @@ struct NowPlayingView: View {
                     isLoading: isLoadingLyrics,
                     currentTime: player.currentTime,
                     showTranslation: settings.settings.showTranslation,
+                    duration: player.duration,
                     onSeek: { time in
                         player.seek(to: time)
+                    },
+                    onReturn: {
+                        dismissLyrics()
                     }
                 )
                 .id("\(track.id)-\(showLyrics)")
@@ -146,7 +150,15 @@ struct NowPlayingView: View {
 
                 artwork(track, size: artSize)
 
-                Spacer(minLength: 12)
+                if previewVisible {
+                    Spacer(minLength: 10)
+
+                    lyricsPreview
+
+                    Spacer(minLength: 10)
+                } else {
+                    Spacer(minLength: 12)
+                }
 
                 titleSection(track)
 
@@ -274,6 +286,59 @@ struct NowPlayingView: View {
                 Label("重试播放", systemImage: "arrow.clockwise")
             }
         }
+
+        Divider()
+
+        Menu {
+            ForEach(AudioEffectPreset.allCases) { preset in
+                Button {
+                    settings.settings.audioEffect = preset
+                    Haptic.selection()
+                } label: {
+                    if settings.settings.audioEffect == preset {
+                        Label(preset.title, systemImage: "checkmark")
+                    } else {
+                        Text(preset.title)
+                    }
+                }
+            }
+        } label: {
+            Label(
+                "音效 · \(settings.settings.audioEffect.title)",
+                systemImage: "waveform"
+            )
+        }
+
+        Menu {
+            Button("15 分钟后停止") {
+                player.setSleepTimer(minutes: 15)
+            }
+            Button("30 分钟后停止") {
+                player.setSleepTimer(minutes: 30)
+            }
+            Button("60 分钟后停止") {
+                player.setSleepTimer(minutes: 60)
+            }
+            Divider()
+            Button("本曲结束后停止") {
+                player.setSleepTimerForEndOfTrack()
+            }
+            if player.sleepTimerMode != nil {
+                Divider()
+                Button(role: .destructive) {
+                    player.cancelSleepTimer()
+                } label: {
+                    Label("取消睡眠定时", systemImage: "xmark.circle")
+                }
+            }
+        } label: {
+            Label(
+                player.sleepTimerMode == nil
+                    ? "睡眠定时"
+                    : "睡眠定时 · \(player.sleepTimerDescription ?? "已开启")",
+                systemImage: "moon.zzz"
+            )
+        }
     }
 
     // MARK: - Artwork and title
@@ -284,8 +349,30 @@ struct NowPlayingView: View {
             .onTapGesture {
                 toggleLyrics()
             }
-            .accessibilityLabel("轻点切换歌词")
+            .accessibilityLabel("歌词")
+            .accessibilityHint("轻点打开全屏歌词")
             .accessibilityAddTraits(.isButton)
+            .accessibilityAction {
+                toggleLyrics()
+            }
+    }
+
+    private var lyricsPreview: some View {
+        LyricsPreview(
+            lyrics: parsedLyrics,
+            currentTime: player.currentTime,
+            duration: player.duration
+        )
+        .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .onTapGesture {
+            toggleLyrics()
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("轻点打开全屏歌词")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction {
+            toggleLyrics()
+        }
     }
 
     private func titleSection(_ track: Track) -> some View {
@@ -349,7 +436,15 @@ struct NowPlayingView: View {
     // MARK: - Bottom controls
 
     private func bottomControls(_ track: Track) -> some View {
-        VStack(spacing: 16) {
+        VStack(spacing: 12) {
+            if settings.settings.visualizerEnabled {
+                NowPlayingVisualizer(
+                    levels: player.visualizerLevels,
+                    tint: settings.settings.accent.primary
+                )
+                .frame(height: 16)
+                .accessibilityHidden(true)
+            }
             progressSection
             transportRow
             utilityRow(track)
@@ -592,14 +687,28 @@ struct NowPlayingView: View {
         }
     }
 
+    private func dismissLyrics() {
+        guard showLyrics else { return }
+        Haptic.light()
+        withAnimation(.spring(response: 0.4, dampingFraction: 0.86)) {
+            showLyrics = false
+        }
+    }
+
     // MARK: - Lyrics
 
+    /// Lyrics load for the cover view too, so the two-line preview can render.
+    private var showsLyricsPreview: Bool {
+        !showLyrics && !isLoadingLyrics && (parsedLyrics?.isEmpty == false)
+    }
+
     private var lyricsTaskKey: String {
-        "\(player.currentTrack?.id ?? "none")|\(showLyrics)|\(settings.settings.useOnlineLyrics)"
+        "\(player.currentTrack?.id ?? "none")|\(settings.settings.useOnlineLyrics)"
     }
 
     private func loadLyricsIfNeeded() async {
-        guard showLyrics, let track = player.currentTrack else {
+        guard let track = player.currentTrack else {
+            parsedLyrics = nil
             isLoadingLyrics = false
             return
         }
@@ -607,8 +716,32 @@ struct NowPlayingView: View {
         isLoadingLyrics = true
         parsedLyrics = nil
         let result = await lyricsService.lyrics(for: track)
-        guard !Task.isCancelled, showLyrics, player.currentTrack?.id == expectedID else { return }
+        guard !Task.isCancelled, player.currentTrack?.id == expectedID else { return }
         parsedLyrics = result
         isLoadingLyrics = false
+    }
+}
+
+private struct NowPlayingVisualizer: View {
+    let levels: [CGFloat]
+    let tint: Color
+
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 3) {
+            ForEach(Array(levels.enumerated()), id: \.offset) { _, level in
+                Capsule()
+                    .fill(
+                        LinearGradient(
+                            colors: [tint.opacity(0.95), tint.opacity(0.35)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+                    .frame(maxWidth: .infinity)
+                    .frame(height: max(2, min(16, 16 * level)))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .center)
+        .animation(.easeOut(duration: 0.10), value: levels)
     }
 }

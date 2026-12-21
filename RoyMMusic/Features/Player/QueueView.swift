@@ -4,6 +4,7 @@ struct QueueView: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var player: PlaybackController
     @EnvironmentObject private var settings: SettingsStore
+    @State private var isEditing = false
 
     private var hasUpcoming: Bool {
         guard let index = player.currentIndex else { return false }
@@ -27,6 +28,25 @@ struct QueueView: View {
                         message: "播放歌曲后，播放队列会显示在这里。"
                     )
                     Spacer()
+                } else if isEditing {
+                    List {
+                        ForEach(Array(player.queue.enumerated()), id: \.element.id) { index, track in
+                            queueRow(track: track, index: index, editing: true)
+                                .listRowInsets(
+                                    EdgeInsets(top: 0, leading: 10, bottom: 0, trailing: 10)
+                                )
+                                .listRowBackground(Color.clear)
+                                .listRowSeparator(.hidden)
+                        }
+                        .onMove { source, destination in
+                            player.moveQueue(fromOffsets: source, toOffset: destination)
+                            Haptic.selection()
+                        }
+                    }
+                    .listStyle(.plain)
+                    .scrollContentBackground(.hidden)
+                    .environment(\.editMode, .constant(.active))
+                    .padding(.horizontal, 16)
                 } else {
                     ScrollView {
                         VStack(spacing: 0) {
@@ -52,6 +72,12 @@ struct QueueView: View {
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .presentationCornerRadius(32)
+        .onChange(of: player.isShuffled) { _, shuffled in
+            if shuffled { isEditing = false }
+        }
+        .onChange(of: player.queue.count) { _, count in
+            if count <= 1 { isEditing = false }
+        }
     }
 
     private var header: some View {
@@ -66,6 +92,26 @@ struct QueueView: View {
             }
 
             Spacer()
+
+            Button {
+                Haptic.light()
+                isEditing.toggle()
+            } label: {
+                Text(isEditing ? "完成" : "排序")
+                    .font(LXFont.caption(12, weight: .semibold))
+                    .foregroundStyle(
+                        player.queue.count > 1 && !player.isShuffled
+                            ? LXPalette.textSecondary
+                            : LXPalette.textTertiary
+                    )
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 8)
+                    .background(Capsule().fill(.ultraThinMaterial))
+                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.15), lineWidth: 0.8))
+            }
+            .buttonStyle(.plain)
+            .disabled(player.queue.count <= 1 || player.isShuffled)
+            .opacity(player.queue.count > 1 && !player.isShuffled ? 1 : 0.45)
 
             Button {
                 Haptic.light()
@@ -96,7 +142,7 @@ struct QueueView: View {
         return "\(player.queue.count) 首歌曲 · 正在播放第 \(index + 1) 首"
     }
 
-    private func queueRow(track: Track, index: Int) -> some View {
+    private func queueRow(track: Track, index: Int, editing: Bool = false) -> some View {
         let isCurrent = player.currentIndex == index
         return HStack(spacing: 10) {
             Button {
@@ -129,7 +175,7 @@ struct QueueView: View {
                         .foregroundStyle(settings.settings.accent.primary)
                 }
                 .padding(.leading, 4)
-            } else {
+            } else if !editing {
                 Menu {
                     Button {
                         player.jump(toQueueIndex: index)

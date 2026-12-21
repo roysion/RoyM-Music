@@ -82,6 +82,8 @@ struct Track: Identifiable, Codable, Hashable, Sendable {
     var duration: TimeInterval?
     var coverURL: String?
     var coverAssetName: String?
+    /// File name of a cover image stored alongside a downloaded track.
+    var localCoverFile: String? = nil
     var kind: TrackKind
     var sourceID: String?
     var remoteID: String?

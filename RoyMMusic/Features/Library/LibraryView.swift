@@ -1,4 +1,6 @@
 import SwiftUI
+import Foundation
+import UniformTypeIdentifiers
 
 struct LibraryView: View {
     @EnvironmentObject private var app: AppModel
@@ -12,6 +14,13 @@ struct LibraryView: View {
     @State private var pendingDeletion: Playlist?
     @State private var showClearHistory = false
     @State private var showClearDownloads = false
+    @State private var showImporter = false
+    @State private var isImportingFiles = false
+    @State private var transferReport: PlaylistTransferReport?
+    @State private var showWeeklyReport = false
+    @State private var showBatchDownload = false
+    @State private var batchTitle = ""
+    @State private var batchTracks: [Track] = []
 
     private let columns = [
         GridItem(.flexible(), spacing: 14),
@@ -105,6 +114,32 @@ struct LibraryView: View {
             } message: {
                 Text("将删除所有离线音频文件，歌单和收藏不受影响。")
             }
+            .fileImporter(
+                isPresented: $showImporter,
+                allowedContentTypes: importableTypes,
+                allowsMultipleSelection: true
+            ) { result in
+                handleImportSelection(result)
+            }
+            .sheet(item: $transferReport) { report in
+                TransferReportView(report: report)
+            }
+            .sheet(isPresented: $showWeeklyReport) {
+                NavigationStack {
+                    ZStack {
+                        AuroraBackground()
+                        WeeklyListeningReportView(showsDoneButton: true)
+                    }
+                }
+            }
+            .sheet(isPresented: $showBatchDownload) {
+                BatchDownloadView(title: batchTitle, tracks: batchTracks)
+            }
+            .overlay {
+                if isImportingFiles {
+                    importingOverlay
+                }
+            }
         }
     }
 
@@ -131,6 +166,22 @@ struct LibraryView: View {
             }
             .buttonStyle(PressableButtonStyle())
             .accessibilityLabel("本地音乐")
+
+            Menu {
+                Button {
+                    showImporter = true
+                } label: {
+                    Label("导入 M3U / JSON", systemImage: "square.and.arrow.down")
+                }
+                Button {
+                    showWeeklyReport = true
+                } label: {
+                    Label("本周收听报告", systemImage: "chart.bar.xaxis")
+                }
+            } label: {
+                headerIcon("ellipsis")
+            }
+            .accessibilityLabel("导入与收听报告")
 
             LXIconButton(systemName: "plus", size: 40) {
                 showNewPlaylist = true
@@ -243,7 +294,36 @@ struct LibraryView: View {
                     action: { app.selectedTab = .search }
                 )
             } else {
-                trackList(library.favorites)
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(alignment: .center, spacing: 10) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("\(library.favorites.count) 首喜欢的歌曲")
+                                .font(LXFont.caption(12, weight: .semibold))
+                                .foregroundStyle(LXPalette.textPrimary)
+                            Text("可选择线上歌曲批量下载")
+                                .font(LXFont.caption(11))
+                                .foregroundStyle(LXPalette.textTertiary)
+                        }
+                        Spacer()
+                        Button {
+                            Haptic.light()
+                            batchTitle = "收藏"
+                            batchTracks = library.favorites
+                            showBatchDownload = true
+                        } label: {
+                            Label("批量下载", systemImage: "arrow.down.circle")
+                                .font(LXFont.caption(12, weight: .semibold))
+                                .foregroundStyle(LXPalette.textPrimary)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 8)
+                                .background(Capsule().fill(.ultraThinMaterial))
+                                .overlay(Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.8))
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    trackList(library.favorites)
+                }
             }
         }
     }
@@ -349,6 +429,156 @@ struct LibraryView: View {
         .lxGlass(radius: 26)
     }
 
+    // MARK: - Import
+
+    private var importableTypes: [UTType] {
+        var types: [UTType] = [.json, .plainText]
+        if let m3u = UTType(filenameExtension: "m3u", conformingTo: .plainText), !types.contains(m3u) {
+            types.append(m3u)
+        }
+        if let m3u8 = UTType(filenameExtension: "m3u8", conformingTo: .plainText), !types.contains(m3u8) {
+            types.append(m3u8)
+        }
+        return types
+    }
+
+    private var importingOverlay: some View {
+        ZStack {
+            Color.black.opacity(0.22)
+                .ignoresSafeArea()
+
+            VStack(spacing: 12) {
+                ProgressView()
+                    .tint(.white)
+                    .scaleEffect(1.1)
+                Text("正在导入歌单…")
+                    .font(LXFont.caption(12, weight: .semibold))
+                    .foregroundStyle(.white)
+            }
+            .padding(.horizontal, 28)
+            .padding(.vertical, 22)
+            .background {
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .fill(.ultraThinMaterial)
+                    .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Color.black.opacity(0.35)))
+            }
+            .overlay {
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.16), lineWidth: 0.8)
+            }
+        }
+    }
+
+    private func handleImportSelection(_ result: Result<[URL], Error>) {
+        switch result {
+        case .failure(let error):
+            if (error as NSError).code == NSUserCancelledError { return }
+            app.showToast("无法选择文件：\(error.localizedDescription)", icon: "exclamationmark.triangle.fill")
+        case .success(let urls):
+            guard !urls.isEmpty else { return }
+            Task { @MainActor in
+                await importFiles(urls)
+            }
+        }
+    }
+
+    /// Reads the picked M3U/JSON files and imports them. Everything that cannot
+    /// be resolved is collected into `PlaylistTransferReport` and shown to the
+    /// user, so malformed files never crash or fail silently.
+    private func importFiles(_ urls: [URL]) async {
+        isImportingFiles = true
+        defer { isImportingFiles = false }
+
+        // Reuse existing local/downloaded tracks instead of copying or
+        // re-downloading the same file when an M3U points at app-managed media.
+        var knownByPath: [String: Track] = [:]
+        for track in library.localTracks {
+            if let resource = track.resource, !resource.isEmpty {
+                let path = DiskStore.localMusicDirectory
+                    .appendingPathComponent(resource)
+                    .standardizedFileURL
+                    .path
+                knownByPath[path] = track
+            }
+        }
+        for item in downloads.items {
+            knownByPath[downloads.fileURL(for: item).standardizedFileURL.path] = item.track
+        }
+
+        var report = PlaylistTransferReport(title: "导入结果")
+        for url in urls {
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer {
+                if scoped { url.stopAccessingSecurityScopedResource() }
+            }
+
+            let name = url.lastPathComponent
+            do {
+                let data = try Data(contentsOf: url)
+                let ext = url.pathExtension.lowercased()
+                let isJSON = ext == "json"
+                let isM3U = ext == "m3u" || ext == "m3u8" || (!isJSON && looksLikeM3U(data))
+                let part: PlaylistTransferReport
+
+                if isM3U {
+                    part = await library.importM3UFile(
+                        data: data,
+                        fileName: name,
+                        baseDirectory: url.deletingLastPathComponent(),
+                        registry: registry,
+                        knownTracksByPath: knownByPath
+                    )
+                } else if isJSON {
+                    part = library.importJSONFile(data: data, fileName: name)
+                } else if let text = String(data: data, encoding: .utf8) {
+                    let trimmed = text.lxTrimmed
+                    if trimmed.hasPrefix("{") || trimmed.hasPrefix("[") {
+                        part = library.importJSONFile(data: data, fileName: name)
+                    } else {
+                        var fallback = PlaylistTransferReport(title: "导入结果")
+                        fallback.failures.append("\(name)：无法识别的文件格式，仅支持 M3U/M3U8 歌单与 JSON。")
+                        part = fallback
+                    }
+                } else {
+                    var fallback = PlaylistTransferReport(title: "导入结果")
+                    fallback.failures.append("\(name)：无法识别的文件格式，仅支持 M3U/M3U8 歌单与 JSON。")
+                    part = fallback
+                }
+                report.merge(part)
+            } catch {
+                report.failures.append("\(name)：无法读取文件（\(error.localizedDescription)）")
+            }
+        }
+
+        if report.importedPlaylists.isEmpty,
+           report.addedTracks == 0,
+           report.restoredFavorites == 0,
+           report.skipped.isEmpty,
+           report.failures.isEmpty {
+            report.failures.append("没有找到可导入的内容。")
+        }
+
+        transferReport = report
+        if report.hasIssues {
+            app.showToast(
+                "导入完成，但有 \(report.skipped.count + report.failures.count) 条需要查看",
+                icon: "exclamationmark.triangle.fill"
+            )
+        } else {
+            Haptic.success()
+            app.showToast(
+                "已导入 \(report.importedPlaylists.count) 个歌单、\(report.addedTracks) 首歌曲",
+                icon: "square.and.arrow.down"
+            )
+        }
+    }
+
+    private func looksLikeM3U(_ data: Data) -> Bool {
+        guard let text = String(data: data.prefix(256), encoding: .utf8) else { return false }
+        let trimmed = text.lxTrimmed
+        return trimmed.hasPrefix("#EXTM3U") || trimmed.hasPrefix("#EXTINF") || trimmed.hasPrefix("roym://")
+    }
+
     private func createPlaylist() {
         guard let playlist = library.createPlaylist(named: newPlaylistName) else {
             app.showToast("请输入歌单名称", icon: "exclamationmark.triangle.fill")
@@ -448,6 +678,839 @@ private struct DownloadedRow: View {
             parts.append(quality.shortLabel)
         }
         parts.append(item.fileSize.lxByteCount)
+        return parts.joined(separator: " · ")
+    }
+}
+
+// MARK: - Import report
+
+/// Shows what an M3U/JSON import did, including every entry that had to be
+/// skipped. Presented as a sheet from `LibraryView` after `fileImporter`.
+struct TransferReportView: View {
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var settings: SettingsStore
+
+    let report: PlaylistTransferReport
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                AuroraBackground()
+
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 18) {
+                        summaryCard
+
+                        if !report.skipped.isEmpty {
+                            issueCard(
+                                title: "已跳过的条目",
+                                icon: "minus.circle.fill",
+                                tint: LXPalette.warning,
+                                lines: report.skipped
+                            )
+                        }
+
+                        if !report.failures.isEmpty {
+                            issueCard(
+                                title: "导入失败",
+                                icon: "xmark.octagon.fill",
+                                tint: LXPalette.danger,
+                                lines: report.failures
+                            )
+                        }
+
+                        if !report.hasIssues {
+                            Text("全部内容都已导入。")
+                                .font(LXFont.caption(12))
+                                .foregroundStyle(LXPalette.textSecondary)
+                                .frame(maxWidth: .infinity, alignment: .center)
+                        }
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.top, 8)
+                    .padding(.bottom, 26)
+                }
+                .scrollIndicators(.hidden)
+            }
+            .navigationTitle(report.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(.hidden, for: .navigationBar)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("完成") {
+                        dismiss()
+                    }
+                    .font(LXFont.body(15, weight: .semibold))
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        .presentationCornerRadius(32)
+    }
+
+    private var summaryCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 12) {
+                SourceIcon(
+                    symbol: report.hasIssues ? "exclamationmark.triangle.fill" : "checkmark.circle.fill",
+                    tint: report.hasIssues ? LXPalette.warning : settings.settings.accent.primary,
+                    size: 44
+                )
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(report.hasIssues ? "部分内容已导入" : "导入完成")
+                        .font(LXFont.body(15, weight: .semibold))
+                        .foregroundStyle(LXPalette.textPrimary)
+                    Text(summaryLine)
+                        .font(LXFont.caption(12))
+                        .foregroundStyle(LXPalette.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 4)
+            }
+
+            if !report.importedPlaylists.isEmpty {
+                Divider().overlay(LXPalette.divider)
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(Array(report.importedPlaylists.enumerated()), id: \.offset) { _, name in
+                        HStack(spacing: 8) {
+                            Image(systemName: "music.note.list")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(settings.settings.accent.primary)
+                            Text(name)
+                                .font(LXFont.caption(12, weight: .semibold))
+                                .foregroundStyle(LXPalette.textPrimary)
+                                .lineLimit(2)
+                        }
+                    }
+                }
+            }
+
+            if report.duplicateTracks > 0 || report.importedLocalFiles > 0 || report.restoredFavorites > 0 {
+                Divider().overlay(LXPalette.divider)
+                VStack(alignment: .leading, spacing: 6) {
+                    if report.duplicateTracks > 0 {
+                        statLine("重复歌曲已合并", value: "\(report.duplicateTracks) 首")
+                    }
+                    if report.importedLocalFiles > 0 {
+                        statLine("导入本地文件", value: "\(report.importedLocalFiles) 首")
+                    }
+                    if report.restoredFavorites > 0 {
+                        statLine("恢复收藏", value: "\(report.restoredFavorites) 首")
+                    }
+                }
+            }
+        }
+        .padding(16)
+        .lxGlass(radius: 24)
+    }
+
+    private var summaryLine: String {
+        var parts: [String] = []
+        if !report.importedPlaylists.isEmpty {
+            parts.append("新建/恢复 \(report.importedPlaylists.count) 个歌单")
+        }
+        parts.append("新增 \(report.addedTracks) 首歌曲")
+        if !report.skipped.isEmpty {
+            parts.append("跳过 \(report.skipped.count) 条")
+        }
+        if !report.failures.isEmpty {
+            parts.append("失败 \(report.failures.count) 条")
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    private func statLine(_ title: String, value: String) -> some View {
+        HStack {
+            Text(title)
+                .font(LXFont.caption(12))
+                .foregroundStyle(LXPalette.textSecondary)
+            Spacer()
+            Text(value)
+                .font(LXFont.caption(12, weight: .semibold))
+                .foregroundStyle(LXPalette.textPrimary)
+                .monospacedDigit()
+        }
+    }
+
+    private func issueCard(
+        title: String,
+        icon: String,
+        tint: Color,
+        lines: [String]
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: icon)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(tint)
+                Text("\(title)（\(lines.count)）")
+                    .font(LXFont.body(14, weight: .semibold))
+                    .foregroundStyle(LXPalette.textPrimary)
+                Spacer()
+            }
+
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(lines.indices, id: \.self) { index in
+                    Text(lines[index])
+                        .font(LXFont.caption(11))
+                        .foregroundStyle(LXPalette.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+        }
+        .padding(14)
+        .background {
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .fill(tint.opacity(0.08))
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .strokeBorder(tint.opacity(0.22), lineWidth: 0.8)
+        }
+    }
+}
+
+// MARK: - Weekly listening report
+
+/// A fully local 7-day report built from `LibraryStore`'s playback log. It can
+/// be pushed from a `NavigationLink` or presented in a sheet. Set
+/// `showsDoneButton` when presenting it modally.
+struct WeeklyListeningReportView: View {
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var library: LibraryStore
+    @EnvironmentObject private var settings: SettingsStore
+
+    var showsDoneButton: Bool = false
+
+    var body: some View {
+        let summary = library.weeklyListeningReport()
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                rangeCard(summary)
+
+                if summary.isEmpty {
+                    EmptyStateView(
+                        icon: "chart.bar.xaxis",
+                        title: "最近 7 天还没有播放记录",
+                        message: "播放任意歌曲后，这里会按天汇总播放次数、累计时长，并列出常听歌手与歌曲。"
+                    )
+                    .padding(.top, 12)
+                } else {
+                    dayCard(summary)
+                    artistsCard(summary)
+                    songsCard(summary)
+                }
+
+                Text("统计基于本机最近 7 天的播放记录，不联网。播放次数按开始播放计；累计时长按歌曲时长相加估算，并非实际收听秒数。升级前保存的最近播放没有时间信息，无法计入本报告。")
+                    .font(LXFont.caption(11))
+                    .foregroundStyle(LXPalette.textTertiary)
+                    .lineSpacing(4)
+                    .padding(.horizontal, 4)
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 8)
+            .padding(.bottom, 26)
+        }
+        .scrollIndicators(.hidden)
+        .background(Color.clear)
+        .navigationTitle("本周收听报告")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(.hidden, for: .navigationBar)
+        .toolbar {
+            if showsDoneButton {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("完成") {
+                        dismiss()
+                    }
+                    .font(LXFont.body(15, weight: .semibold))
+                }
+            }
+        }
+    }
+
+    private func rangeCard(_ summary: WeeklyListeningReport) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 12) {
+                SourceIcon(symbol: "chart.bar.xaxis", tint: settings.settings.accent.primary, size: 44)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(dateRangeText(summary))
+                        .font(LXFont.body(15, weight: .semibold))
+                        .foregroundStyle(LXPalette.textPrimary)
+                    Text("最近 7 天 · 仅保存在本机")
+                        .font(LXFont.caption(12))
+                        .foregroundStyle(LXPalette.textSecondary)
+                }
+                Spacer(minLength: 4)
+            }
+
+            Divider().overlay(LXPalette.divider)
+
+            HStack(alignment: .top, spacing: 8) {
+                statColumn(title: "播放次数", value: "\(summary.playCount)")
+                statColumn(title: "不同歌曲", value: "\(summary.uniqueSongCount) 首")
+                statColumn(
+                    title: "累计时长",
+                    value: summary.totalDuration > 0 ? summary.totalDuration.lxSpokenDuration : "未知"
+                )
+            }
+        }
+        .padding(16)
+        .lxGlass(radius: 24)
+    }
+
+    private func statColumn(title: String, value: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(value)
+                .font(LXFont.title(20))
+                .foregroundStyle(LXPalette.textPrimary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.65)
+            Text(title)
+                .font(LXFont.caption(11))
+                .foregroundStyle(LXPalette.textTertiary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func dateRangeText(_ summary: WeeklyListeningReport) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.dateFormat = "M 月 d 日"
+        return "\(formatter.string(from: summary.startDate)) – \(formatter.string(from: summary.endDate))"
+    }
+
+    private func dayCard(_ summary: WeeklyListeningReport) -> some View {
+        let maxCount = max(summary.days.map(\.playCount).max() ?? 0, 1)
+        return VStack(alignment: .leading, spacing: 14) {
+            Text("每日收听")
+                .font(LXFont.title(18))
+                .foregroundStyle(LXPalette.textPrimary)
+
+            HStack(alignment: .bottom, spacing: 8) {
+                ForEach(summary.days) { day in
+                    VStack(spacing: 6) {
+                        Text(day.playCount > 0 ? "\(day.playCount)" : " ")
+                            .font(LXFont.caption(10, weight: .semibold))
+                            .foregroundStyle(LXPalette.textSecondary)
+                            .monospacedDigit()
+                        Capsule()
+                            .fill(
+                                day.playCount > 0
+                                    ? AnyShapeStyle(settings.settings.accent.gradient)
+                                    : AnyShapeStyle(LXPalette.textTertiary.opacity(0.18))
+                            )
+                            .frame(height: barHeight(count: day.playCount, maxCount: maxCount))
+                        Text(dayLabel(day.date))
+                            .font(LXFont.caption(10, weight: .medium))
+                            .foregroundStyle(LXPalette.textTertiary)
+                            .lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+            }
+        }
+        .padding(16)
+        .lxGlass(radius: 24)
+    }
+
+    private func barHeight(count: Int, maxCount: Int) -> CGFloat {
+        guard count > 0, maxCount > 0 else { return 6 }
+        return CGFloat(8 + (Double(count) / Double(maxCount)) * 82)
+    }
+
+    private func dayLabel(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.dateFormat = "E"
+        return formatter.string(from: date)
+    }
+
+    private func artistsCard(_ summary: WeeklyListeningReport) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("常听歌手")
+                .font(LXFont.title(18))
+                .foregroundStyle(LXPalette.textPrimary)
+
+            if summary.topArtists.isEmpty {
+                Text("暂无数据")
+                    .font(LXFont.caption(12))
+                    .foregroundStyle(LXPalette.textSecondary)
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(Array(summary.topArtists.enumerated()), id: \.element.id) { index, artist in
+                        HStack(spacing: 10) {
+                            Text("\(index + 1)")
+                                .font(LXFont.caption(12, weight: .semibold))
+                                .foregroundStyle(settings.settings.accent.primary)
+                                .frame(width: 18, alignment: .leading)
+                            Text(artist.name)
+                                .font(LXFont.body(14, weight: .semibold))
+                                .foregroundStyle(LXPalette.textPrimary)
+                                .lineLimit(1)
+                            Spacer(minLength: 4)
+                            Text("\(artist.playCount) 次")
+                                .font(LXFont.caption(11))
+                                .foregroundStyle(LXPalette.textSecondary)
+                                .monospacedDigit()
+                        }
+                        .padding(.vertical, 8)
+
+                        if index < summary.topArtists.count - 1 {
+                            Divider()
+                                .overlay(LXPalette.divider)
+                                .padding(.leading, 28)
+                        }
+                    }
+                }
+            }
+        }
+        .padding(16)
+        .lxGlass(radius: 24)
+    }
+
+    private func songsCard(_ summary: WeeklyListeningReport) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("常听歌曲")
+                .font(LXFont.title(18))
+                .foregroundStyle(LXPalette.textPrimary)
+
+            if summary.topSongs.isEmpty {
+                Text("暂无数据")
+                    .font(LXFont.caption(12))
+                    .foregroundStyle(LXPalette.textSecondary)
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(Array(summary.topSongs.enumerated()), id: \.element.id) { index, song in
+                        HStack(spacing: 10) {
+                            Text("\(index + 1)")
+                                .font(LXFont.caption(12, weight: .semibold))
+                                .foregroundStyle(settings.settings.accent.primary)
+                                .frame(width: 18, alignment: .leading)
+
+                            ArtworkView(track: song.track, size: 44, cornerRadius: 12, shadow: false)
+
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(song.track.title)
+                                    .font(LXFont.body(14, weight: .semibold))
+                                    .foregroundStyle(LXPalette.textPrimary)
+                                    .lineLimit(1)
+                                Text(songSubtitle(song))
+                                    .font(LXFont.caption(11))
+                                    .foregroundStyle(LXPalette.textSecondary)
+                                    .lineLimit(1)
+                            }
+
+                            Spacer(minLength: 4)
+
+                            Text("\(song.playCount) 次")
+                                .font(LXFont.caption(11))
+                                .foregroundStyle(LXPalette.textSecondary)
+                                .monospacedDigit()
+                        }
+                        .padding(.vertical, 7)
+
+                        if index < summary.topSongs.count - 1 {
+                            Divider()
+                                .overlay(LXPalette.divider)
+                                .padding(.leading, 28)
+                        }
+                    }
+                }
+            }
+        }
+        .padding(16)
+        .lxGlass(radius: 24)
+    }
+
+    private func songSubtitle(_ song: WeeklyListeningReport.Song) -> String {
+        var parts = [song.track.artist]
+        if song.duration > 0 {
+            parts.append(song.duration.lxSpokenDuration)
+        }
+        return parts.joined(separator: " · ")
+    }
+}
+
+// MARK: - Batch download
+
+/// Multi-select download picker for a playlist or the favorites list. It reuses
+/// `DownloadManager.downloadBatch`, so source resolution, quality preference and
+/// already-downloaded/downloading guards all come from the existing manager.
+struct BatchDownloadView: View {
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var app: AppModel
+    @EnvironmentObject private var settings: SettingsStore
+    @EnvironmentObject private var downloads: DownloadManager
+
+    let title: String
+    let tracks: [Track]
+
+    @State private var selected: Set<String> = []
+    @State private var didPrepare = false
+    @State private var isRunning = false
+    @State private var result: BatchDownloadResult?
+    @State private var runTask: Task<Void, Never>?
+
+    private var uniqueTracks: [Track] {
+        var seen = Set<String>()
+        var list: [Track] = []
+        for track in tracks where seen.insert(track.identityKey).inserted {
+            list.append(track)
+        }
+        return list
+    }
+
+    private var selectableTracks: [Track] {
+        uniqueTracks.filter { track in
+            track.kind == .remote && !downloads.isDownloaded(track) && !downloads.isDownloading(track)
+        }
+    }
+
+    private var pendingSelection: [Track] {
+        selectableTracks.filter { selected.contains($0.identityKey) }
+    }
+
+    private var downloadedCount: Int {
+        uniqueTracks.filter { downloads.isDownloaded($0) }.count
+    }
+
+    private var downloadingCount: Int {
+        uniqueTracks.filter { downloads.isDownloading($0) }.count
+    }
+
+    private var offlineCount: Int {
+        uniqueTracks.filter { $0.kind != .remote }.count
+    }
+
+    private var allSelected: Bool {
+        !selectableTracks.isEmpty && selectableTracks.allSatisfy { selected.contains($0.identityKey) }
+    }
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                AuroraBackground()
+
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        summaryCard
+
+                        if uniqueTracks.isEmpty {
+                            EmptyStateView(
+                                icon: "arrow.down.circle",
+                                title: "没有可下载的歌曲",
+                                message: "这个列表里还没有歌曲。"
+                            )
+                        } else {
+                            listHeader
+                            trackList
+                        }
+
+                        if let result {
+                            resultCard(result)
+                        }
+
+                        Text("下载使用已启用的音源与当前音质偏好；只有线上音源的歌曲可以下载，本地与示例曲目无需下载。")
+                            .font(LXFont.caption(11))
+                            .foregroundStyle(LXPalette.textTertiary)
+                            .lineSpacing(4)
+                            .padding(.horizontal, 4)
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.top, 8)
+                    .padding(.bottom, 28)
+                }
+                .scrollIndicators(.hidden)
+            }
+            .navigationTitle("批量下载")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(.hidden, for: .navigationBar)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("完成") {
+                        dismiss()
+                    }
+                    .font(LXFont.body(15, weight: .semibold))
+                }
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                bottomBar
+            }
+        }
+        .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
+        .onAppear(perform: prepareSelection)
+    }
+
+    private var summaryCard: some View {
+        HStack(spacing: 12) {
+            SourceIcon(symbol: "arrow.down.circle.fill", tint: settings.settings.accent.primary, size: 44)
+            VStack(alignment: .leading, spacing: 3) {
+                Text("从「\(title)」选择要下载的歌曲")
+                    .font(LXFont.body(15, weight: .semibold))
+                    .foregroundStyle(LXPalette.textPrimary)
+                    .lineLimit(2)
+                Text("已下载 \(downloadedCount) · 下载中 \(downloadingCount) · 本地/示例 \(offlineCount)")
+                    .font(LXFont.caption(12))
+                    .foregroundStyle(LXPalette.textSecondary)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(16)
+        .lxGlass(radius: 24)
+    }
+
+    private var listHeader: some View {
+        HStack {
+            Text("可下载 \(selectableTracks.count) 首")
+                .font(LXFont.caption(12, weight: .semibold))
+                .foregroundStyle(LXPalette.textPrimary)
+            Spacer()
+            Button(allSelected ? "取消全选" : "全选") {
+                Haptic.selection()
+                if allSelected {
+                    selected.removeAll()
+                } else {
+                    selected = Set(selectableTracks.map(\.identityKey))
+                }
+            }
+            .font(LXFont.caption(12, weight: .semibold))
+            .foregroundStyle(settings.settings.accent.primary)
+            .buttonStyle(.plain)
+            .disabled(selectableTracks.isEmpty || isRunning)
+        }
+    }
+
+    private var trackList: some View {
+        VStack(spacing: 0) {
+            ForEach(Array(uniqueTracks.enumerated()), id: \.element.id) { index, track in
+                row(track)
+                if index < uniqueTracks.count - 1 {
+                    Divider()
+                        .overlay(LXPalette.divider)
+                        .padding(.leading, 64)
+                }
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .lxGlass(radius: 26)
+    }
+
+    private func row(_ track: Track) -> some View {
+        let downloaded = downloads.isDownloaded(track)
+        let downloading = downloads.isDownloading(track)
+        let canSelect = track.kind == .remote && !downloaded && !downloading
+        let isSelected = selected.contains(track.identityKey) && canSelect
+
+        return Button {
+            guard canSelect, !isRunning else { return }
+            Haptic.selection()
+            if isSelected {
+                selected.remove(track.identityKey)
+            } else {
+                selected.insert(track.identityKey)
+            }
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: isSelected ? "checkmark.circle.fill" : (canSelect ? "circle" : "slash.circle"))
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(isSelected ? settings.settings.accent.primary : LXPalette.textTertiary)
+
+                ArtworkView(track: track, size: 46, cornerRadius: 13, shadow: false)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(track.title)
+                        .font(LXFont.body(14, weight: .semibold))
+                        .foregroundStyle(LXPalette.textPrimary)
+                        .lineLimit(1)
+                    Text(statusText(track, downloaded: downloaded, downloading: downloading))
+                        .font(LXFont.caption(11))
+                        .foregroundStyle(LXPalette.textSecondary)
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 4)
+
+                if downloading {
+                    ProgressView()
+                        .tint(LXPalette.textSecondary)
+                        .scaleEffect(0.8)
+                } else if downloaded {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(LXPalette.success)
+                }
+            }
+            .padding(.vertical, 7)
+            .contentShape(Rectangle())
+            .opacity(canSelect || downloaded || downloading ? 1 : 0.55)
+        }
+        .buttonStyle(.plain)
+        .disabled(!canSelect || isRunning)
+        .accessibilityLabel("\(track.title)，\(statusText(track, downloaded: downloaded, downloading: downloading))")
+    }
+
+    private func statusText(_ track: Track, downloaded: Bool, downloading: Bool) -> String {
+        if downloading { return "\(track.artist) · 正在下载…" }
+        if downloaded { return "\(track.artist) · 已下载" }
+        switch track.kind {
+        case .remote:
+            return "\(track.artist) · 可下载"
+        case .demo:
+            return "\(track.artist) · 示例音源，无需下载"
+        case .local:
+            return "\(track.artist) · 本地音乐，无需下载"
+        case .downloaded:
+            return "\(track.artist) · 已下载"
+        }
+    }
+
+    private var bottomBar: some View {
+        VStack(spacing: 8) {
+            Button {
+                startBatch()
+            } label: {
+                HStack(spacing: 8) {
+                    if isRunning {
+                        ProgressView()
+                            .tint(.white)
+                    } else {
+                        Image(systemName: "arrow.down.circle.fill")
+                            .font(.system(size: 13, weight: .bold))
+                    }
+                    Text(isRunning ? "正在下载…" : "下载所选（\(pendingSelection.count)）")
+                        .font(LXFont.body(15, weight: .semibold))
+                }
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity)
+                .frame(height: 50)
+                .background(Capsule().fill(settings.settings.accent.gradient))
+                .overlay(Capsule().strokeBorder(Color.white.opacity(0.18), lineWidth: 0.8))
+                .shadow(color: settings.settings.accent.primary.opacity(0.32), radius: 16, x: 0, y: 8)
+                .opacity(pendingSelection.isEmpty || isRunning ? 0.5 : 1)
+            }
+            .buttonStyle(PressableButtonStyle())
+            .disabled(pendingSelection.isEmpty || isRunning)
+
+            Text("逐个下载，已下载或正在下载的歌曲会自动跳过；关闭此页后下载仍会继续。")
+                .font(LXFont.caption(11))
+                .foregroundStyle(LXPalette.textTertiary)
+                .multilineTextAlignment(.center)
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 10)
+        .padding(.bottom, 8)
+        .background {
+            LinearGradient(
+                colors: [LXPalette.background.opacity(0), LXPalette.background.opacity(0.92)],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .ignoresSafeArea()
+        }
+    }
+
+    private func prepareSelection() {
+        guard !didPrepare else { return }
+        didPrepare = true
+        selected = Set(selectableTracks.map(\.identityKey))
+    }
+
+    private func startBatch() {
+        guard !isRunning else { return }
+        let queue = pendingSelection
+        guard !queue.isEmpty else { return }
+        Haptic.medium()
+        isRunning = true
+        result = nil
+        runTask = Task { @MainActor in
+            let outcome = await downloads.downloadBatch(queue)
+            result = outcome
+            isRunning = false
+            runTask = nil
+
+            if outcome.isCancelled {
+                app.showToast("已停止批量下载", icon: "stop.circle")
+            } else if outcome.completed.isEmpty {
+                if outcome.failed.isEmpty {
+                    app.showToast("没有新的歌曲需要下载", icon: "checkmark.circle")
+                } else {
+                    app.showToast("批量下载未完成，\(outcome.failed.count) 首失败", icon: "exclamationmark.triangle.fill")
+                }
+            } else if outcome.failed.isEmpty {
+                app.showToast("已下载 \(outcome.completed.count) 首歌曲", icon: "arrow.down.circle.fill")
+            } else {
+                app.showToast(
+                    "已下载 \(outcome.completed.count) 首，另有 \(outcome.failed.count) 首失败",
+                    icon: "exclamationmark.triangle.fill"
+                )
+            }
+        }
+    }
+
+    private func resultCard(_ result: BatchDownloadResult) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: result.failed.isEmpty && !result.isCancelled ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(result.failed.isEmpty && !result.isCancelled ? LXPalette.success : LXPalette.warning)
+                Text("本次批量下载结果")
+                    .font(LXFont.body(14, weight: .semibold))
+                    .foregroundStyle(LXPalette.textPrimary)
+                Spacer()
+            }
+
+            Text(resultSummary(result))
+                .font(LXFont.caption(12))
+                .foregroundStyle(LXPalette.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if !result.failed.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(result.failed.indices, id: \.self) { index in
+                        Text(result.failed[index])
+                            .font(LXFont.caption(11))
+                            .foregroundStyle(LXPalette.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+            }
+        }
+        .padding(14)
+        .background {
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .fill(result.failed.isEmpty ? LXPalette.success.opacity(0.08) : LXPalette.warning.opacity(0.10))
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .strokeBorder(
+                    result.failed.isEmpty ? LXPalette.success.opacity(0.18) : LXPalette.warning.opacity(0.24),
+                    lineWidth: 0.8
+                )
+        }
+    }
+
+    private func resultSummary(_ result: BatchDownloadResult) -> String {
+        var parts: [String] = ["已下载 \(result.completed.count) 首"]
+        if result.skippedDownloaded > 0 {
+            parts.append("跳过已下载 \(result.skippedDownloaded) 首")
+        }
+        if result.skippedDownloading > 0 {
+            parts.append("跳过下载中 \(result.skippedDownloading) 首")
+        }
+        if result.unsupported > 0 {
+            parts.append("本地/示例 \(result.unsupported) 首")
+        }
+        if !result.failed.isEmpty {
+            parts.append("失败 \(result.failed.count) 首")
+        }
+        if result.isCancelled {
+            parts.append("已取消")
+        }
         return parts.joined(separator: " · ")
     }
 }

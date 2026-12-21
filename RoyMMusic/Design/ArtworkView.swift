@@ -31,6 +31,17 @@ struct ArtworkImage: View {
             Image(uiImage: image)
                 .resizable()
                 .scaledToFill()
+        } else if let localFile = track.localCoverFile {
+            let localURL = DiskStore.downloadsDirectory.appendingPathComponent(localFile)
+            if let image = UIImage(contentsOfFile: localURL.path) {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+            } else if let url = track.coverImageURL {
+                RemoteArtworkView(url: url, seed: track.identityKey)
+            } else {
+                ArtworkPlaceholder(seed: track.identityKey)
+            }
         } else if let url = track.coverImageURL {
             RemoteArtworkView(url: url, seed: track.identityKey)
         } else {

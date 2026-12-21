@@ -21,6 +21,18 @@ enum DownloadError: LocalizedError {
     }
 }
 
+/// Outcome of a batch download request. Tracks that were already downloaded or
+/// already downloading when their turn came are counted separately and skipped,
+/// so the batch never starts duplicate downloads.
+struct BatchDownloadResult: Sendable {
+    var completed: [Track] = []
+    var failed: [String] = []
+    var skippedDownloaded: Int = 0
+    var skippedDownloading: Int = 0
+    var unsupported: Int = 0
+    var isCancelled: Bool = false
+}
+
 @MainActor
 final class DownloadManager: ObservableObject {
     @Published private(set) var items: [DownloadedTrack] = []
@@ -90,6 +102,9 @@ final class DownloadManager: ObservableObject {
 
         let attributes = try? FileManager.default.attributesOfItem(atPath: destination.path)
         let fileSize = (attributes?[.size] as? NSNumber)?.int64Value ?? 0
+        let localCoverFile = await DownloadedCoverCache.cache(
+            coverURL: track.coverImageURL?.absoluteString ?? track.coverURL
+        )
 
         let offlineTrack = Track(
             id: "downloaded::\(UUID().uuidString)",
@@ -99,6 +114,7 @@ final class DownloadManager: ObservableObject {
             duration: track.duration,
             coverURL: track.coverImageURL?.absoluteString ?? track.coverURL,
             coverAssetName: track.coverAssetName,
+            localCoverFile: localCoverFile,
             kind: .downloaded,
             sourceID: nil,
             remoteID: nil,
@@ -117,8 +133,61 @@ final class DownloadManager: ObservableObject {
         persist()
     }
 
+    /// Downloads the requested remote tracks one at a time using the regular
+    /// `download(_:)` path (source resolution, quality preference and state
+    /// guards included). Anything already downloaded/downloading is skipped.
+    func downloadBatch(_ tracks: [Track]) async -> BatchDownloadResult {
+        var result = BatchDownloadResult()
+        var seen = Set<String>()
+
+        for track in tracks {
+            if Task.isCancelled {
+                result.isCancelled = true
+                break
+            }
+            guard seen.insert(track.identityKey).inserted else { continue }
+            guard track.kind == .remote else {
+                result.unsupported += 1
+                continue
+            }
+            if isDownloaded(track) {
+                result.skippedDownloaded += 1
+                continue
+            }
+            if isDownloading(track) {
+                result.skippedDownloading += 1
+                continue
+            }
+
+            do {
+                try await download(track)
+                result.completed.append(track)
+            } catch let error as DownloadError {
+                switch error {
+                case .alreadyDownloaded:
+                    result.skippedDownloaded += 1
+                case .alreadyDownloading:
+                    result.skippedDownloading += 1
+                case .notDownloadable:
+                    result.unsupported += 1
+                case .badResponse:
+                    result.failed.append("《\(track.title)》：\(error.localizedDescription)")
+                }
+            } catch is CancellationError {
+                result.isCancelled = true
+                break
+            } catch {
+                result.failed.append("《\(track.title)》：\(error.localizedDescription)")
+            }
+        }
+        return result
+    }
+
     func delete(_ item: DownloadedTrack) {
         DiskStore.removeFile(at: fileURL(for: item))
+        if let cover = item.track.localCoverFile {
+            DiskStore.removeFile(at: DownloadedCoverCache.url(for: cover))
+        }
         items.removeAll { $0.id == item.id }
         persist()
     }
@@ -126,9 +195,29 @@ final class DownloadManager: ObservableObject {
     func clearAll() {
         for item in items {
             DiskStore.removeFile(at: fileURL(for: item))
+            if let cover = item.track.localCoverFile {
+                DiskStore.removeFile(at: DownloadedCoverCache.url(for: cover))
+            }
         }
         items = []
         persist()
+    }
+
+    /// Older downloads stored only a remote cover URL. Backfill local cover
+    /// files while the device is online so offline playback can show artwork.
+    func backfillCoversIfNeeded() async {
+        for index in items.indices {
+            guard items[index].track.localCoverFile == nil,
+                  let coverURL = items[index].track.coverURL,
+                  !coverURL.isEmpty else {
+                continue
+            }
+            guard let local = await DownloadedCoverCache.cache(coverURL: coverURL) else {
+                continue
+            }
+            items[index].track.localCoverFile = local
+            persist()
+        }
     }
 
     func reset() {

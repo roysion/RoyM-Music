@@ -60,6 +60,32 @@ enum AccentTheme: String, Codable, CaseIterable, Identifiable, Sendable {
     }
 }
 
+enum AudioEffectPreset: String, Codable, CaseIterable, Identifiable, Sendable {
+    case off
+    case standard
+    case pop
+    case rock
+    case vocal
+    case bass
+    case live
+    case surround
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .off: return "关闭"
+        case .standard: return "标准"
+        case .pop: return "流行"
+        case .rock: return "摇滚"
+        case .vocal: return "人声"
+        case .bass: return "重低音"
+        case .live: return "现场"
+        case .surround: return "3D 环绕"
+        }
+    }
+}
+
 struct AppSettings: Codable, Equatable, Sendable {
     var preferredQuality: AudioQuality = .high
     var appearance: AppearanceMode = .system
@@ -67,6 +93,12 @@ struct AppSettings: Codable, Equatable, Sendable {
     var showTranslation: Bool = true
     var searchLimit: Int = 20
     var useOnlineLyrics: Bool = true
+    var audioEffect: AudioEffectPreset = .off
+    var normalizationEnabled: Bool = false
+    var crossfadeEnabled: Bool = false
+    var crossfadeSeconds: Double = 4
+    var visualizerEnabled: Bool = true
+    var lockscreenLyricsEnabled: Bool = true
 
     init() {}
 
@@ -77,6 +109,12 @@ struct AppSettings: Codable, Equatable, Sendable {
         case showTranslation
         case searchLimit
         case useOnlineLyrics
+        case audioEffect
+        case normalizationEnabled
+        case crossfadeEnabled
+        case crossfadeSeconds
+        case visualizerEnabled
+        case lockscreenLyricsEnabled
     }
 
     init(from decoder: Decoder) throws {
@@ -87,6 +125,12 @@ struct AppSettings: Codable, Equatable, Sendable {
         showTranslation = try container.decodeIfPresent(Bool.self, forKey: .showTranslation) ?? true
         searchLimit = try container.decodeIfPresent(Int.self, forKey: .searchLimit) ?? 20
         useOnlineLyrics = try container.decodeIfPresent(Bool.self, forKey: .useOnlineLyrics) ?? true
+        audioEffect = try container.decodeIfPresent(AudioEffectPreset.self, forKey: .audioEffect) ?? .off
+        normalizationEnabled = try container.decodeIfPresent(Bool.self, forKey: .normalizationEnabled) ?? false
+        crossfadeEnabled = try container.decodeIfPresent(Bool.self, forKey: .crossfadeEnabled) ?? false
+        crossfadeSeconds = try container.decodeIfPresent(Double.self, forKey: .crossfadeSeconds) ?? 4
+        visualizerEnabled = try container.decodeIfPresent(Bool.self, forKey: .visualizerEnabled) ?? true
+        lockscreenLyricsEnabled = try container.decodeIfPresent(Bool.self, forKey: .lockscreenLyricsEnabled) ?? true
     }
 
     func encode(to encoder: Encoder) throws {
@@ -97,5 +141,11 @@ struct AppSettings: Codable, Equatable, Sendable {
         try container.encode(showTranslation, forKey: .showTranslation)
         try container.encode(searchLimit, forKey: .searchLimit)
         try container.encode(useOnlineLyrics, forKey: .useOnlineLyrics)
+        try container.encode(audioEffect, forKey: .audioEffect)
+        try container.encode(normalizationEnabled, forKey: .normalizationEnabled)
+        try container.encode(crossfadeEnabled, forKey: .crossfadeEnabled)
+        try container.encode(crossfadeSeconds, forKey: .crossfadeSeconds)
+        try container.encode(visualizerEnabled, forKey: .visualizerEnabled)
+        try container.encode(lockscreenLyricsEnabled, forKey: .lockscreenLyricsEnabled)
     }
 }

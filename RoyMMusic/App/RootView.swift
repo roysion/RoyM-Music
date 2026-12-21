@@ -103,6 +103,9 @@ struct RootView: View {
         .task {
             await app.lxSources.start()
         }
+        .task {
+            await app.downloads.backfillCoversIfNeeded()
+        }
         .onChange(of: scenePhase) { _, newPhase in
             guard newPhase == .active else { return }
             Task {

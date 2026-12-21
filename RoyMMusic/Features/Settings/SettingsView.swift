@@ -31,6 +31,7 @@ struct SettingsView: View {
                     playbackSection
                     appearanceSection
                     lyricsSection
+                    audioSection
                     storageSection
                     dataSection
                     aboutSection
@@ -320,6 +321,136 @@ struct SettingsView: View {
                         .labelsHidden()
                         .tint(settings.settings.accent.primary)
                         .accessibilityLabel("在线歌词")
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 6)
+            .lxGlass(radius: 26)
+        }
+    }
+
+    // MARK: - Audio
+
+    private var audioSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            sectionTitle("音效与播放")
+            VStack(spacing: 0) {
+                SettingRow(
+                    icon: "waveform",
+                    tint: settings.settings.accent.primary,
+                    title: "音效预设",
+                    subtitle: "均衡器、低音、人声、现场与 3D 环绕"
+                ) {
+                    Menu {
+                        ForEach(AudioEffectPreset.allCases) { preset in
+                            Button {
+                                settings.settings.audioEffect = preset
+                                Haptic.selection()
+                            } label: {
+                                if settings.settings.audioEffect == preset {
+                                    Label(preset.title, systemImage: "checkmark")
+                                } else {
+                                    Text(preset.title)
+                                }
+                            }
+                        }
+                    } label: {
+                        Text(settings.settings.audioEffect.title)
+                            .font(LXFont.caption(12, weight: .semibold))
+                            .foregroundStyle(settings.settings.accent.primary)
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 7)
+                            .background(Capsule().fill(settings.settings.accent.primary.opacity(0.14)))
+                    }
+                }
+
+                divider
+
+                SettingRow(
+                    icon: "slider.horizontal.3",
+                    tint: Color(hex: "#38BDF8"),
+                    title: "音量均衡",
+                    subtitle: "自动平滑不同音源与歌曲之间的响度"
+                ) {
+                    Toggle("", isOn: $settings.settings.normalizationEnabled)
+                        .labelsHidden()
+                        .tint(settings.settings.accent.primary)
+                        .accessibilityLabel("音量均衡")
+                }
+
+                divider
+
+                SettingRow(
+                    icon: "arrow.left.arrow.right",
+                    tint: Color(hex: "#8B5CF6"),
+                    title: "交叉淡入淡出",
+                    subtitle: "歌曲切换时淡出当前歌曲并淡入下一首"
+                ) {
+                    Toggle("", isOn: $settings.settings.crossfadeEnabled)
+                        .labelsHidden()
+                        .tint(settings.settings.accent.primary)
+                        .accessibilityLabel("交叉淡入淡出")
+                }
+
+                if settings.settings.crossfadeEnabled {
+                    divider
+
+                    SettingRow(
+                        icon: "timer",
+                        tint: Color(hex: "#8B5CF6"),
+                        title: "交叉淡入淡出时长",
+                        subtitle: "越长越柔和，越短越利落"
+                    ) {
+                        Menu {
+                            ForEach([2, 4, 6, 8], id: \.self) { seconds in
+                                Button {
+                                    settings.settings.crossfadeSeconds = Double(seconds)
+                                    Haptic.selection()
+                                } label: {
+                                    if Int(settings.settings.crossfadeSeconds) == seconds {
+                                        Label("\(seconds) 秒", systemImage: "checkmark")
+                                    } else {
+                                        Text("\(seconds) 秒")
+                                    }
+                                }
+                            }
+                        } label: {
+                            Text("\(Int(settings.settings.crossfadeSeconds)) 秒")
+                                .font(LXFont.caption(12, weight: .semibold))
+                                .foregroundStyle(settings.settings.accent.primary)
+                                .padding(.horizontal, 11)
+                                .padding(.vertical, 7)
+                                .background(Capsule().fill(settings.settings.accent.primary.opacity(0.14)))
+                        }
+                    }
+                }
+
+                divider
+
+                SettingRow(
+                    icon: "waveform.path.ecg",
+                    tint: Color(hex: "#34D399"),
+                    title: "音频可视化",
+                    subtitle: "在播放器中显示动态频谱"
+                ) {
+                    Toggle("", isOn: $settings.settings.visualizerEnabled)
+                        .labelsHidden()
+                        .tint(settings.settings.accent.primary)
+                        .accessibilityLabel("音频可视化")
+                }
+
+                divider
+
+                SettingRow(
+                    icon: "lock.iphone",
+                    tint: Color(hex: "#F59E0B"),
+                    title: "锁屏歌词",
+                    subtitle: "在锁屏和系统播放界面显示当前歌词"
+                ) {
+                    Toggle("", isOn: $settings.settings.lockscreenLyricsEnabled)
+                        .labelsHidden()
+                        .tint(settings.settings.accent.primary)
+                        .accessibilityLabel("锁屏歌词")
                 }
             }
             .padding(.horizontal, 16)

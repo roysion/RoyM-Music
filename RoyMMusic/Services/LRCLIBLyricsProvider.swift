@@ -14,8 +14,10 @@ actor LRCLIBLyricsProvider {
         let albumName: String?
         let duration: Double?
         let instrumental: Bool?
+        let hasWordSync: Bool?
         let syncedLyrics: String?
         let plainLyrics: String?
+        let lyricsfile: String?
     }
 
     private enum ExactLookup {
@@ -199,6 +201,9 @@ actor LRCLIBLyricsProvider {
             } else if record.plainLyrics?.isEmpty == false {
                 score += 1
             }
+            if record.hasWordSync == true {
+                score += 3
+            }
 
             if score > bestScore {
                 bestScore = score
@@ -211,6 +216,14 @@ actor LRCLIBLyricsProvider {
     private func parse(_ record: Record) -> ParsedLyrics? {
         if record.instrumental == true { return nil }
 
+        // Lyricsfile is LRCLIB's complete representation (word-level timing
+        // when `hasWordSync` is true, otherwise line-level timing). Prefer it,
+        // then fall back to the legacy LRC fields if it is missing or unusable.
+        if let lyricsfile = record.lyricsfile?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !lyricsfile.isEmpty {
+            let parsed = LyricParser.parse(lyricsfile: lyricsfile)
+            if !parsed.isEmpty { return parsed }
+        }
         if let synced = record.syncedLyrics?.trimmingCharacters(in: .whitespacesAndNewlines),
            !synced.isEmpty {
             let parsed = LyricParser.parse(lrc: synced)
