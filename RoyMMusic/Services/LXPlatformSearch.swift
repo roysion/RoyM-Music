@@ -107,6 +107,7 @@ enum LXPlatformSearch {
             let duration = double(item["DURATION"])
             let qualities = kwQualities(from: string(item["N_MINFO"]) ?? "")
             let (types, typeMap) = qualityPayloads(qualities)
+            let cover = kwCoverURL(from: item)
 
             var info: [String: Any] = [
                 "name": title,
@@ -117,7 +118,7 @@ enum LXPlatformSearch {
                 "interval": formatPlayTime(duration),
                 "songmid": songID,
                 "musicrid": string(item["MUSICRID"]) ?? "MUSIC_\(songID)",
-                "img": NSNull(),
+                "img": cover ?? NSNull(),
                 "lrc": NSNull(),
                 "types": types,
                 "_types": typeMap,
@@ -134,12 +135,38 @@ enum LXPlatformSearch {
                     artist: artist.isEmpty ? "未知艺人" : artist,
                     album: album,
                     duration: duration,
-                    coverURL: nil,
+                    coverURL: cover,
                     musicInfoJSON: musicInfoJSON
                 )
             )
         }
         return results
+    }
+
+    private static func kwCoverURL(from item: [String: Any]) -> String? {
+        if let raw = string(item["web_albumpic_short"])?
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+           !raw.isEmpty {
+            if raw.hasPrefix("http") { return raw }
+            if raw.hasPrefix("//") { return "https:" + raw }
+            let sized = raw.replacingOccurrences(
+                of: "^[0-9]+/",
+                with: "500/",
+                options: .regularExpression
+            )
+            return "https://img1.kuwo.cn/star/albumcover/\(sized)"
+        }
+        if let raw = string(item["hts_MVPIC"])?
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+           !raw.isEmpty {
+            return raw.hasPrefix("//") ? "https:" + raw : raw
+        }
+        if let raw = string(item["MVPIC"])?
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+           !raw.isEmpty {
+            return "https://img1.kuwo.cn/wmvpic/\(raw)"
+        }
+        return nil
     }
 
     private static func kwQualities(from raw: String) -> [LXQualityEntry] {

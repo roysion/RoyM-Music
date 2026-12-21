@@ -66,4 +66,36 @@ struct AppSettings: Codable, Equatable, Sendable {
     var accent: AccentTheme = .aurora
     var showTranslation: Bool = true
     var searchLimit: Int = 20
+    var useOnlineLyrics: Bool = true
+
+    init() {}
+
+    private enum CodingKeys: String, CodingKey {
+        case preferredQuality
+        case appearance
+        case accent
+        case showTranslation
+        case searchLimit
+        case useOnlineLyrics
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        preferredQuality = try container.decodeIfPresent(AudioQuality.self, forKey: .preferredQuality) ?? .high
+        appearance = try container.decodeIfPresent(AppearanceMode.self, forKey: .appearance) ?? .system
+        accent = try container.decodeIfPresent(AccentTheme.self, forKey: .accent) ?? .aurora
+        showTranslation = try container.decodeIfPresent(Bool.self, forKey: .showTranslation) ?? true
+        searchLimit = try container.decodeIfPresent(Int.self, forKey: .searchLimit) ?? 20
+        useOnlineLyrics = try container.decodeIfPresent(Bool.self, forKey: .useOnlineLyrics) ?? true
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(preferredQuality, forKey: .preferredQuality)
+        try container.encode(appearance, forKey: .appearance)
+        try container.encode(accent, forKey: .accent)
+        try container.encode(showTranslation, forKey: .showTranslation)
+        try container.encode(searchLimit, forKey: .searchLimit)
+        try container.encode(useOnlineLyrics, forKey: .useOnlineLyrics)
+    }
 }

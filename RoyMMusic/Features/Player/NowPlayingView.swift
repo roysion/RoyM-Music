@@ -595,7 +595,7 @@ struct NowPlayingView: View {
     // MARK: - Lyrics
 
     private var lyricsTaskKey: String {
-        "\(player.currentTrack?.id ?? "none")|\(showLyrics)"
+        "\(player.currentTrack?.id ?? "none")|\(showLyrics)|\(settings.settings.useOnlineLyrics)"
     }
 
     private func loadLyricsIfNeeded() async {

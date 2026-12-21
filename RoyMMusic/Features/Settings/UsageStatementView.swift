@@ -19,6 +19,7 @@ struct UsageStatementView: View {
                                 "RoyM音乐不收集、不上传任何个人信息，也不包含账号、广告或数据统计 SDK。",
                                 "收藏、歌单、播放记录、JSON 音源配置、洛雪 JS 脚本内容、下载文件与本地导入的音乐只保存在当前设备。删除应用会同时删除这些数据。",
                                 "网络请求会在搜索、播放、下载、测速与获取歌词时发送到你添加或启用的音源：JSON 音源地址、洛雪 JS 音源脚本代码指定的地址，以及内置的酷我、酷狗、QQ音乐、网易云音乐和咪咕音乐搜索接口（仅在启用了声明支持对应平台的洛雪 JS 音源时使用）。导入、初始化或解析播放地址时，JS 脚本也可能按其代码向指定地址发起请求。",
+                                "如果你开启「在线歌词」，对于音源没有提供歌词的歌曲，应用会把歌曲标题、歌手、专辑与时长发送到 lrclib.net（LRCLIB 开源歌词库）以查找歌词；不会发送设备标识、账号、播放记录或位置信息。可在「设置 → 歌词」中关闭在线歌词。",
                                 "应用启动或回到前台时会匿名访问 GitHub 的公开 Releases 接口检查新版本，下载更新时访问对应的 GitHub 发布资源；这些更新请求不会上传设备标识、播放记录或任何个人信息。内置示例音源（如启用）完全离线。"
                             ]
                         )
@@ -44,7 +45,7 @@ struct UsageStatementView: View {
                             title: "第三方组件",
                             icon: "shippingbox.fill",
                             paragraphs: [
-                                "应用使用 Apple 系统框架（SwiftUI、AVFoundation、MediaPlayer、Combine、JavaScriptCore、CommonCrypto 等），未引入第三方二进制 SDK。洛雪 JS 运行时与平台搜索兼容层在实现时参考了 LX Music（Apache-2.0）、lx_music-for-dsh（Apache-2.0）以及 Beans Music（MIT）；相关许可与声明见项目仓库的 THIRD_PARTY_NOTICES.md。",
+                                "应用使用 Apple 系统框架（SwiftUI、AVFoundation、MediaPlayer、Combine、JavaScriptCore、CommonCrypto 等），未引入第三方二进制 SDK。洛雪 JS 运行时与平台搜索兼容层在实现时参考了 LX Music（Apache-2.0）、lx_music-for-dsh（Apache-2.0）以及 Beans Music（MIT）；相关许可与声明见项目仓库的 THIRD_PARTY_NOTICES.md。在线歌词使用 LRCLIB（https://lrclib.net）提供的公开 API，其服务端源码以 MIT 许可开源（tranxuanthang/lrclib），应用不包含其代码。",
                                 "应用不含追踪器，不会与第三方共享使用数据。"
                             ]
                         )
@@ -134,6 +135,6 @@ struct UsageStatementView: View {
 
     private var appVersion: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
-        ?? "1.3.1"
+        ?? "1.4.0"
     }
 }

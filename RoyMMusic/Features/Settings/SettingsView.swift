@@ -15,7 +15,7 @@ struct SettingsView: View {
     @State private var cacheCleared = false
 
     private var version: String {
-        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.1.0"
+        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.4.0"
         let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
         return "\(short) (\(build))"
     }
@@ -306,6 +306,20 @@ struct SettingsView: View {
                         .labelsHidden()
                         .tint(settings.settings.accent.primary)
                         .accessibilityLabel("显示歌词翻译")
+                }
+
+                divider
+
+                SettingRow(
+                    icon: "globe",
+                    tint: Color(hex: "#38BDF8"),
+                    title: "在线歌词",
+                    subtitle: "音源没有提供歌词时，从 LRCLIB 在线歌词库获取同步歌词；关闭后只使用音源自带歌词"
+                ) {
+                    Toggle("", isOn: $settings.settings.useOnlineLyrics)
+                        .labelsHidden()
+                        .tint(settings.settings.accent.primary)
+                        .accessibilityLabel("在线歌词")
                 }
             }
             .padding(.horizontal, 16)

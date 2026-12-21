@@ -1,0 +1,39 @@
+name: Lyrics Smoke
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lyrics-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lyrics:
+    name: LRCLIB exact lookup, search fallback and settings migration
+    runs-on: macos-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Fetch lyrics through LRCLIB
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          xcrun swiftc -parse-as-library -O -o build/lyrics-smoke \
+            RoyMMusic/Core/Utilities.swift \
+            RoyMMusic/Models/Track.swift \
+            RoyMMusic/Models/LXMusic.swift \
+            RoyMMusic/Models/LibraryModels.swift \
+            RoyMMusic/Models/Settings.swift \
+            RoyMMusic/Services/LyricParser.swift \
+            RoyMMusic/Services/LRCLIBLyricsProvider.swift \
+            Tests/LyricsProviderSmoke.swift
+          ./build/lyrics-smoke

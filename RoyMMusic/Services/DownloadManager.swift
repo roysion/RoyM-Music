@@ -97,7 +97,7 @@ final class DownloadManager: ObservableObject {
             artist: track.artist,
             album: track.album,
             duration: track.duration,
-            coverURL: track.coverURL,
+            coverURL: track.coverImageURL?.absoluteString ?? track.coverURL,
             coverAssetName: track.coverAssetName,
             kind: .downloaded,
             sourceID: nil,

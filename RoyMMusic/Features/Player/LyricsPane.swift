@@ -46,7 +46,7 @@ struct LyricsPane: View {
             Text("暂无歌词")
                 .font(LXFont.title(21))
                 .foregroundStyle(Color.white.opacity(0.8))
-            Text("这首歌没有提供歌词，或当前音源未配置歌词接口。")
+            Text(emptyMessage)
                 .font(LXFont.caption(12))
                 .foregroundStyle(Color.white.opacity(0.42))
                 .multilineTextAlignment(.center)
@@ -54,6 +54,13 @@ struct LyricsPane: View {
                 .padding(.horizontal, 30)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var emptyMessage: String {
+        if settings.settings.useOnlineLyrics {
+            return "已尝试音源自带歌词和在线歌词库，暂未找到这首歌的歌词。"
+        }
+        return "当前音源未提供歌词，在线歌词已在设置中关闭。"
     }
 
     private func lyricsView(_ lyrics: ParsedLyrics) -> some View {

@@ -98,7 +98,10 @@ final class HomeFeedStore: ObservableObject {
         let newTracks = uniqueRemote(newOutcome.tracks)
         let firstFailure = hotOutcome.failures.first?.message ?? newOutcome.failures.first?.message
 
-        guard let first = hotTracks.first ?? newTracks.first else {
+        guard let first = hotTracks.first(where: { $0.coverImageURL != nil })
+            ?? newTracks.first(where: { $0.coverImageURL != nil })
+            ?? hotTracks.first
+            ?? newTracks.first else {
             if registry.isBuiltinSourceEnabled {
                 applyDemoFallback(error: firstFailure.map { "线上推荐暂时不可用：\($0)" })
             } else {

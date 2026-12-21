@@ -63,6 +63,35 @@ struct LXRegistrySmoke {
             )
         }
 
+        var coverTrack = Track.from(candidate: candidate)
+        coverTrack.merge(
+            candidate: TrackCandidate(
+                sourceID: LXPlatform.kg.sourceID,
+                remoteID: "1",
+                title: "Registry Smoke",
+                artist: "Tester",
+                album: "",
+                duration: nil,
+                coverURL: "https://example.com/cover.jpg",
+                qualities: [.standard],
+                lx: LXTrackPayload(
+                    platform: .kg,
+                    songID: "1",
+                    musicInfoJSON: "{}"
+                )
+            )
+        )
+        guard coverTrack.coverURL == "https://example.com/cover.jpg",
+              coverTrack.coverImageURL?.absoluteString == "https://example.com/cover.jpg" else {
+            throw RegistrySmokeError("Merged LX candidates did not fill the missing cover")
+        }
+        var legacyCoverTrack = coverTrack
+        legacyCoverTrack.coverURL = nil
+        guard legacyCoverTrack.coverImageURL?.absoluteString == "https://example.com/cover.jpg" else {
+            throw RegistrySmokeError("Track cover did not fall back to an alternate candidate")
+        }
+        print("LX_COVER_MERGE_OK")
+
         let searchOutcome = await registry.searchAll(query: "周杰伦", limitPerSource: 2)
         guard let liveTrack = searchOutcome.tracks.first(where: { $0.sourceID == LXPlatform.kw.sourceID }),
               liveTrack.primaryCandidate?.lx != nil else {
@@ -83,6 +112,7 @@ struct LXRegistrySmoke {
         await homeFeed.refresh(registry: registry)
         guard let hero = homeFeed.hero,
               hero.kind == .remote,
+              hero.coverImageURL != nil,
               !homeFeed.isDemoFallback,
               !homeFeed.sections.isEmpty else {
             throw RegistrySmokeError(

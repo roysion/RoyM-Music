@@ -23,8 +23,13 @@ struct LXSearchSmoke {
                     let first = results[0]
                     print(
                         "SEARCH_OK \(platform.rawValue) count=\(results.count) "
-                            + "first=\(first.title) artist=\(first.artist) id=\(first.songID)"
+                            + "first=\(first.title) artist=\(first.artist) id=\(first.songID) "
+                            + "cover=\(first.coverURL ?? "nil")"
                     )
+                    if platform == .kw,
+                       results.allSatisfy({ ($0.coverURL ?? "").isEmpty }) {
+                        throw SmokeSearchError("kw results did not include any cover URL")
+                    }
                     succeeded = true
                     break
                 } catch {

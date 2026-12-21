@@ -66,6 +66,10 @@ struct LXImportSmoke {
                 "manager search mapping mismatch: failures=\(searchOutcome.failures) count=\(searchOutcome.candidates.count)"
             )
         }
+        guard let coverURL = candidate.coverURL, !coverURL.isEmpty else {
+            throw ImportSmokeError("Kuwo search results did not include a cover URL")
+        }
+        print("MANAGER_SEARCH_COVER_OK \(coverURL)")
         print("MANAGER_SEARCH_OK \(searchOutcome.candidates.count)")
 
         _ = try await manager.importScript(text: fixture)

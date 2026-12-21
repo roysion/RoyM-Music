@@ -98,11 +98,15 @@ struct Track: Identifiable, Codable, Hashable, Sendable {
     }
 
     var coverImageURL: URL? {
-        guard var raw = coverURL?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
-            return nil
+        if let url = Track.resolvedCoverURL(from: coverURL) {
+            return url
         }
-        if raw.hasPrefix("//") { raw = "https:" + raw }
-        return URL(string: raw)
+        for candidate in alternates {
+            if let url = Track.resolvedCoverURL(from: candidate.coverURL) {
+                return url
+            }
+        }
+        return nil
     }
 
     var displayAlbum: String {
@@ -168,6 +172,20 @@ struct Track: Identifiable, Codable, Hashable, Sendable {
             return
         }
         guard !alternates.contains(where: { $0.id == candidate.id }) else { return }
+        if (coverURL ?? "").isEmpty,
+           let url = candidate.coverURL,
+           !url.isEmpty {
+            coverURL = url
+        }
         alternates.append(candidate)
+    }
+
+    private static func resolvedCoverURL(from raw: String?) -> URL? {
+        guard var raw = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !raw.isEmpty else {
+            return nil
+        }
+        if raw.hasPrefix("//") { raw = "https:" + raw }
+        return URL(string: raw)
     }
 }

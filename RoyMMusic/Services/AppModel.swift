@@ -89,7 +89,7 @@ final class AppModel: ObservableObject {
         let resolver = MediaResolver(registry: registry, downloads: downloads)
         let player = PlaybackController(resolver: resolver, library: library, settings: settings)
         let search = SearchService(registry: registry)
-        let lyrics = LyricsService(registry: registry)
+        let lyrics = LyricsService(registry: registry, settings: settings)
         let updates = UpdateManager()
 
         self.settings = settings
