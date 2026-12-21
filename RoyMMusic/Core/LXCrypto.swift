@@ -184,10 +184,6 @@ struct LXBigUInt {
         return false
     }
 
-    private static func >= (lhs: LXBigUInt, rhs: LXBigUInt) -> Bool {
-        !(lhs < rhs)
-    }
-
     private func doubled() -> LXBigUInt {
         var result: [UInt32] = []
         var carry: UInt32 = 0
@@ -264,7 +260,7 @@ struct LXBigUInt {
             if bit(at: index) {
                 remainder = remainder.incremented()
             }
-            if remainder >= divisor {
+            if !(remainder < divisor) {
                 remainder = remainder.subtracting(divisor)
             }
         }
