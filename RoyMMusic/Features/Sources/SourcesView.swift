@@ -4,8 +4,10 @@ struct SourcesView: View {
     @EnvironmentObject private var app: AppModel
     @EnvironmentObject private var settings: SettingsStore
     @EnvironmentObject private var registry: SourceRegistry
+    @EnvironmentObject private var lxSources: LXSourceManager
 
     @State private var showAddSource = false
+    @State private var showAddLXSource = false
     @State private var showGuide = false
     @State private var pendingDeletion: MusicSourceConfig?
 
@@ -14,14 +16,15 @@ struct SourcesView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     header
+                    lxSourcesCard
                     autoRouteCard
 
                     if registry.sources.isEmpty {
                         EmptyStateView(
-                            icon: "antenna.radiowaves.left.and.right",
-                            title: "还没有线上音源",
-                            message: "把兼容格式的音乐 API 配置导入进来，就能同时搜索多个音源、自动挑选最快线路，并在失败时切换备用源。",
-                            actionTitle: "添加音源",
+                            icon: "curlybraces",
+                            title: "还没有 JSON 音源",
+                            message: "JSON 音源适合接入自定义音乐 API；如果要使用现成的洛雪 JS 自定义源，请使用上方的「洛雪 JS 音源」入口。",
+                            actionTitle: "添加 JSON 音源",
                             action: { showAddSource = true }
                         )
                     } else {
@@ -46,7 +49,7 @@ struct SourcesView: View {
                         HStack(spacing: 8) {
                             Image(systemName: "doc.text")
                                 .font(.system(size: 13, weight: .semibold))
-                            Text("音源配置格式与自动选路说明")
+                            Text("JSON 音源格式与自动选路说明")
                                 .font(LXFont.caption(12, weight: .semibold))
                         }
                         .foregroundStyle(LXPalette.textSecondary)
@@ -55,7 +58,7 @@ struct SourcesView: View {
                     }
                     .buttonStyle(.plain)
 
-                    Text("线上音源由你自行配置，应用不内置任何第三方音乐接口。请只添加你有权使用的服务，并遵守当地法律与版权规定。")
+                    Text("JSON 音源由你自行配置；洛雪 JS 音源为社区自定义脚本，歌曲搜索使用应用内置的平台接口，播放地址由脚本向指定地址请求。请只添加你有权使用的音源，并遵守当地法律与版权规定。")
                         .font(LXFont.caption(11))
                         .foregroundStyle(LXPalette.textTertiary)
                         .lineSpacing(4)
@@ -72,6 +75,9 @@ struct SourcesView: View {
             .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $showAddSource) {
                 AddSourceView()
+            }
+            .sheet(isPresented: $showAddLXSource) {
+                AddLXSourceView()
             }
             .sheet(isPresented: $showGuide) {
                 SourceGuideView()
@@ -113,16 +119,123 @@ struct SourcesView: View {
                 Text("音源")
                     .font(LXFont.display(30))
                     .foregroundStyle(LXPalette.textPrimary)
-                Text("多个音源 · 自动最优线路 · 失败自动切换")
+                Text("JSON / 洛雪 JS 音源 · 自动选路 · 失败切换")
                     .font(LXFont.caption(12))
                     .foregroundStyle(LXPalette.textSecondary)
             }
             Spacer(minLength: 4)
-            LXIconButton(systemName: "plus", size: 40) {
-                showAddSource = true
+            Menu {
+                Button {
+                    showAddSource = true
+                } label: {
+                    Label("添加 JSON 音源", systemImage: "curlybraces")
+                }
+                Button {
+                    showAddLXSource = true
+                } label: {
+                    Label("导入洛雪 JS 音源", systemImage: "chevron.left.forwardslash.chevron.right")
+                }
+            } label: {
+                Image(systemName: "plus")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(LXPalette.textPrimary)
+                    .frame(width: 40, height: 40)
+                    .background(Circle().fill(.ultraThinMaterial))
+                    .overlay(Circle().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.8))
             }
-            .accessibilityLabel("添加音源")
+            .accessibilityLabel("添加或导入音源")
         }
+    }
+
+    // MARK: - LX JS sources
+
+    private var lxSourcesCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            NavigationLink {
+                LXSourcesView()
+            } label: {
+                HStack(alignment: .top, spacing: 12) {
+                    SourceIcon(symbol: "curlybraces", tint: LXPalette.warning, size: 46)
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 8) {
+                            Text("洛雪 JS 音源")
+                                .font(LXFont.body(16, weight: .semibold))
+                                .foregroundStyle(LXPalette.textPrimary)
+                            CapsuleTag(
+                                text: "自定义脚本",
+                                icon: "chevron.left.forwardslash.chevron.right",
+                                tint: LXPalette.warning
+                            )
+                        }
+                        Text("导入现成的 .js 自定义源，搜索由内置五平台接口提供，播放地址由脚本解析。")
+                            .font(LXFont.caption(12))
+                            .foregroundStyle(LXPalette.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .lineSpacing(2)
+                        Text(lxSummary)
+                            .font(LXFont.caption(11, weight: .semibold))
+                            .foregroundStyle(LXPalette.textTertiary)
+                            .lineLimit(2)
+                    }
+
+                    Spacer(minLength: 4)
+
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(LXPalette.textTertiary)
+                        .padding(.top, 8)
+                }
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                Haptic.light()
+                showAddLXSource = true
+            } label: {
+                HStack(spacing: 7) {
+                    Image(systemName: "plus.circle.fill")
+                        .font(.system(size: 13, weight: .semibold))
+                    Text("导入 JS 音源")
+                        .font(LXFont.caption(12, weight: .semibold))
+                    Spacer(minLength: 4)
+                    Text("链接 / 粘贴 / 文件")
+                        .font(LXFont.caption(11))
+                        .foregroundStyle(LXPalette.textTertiary)
+                }
+                .foregroundStyle(LXPalette.textPrimary)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .background(Capsule().fill(.ultraThinMaterial))
+                .overlay(Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.8))
+            }
+            .buttonStyle(PressableButtonStyle(scale: 0.97))
+            .accessibilityLabel("导入洛雪 JS 音源")
+        }
+        .padding(16)
+        .lxGlass(radius: 28)
+    }
+
+    private var lxSummary: String {
+        guard !lxSources.items.isEmpty else {
+            return "尚未导入脚本"
+        }
+        if lxSources.enabledScriptCount == 0 {
+            return "\(lxSources.scriptCount) 个脚本 · 已全部停用"
+        }
+        let available = lxSources.availablePlatforms.count
+        if available == 0,
+           lxSources.items.contains(where: { $0.state == .initializing }) {
+            return "正在初始化脚本…"
+        }
+        if available == 0,
+           lxSources.items.contains(where: {
+               if case .failed = $0.state { return true }
+               return false
+           }) {
+            return "\(lxSources.scriptCount) 个脚本 · 需要检查"
+        }
+        return "\(lxSources.scriptCount) 个脚本 · \(available) 个平台可用"
     }
 
     // MARK: - Auto route
@@ -153,7 +266,7 @@ struct SourcesView: View {
             }
 
             HStack(spacing: 8) {
-                statTile(title: "线上音源", value: "\(summary.sourceCount)")
+                statTile(title: "JSON 音源", value: "\(summary.sourceCount)")
                 statTile(
                     title: "可用线路",
                     value: summary.lineCount == 0 ? "—" : "\(summary.reachableCount)/\(summary.lineCount)"
@@ -227,7 +340,7 @@ struct SourcesView: View {
 
     private func routeHint(_ summary: HealthSummary) -> String {
         if summary.sourceCount == 0 {
-            return "添加线上音源后开始自动选路"
+            return "添加 JSON 音源后开始自动选路"
         }
         if registry.autoRoute {
             return "当前按实测延迟自动排序线路。关闭后，可在音源详情中手动指定优先线路。"

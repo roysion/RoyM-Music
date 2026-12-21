@@ -40,6 +40,18 @@ final class SourceRegistry: ObservableObject {
     @Published var autoRoute: Bool = true {
         didSet { persistState() }
     }
+    var lxSources: LXSourceManager? {
+        didSet {
+            lxObservation?.cancel()
+            guard let lxSources else {
+                lxObservation = nil
+                return
+            }
+            lxObservation = lxSources.objectWillChange.sink { [weak self] _ in
+                self?.objectWillChange.send()
+            }
+        }
+    }
 
     static let builtinSourceName = "RoyM音乐示例音源"
     static let builtinSourceSummary = "8 首原创合成曲目 · 离线可用 · 始终启用"
@@ -77,6 +89,8 @@ final class SourceRegistry: ObservableObject {
         let latencyMs: Int
     }
 
+    private var lxObservation: AnyCancellable?
+
     init() {
         if let saved = DiskStore.load([MusicSourceConfig].self, from: "sources.json") {
             sources = saved
@@ -103,7 +117,7 @@ final class SourceRegistry: ObservableObject {
     }
 
     var onlineSourceCount: Int {
-        enabledSources.count
+        enabledSources.count + (lxSources?.availablePlatforms.count ?? 0)
     }
 
     func displayName(for sourceID: String?) -> String {
@@ -111,6 +125,7 @@ final class SourceRegistry: ObservableObject {
         if sourceID == MusicSourceConfig.demoSourceID { return SourceRegistry.builtinSourceName }
         if sourceID == "local" { return "本地音乐" }
         if let source = source(withID: sourceID) { return source.name }
+        if let platform = LXPlatform.fromSourceID(sourceID) { return platform.title }
         return "不可用的音源"
     }
 
@@ -430,11 +445,8 @@ final class SourceRegistry: ObservableObject {
         var indexByKey: [String: Int] = [:]
         var failures: [SourceFailure] = []
 
-        for batch in batches {
-            if let message = batch.errorMessage {
-                failures.append(SourceFailure(sourceID: batch.sourceID, sourceName: batch.sourceName, message: message))
-            }
-            for candidate in batch.candidates {
+        func merge(_ candidates: [TrackCandidate]) {
+            for candidate in candidates {
                 let identity = Track.identityKey(title: candidate.title, artist: candidate.artist)
                 if let index = indexByKey[identity] {
                     tracks[index].merge(candidate: candidate)
@@ -443,6 +455,19 @@ final class SourceRegistry: ObservableObject {
                     tracks.append(Track.from(candidate: candidate))
                 }
             }
+        }
+
+        for batch in batches {
+            if let message = batch.errorMessage {
+                failures.append(SourceFailure(sourceID: batch.sourceID, sourceName: batch.sourceName, message: message))
+            }
+            merge(batch.candidates)
+        }
+
+        if let lxSources {
+            let lxOutcome = await lxSources.searchAll(query: trimmed, limit: limitPerSource)
+            failures.append(contentsOf: lxOutcome.failures)
+            merge(lxOutcome.candidates)
         }
 
         let demoResults = DemoLibrary.shared.search(query: trimmed, limit: limitPerSource)
@@ -454,7 +479,7 @@ final class SourceRegistry: ObservableObject {
             tracks: tracks,
             failures: failures,
             elapsed: Date().timeIntervalSince(started),
-            onlineSourceCount: active.count
+            onlineSourceCount: onlineSourceCount
         )
     }
 
@@ -591,9 +616,19 @@ final class SourceRegistry: ObservableObject {
         var lastError: Error?
         var attempts = 0
 
-        func attempt(_ candidate: TrackCandidate, _ quality: AudioQuality, _ source: MusicSourceConfig) async throws -> ResolvedPlayback? {
+        func attempt(_ candidate: TrackCandidate, _ quality: AudioQuality) async throws -> ResolvedPlayback? {
             attempts += 1
             do {
+                if let payload = candidate.lx {
+                    guard let lxSources else {
+                        throw SourceClientError.invalidPayload("洛雪 JS 音源管理器不可用。")
+                    }
+                    return try await lxSources.resolve(lx: payload, quality: quality)
+                }
+                guard let source = source(withID: candidate.sourceID),
+                      isEnabled(source.id) else {
+                    return nil
+                }
                 return try await resolveStream(candidate: candidate, source: source, quality: quality)
             } catch is CancellationError {
                 throw CancellationError()
@@ -611,25 +646,23 @@ final class SourceRegistry: ObservableObject {
 
         for quality in preferredSequence {
             for candidate in candidates {
-                guard let source = source(withID: candidate.sourceID),
-                      isEnabled(source.id),
-                      source.qualities.contains(quality) else { continue }
-                if let resolved = try await attempt(candidate, quality, source) {
+                let qualities = candidateQualities(candidate)
+                guard qualities.contains(quality) else { continue }
+                if let resolved = try await attempt(candidate, quality) {
                     return resolved
                 }
             }
         }
 
         for candidate in candidates {
-            guard let source = source(withID: candidate.sourceID),
-                  isEnabled(source.id) else { continue }
-            let higher = source.qualities.filter { $0 > preferredQuality }.sorted(by: <)
+            let qualities = candidateQualities(candidate)
+            let higher = qualities.filter { $0 > preferredQuality }.sorted(by: <)
             guard !higher.isEmpty else { continue }
             // These sources don't offer the preferred/lower qualities at all.
-            let alreadyTried = preferredSequence.contains { source.qualities.contains($0) }
+            let alreadyTried = preferredSequence.contains { qualities.contains($0) }
             guard !alreadyTried else { continue }
             for quality in higher {
-                if let resolved = try await attempt(candidate, quality, source) {
+                if let resolved = try await attempt(candidate, quality) {
                     return resolved
                 }
             }
@@ -645,19 +678,43 @@ final class SourceRegistry: ObservableObject {
     }
 
     private func orderedCandidates(for track: Track) -> [TrackCandidate] {
-        let priority = Dictionary(uniqueKeysWithValues: sources.enumerated().map { index, source in
+        let jsonPriority = Dictionary(uniqueKeysWithValues: sources.enumerated().map { index, source in
             (source.id, index)
         })
+        let lxPlatforms = lxSources?.availablePlatforms ?? []
+        let lxPriority = Dictionary(uniqueKeysWithValues: lxPlatforms.enumerated().map { index, platform in
+            (platform.sourceID, sources.count + index)
+        })
         let active = track.allCandidates.enumerated().filter { _, candidate in
-            guard let source = source(withID: candidate.sourceID) else { return false }
-            return isEnabled(source.id)
+            candidatePriority(candidate, jsonPriority: jsonPriority, lxPriority: lxPriority) != nil
         }
         return active.sorted { lhs, rhs in
-            let left = priority[lhs.element.sourceID] ?? Int.max
-            let right = priority[rhs.element.sourceID] ?? Int.max
+            let left = candidatePriority(lhs.element, jsonPriority: jsonPriority, lxPriority: lxPriority) ?? Int.max
+            let right = candidatePriority(rhs.element, jsonPriority: jsonPriority, lxPriority: lxPriority) ?? Int.max
             if left == right { return lhs.offset < rhs.offset }
             return left < right
         }.prefix(5).map { $0.element }
+    }
+
+    private func candidatePriority(
+        _ candidate: TrackCandidate,
+        jsonPriority: [String: Int],
+        lxPriority: [String: Int]
+    ) -> Int? {
+        if let payload = candidate.lx {
+            guard let lxSources, !lxSources.qualities(for: payload.platform).isEmpty else { return nil }
+            return lxPriority[payload.platform.sourceID]
+        }
+        guard let source = source(withID: candidate.sourceID), isEnabled(source.id) else { return nil }
+        return jsonPriority[source.id]
+    }
+
+    private func candidateQualities(_ candidate: TrackCandidate) -> [AudioQuality] {
+        if let payload = candidate.lx {
+            return lxSources?.qualities(for: payload.platform) ?? []
+        }
+        guard let source = source(withID: candidate.sourceID), isEnabled(source.id) else { return [] }
+        return source.qualities
     }
 
     private func resolveStream(

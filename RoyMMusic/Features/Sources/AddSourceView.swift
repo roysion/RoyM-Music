@@ -90,7 +90,7 @@ struct AddSourceView: View {
                 .scrollIndicators(.hidden)
                 .scrollDismissesKeyboard(.interactively)
             }
-            .navigationTitle(editingSource == nil ? "添加音源" : "编辑音源")
+            .navigationTitle(editingSource == nil ? "添加 JSON 音源" : "编辑 JSON 音源")
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(.hidden, for: .navigationBar)
             .toolbar {
@@ -142,10 +142,10 @@ struct AddSourceView: View {
         HStack(alignment: .top, spacing: 12) {
             SourceIcon(symbol: "curlybraces", tint: settings.settings.accent.primary, size: 44)
             VStack(alignment: .leading, spacing: 4) {
-                Text("导入自己的音乐 API")
+                Text("导入 JSON 音源")
                     .font(LXFont.body(16, weight: .semibold))
                     .foregroundStyle(LXPalette.textPrimary)
-                Text("填写或导入一个 JSON 音源配置。应用会把它转换为搜索、播放、歌词请求，并在多条线路之间自动选路。")
+                Text("填写或导入一个 JSON 音源配置。应用会把它转换为搜索、播放、歌词请求，并在多条线路之间自动选路。洛雪 JS 自定义源请使用专属入口导入。")
                     .font(LXFont.caption(12))
                     .foregroundStyle(LXPalette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -487,6 +487,10 @@ struct AddSourceView: View {
             preview = nil
             validationError = error.localizedDescription
         }
+        if looksLikeLXScript(text) {
+            preview = nil
+            validationError = "这是洛雪 JS 音源，不属于 JSON 音源。请关闭当前页面，在「音源」页的「洛雪 JS 音源」卡片中导入。"
+        }
     }
 
     private func describe(_ error: DecodingError) -> String {
@@ -527,6 +531,11 @@ struct AddSourceView: View {
             preview = nil
             return
         }
+        if url.pathExtension.lowercased() == "js" {
+            preview = nil
+            validationError = "这是 JavaScript 文件，不属于 JSON 音源。请关闭当前页面，在「音源」页的「洛雪 JS 音源」卡片中导入。"
+            return
+        }
 
         Haptic.light()
         isFetchingURL = true
@@ -548,6 +557,9 @@ struct AddSourceView: View {
                 }
                 guard !text.lxTrimmed.isEmpty else {
                     throw SourceValidationError.invalid("配置地址返回了空内容。")
+                }
+                if looksLikeLXScript(text) {
+                    throw SourceValidationError.invalid("这是洛雪 JS 音源，不属于 JSON 音源。请关闭当前页面，在「音源」页的「洛雪 JS 音源」卡片中导入。")
                 }
                 jsonText = text
                 mode = .paste
@@ -578,6 +590,9 @@ struct AddSourceView: View {
                 guard let text = String(data: data, encoding: .utf8) else {
                     throw SourceValidationError.invalid("配置文件不是有效的 UTF-8 文本。")
                 }
+                if looksLikeLXScript(text) {
+                    throw SourceValidationError.invalid("这是洛雪 JS 音源，不属于 JSON 音源。请关闭当前页面，在「音源」页的「洛雪 JS 音源」卡片中导入。")
+                }
                 jsonText = text
                 mode = .paste
                 Haptic.success()
@@ -586,6 +601,19 @@ struct AddSourceView: View {
                 validationError = "读取配置失败：\(error.localizedDescription)"
             }
         }
+    }
+
+    private func looksLikeLXScript(_ text: String) -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !trimmed.hasPrefix("{"), !trimmed.hasPrefix("[") else {
+            return false
+        }
+        if trimmed.contains("@name") {
+            return true
+        }
+        return trimmed.contains("globalThis.lx")
+            || trimmed.contains("globalThis['lx']")
+            || trimmed.contains("globalThis[\"lx\"]")
     }
 
     private func save() {

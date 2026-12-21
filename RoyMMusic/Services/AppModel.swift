@@ -66,6 +66,7 @@ final class AppModel: ObservableObject {
     let settings: SettingsStore
     let registry: SourceRegistry
     let library: LibraryStore
+    let lxSources: LXSourceManager
     let downloads: DownloadManager
     let resolver: MediaResolver
     let player: PlaybackController
@@ -79,6 +80,8 @@ final class AppModel: ObservableObject {
     init() {
         let settings = SettingsStore()
         let registry = SourceRegistry()
+        let lxSources = LXSourceManager()
+        registry.lxSources = lxSources
         let library = LibraryStore()
         let downloads = DownloadManager(registry: registry, settings: settings)
         let resolver = MediaResolver(registry: registry, downloads: downloads)
@@ -90,6 +93,7 @@ final class AppModel: ObservableObject {
         self.settings = settings
         self.registry = registry
         self.library = library
+        self.lxSources = lxSources
         self.downloads = downloads
         self.resolver = resolver
         self.player = player
@@ -158,6 +162,7 @@ final class AppModel: ObservableObject {
         downloads.reset()
         library.reset()
         registry.reset()
+        lxSources.reset()
         settings.reset()
         search.reset()
         lyrics.clearCache()

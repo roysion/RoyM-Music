@@ -28,7 +28,7 @@ struct SourceGuideView: View {
                 }
                 .scrollIndicators(.hidden)
             }
-            .navigationTitle("音源配置说明")
+            .navigationTitle("JSON 音源配置说明")
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(.hidden, for: .navigationBar)
             .toolbar {
@@ -58,7 +58,7 @@ struct SourceGuideView: View {
                 }
             }
 
-            Text("音源配置包含名称与 id、若干条线路、支持的音质，以及 search / stream / lyric 三个接口模板。可选配置 health 接口用于测速。保存时只做格式校验，不联网；保存后会自动测速并开始选路。")
+            Text("音源配置包含名称与 id、若干条线路、支持的音质，以及 search / stream / lyric 三个接口模板。可选配置 health 接口用于测速。保存时只做格式校验，不联网；保存后会自动测速并开始选路。洛雪 JS 自定义源使用另一种协议，请在「音源」页的「洛雪 JS 音源」入口导入。")
                 .font(LXFont.caption(12))
                 .foregroundStyle(LXPalette.textSecondary)
                 .lineSpacing(3)

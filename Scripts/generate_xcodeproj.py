@@ -113,7 +113,7 @@ def build_settings_target() -> dict[str, str]:
         "INFOPLIST_FILE": "RoyMMusic/Resources/Info.plist",
         "IPHONEOS_DEPLOYMENT_TARGET": "17.0",
         "LD_RUNPATH_SEARCH_PATHS": ["$(inherited)", "@executable_path/Frameworks"],
-        "MARKETING_VERSION": "1.1.0",
+        "MARKETING_VERSION": "1.2.0",
         "PRODUCT_BUNDLE_IDENTIFIER": BUNDLE_ID,
         "PRODUCT_NAME": "$(TARGET_NAME)",
         "SUPPORTED_PLATFORMS": "iphoneos iphonesimulator",

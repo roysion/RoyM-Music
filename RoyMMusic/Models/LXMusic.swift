@@ -18,6 +18,16 @@ enum LXPlatform: String, Codable, CaseIterable, Hashable, Sendable {
         }
     }
 
+    var shortTitle: String {
+        switch self {
+        case .kw: return "酷我"
+        case .kg: return "酷狗"
+        case .tx: return "QQ"
+        case .wy: return "网易"
+        case .mg: return "咪咕"
+        }
+    }
+
     var sourceID: String { "lx-\(rawValue)" }
 
     var symbolName: String {

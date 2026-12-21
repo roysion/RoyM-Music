@@ -39,3 +39,17 @@ jobs:
             -derivedDataPath build/DerivedData \
             CODE_SIGNING_ALLOWED=NO \
             build
+
+      - name: LX runtime smoke test
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          xcrun swiftc -parse-as-library -O -o build/lx-runtime-smoke \
+            RoyMMusic/Models/Track.swift \
+            RoyMMusic/Models/LXMusic.swift \
+            RoyMMusic/Core/LXCrypto.swift \
+            RoyMMusic/Services/LXJSPrelude.swift \
+            RoyMMusic/Services/LXScriptRuntime.swift \
+            Tests/LXRuntimeSmoke.swift \
+            -framework JavaScriptCore
+          ./build/lx-runtime-smoke

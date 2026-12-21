@@ -100,6 +100,9 @@ struct RootView: View {
         .task {
             await app.updates.checkForUpdate(force: true)
         }
+        .task {
+            await app.lxSources.start()
+        }
         .onChange(of: scenePhase) { _, newPhase in
             guard newPhase == .active else { return }
             Task {

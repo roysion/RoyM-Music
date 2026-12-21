@@ -68,6 +68,8 @@ struct TrackCandidate: Identifiable, Codable, Hashable, Sendable {
     var duration: TimeInterval?
     var coverURL: String?
     var qualities: [AudioQuality]
+    /// Set when this candidate comes from a built-in LX platform search.
+    var lx: LXTrackPayload? = nil
 
     var id: String { "\(sourceID)::\(remoteID)" }
 }
@@ -88,6 +90,8 @@ struct Track: Identifiable, Codable, Hashable, Sendable {
     var qualities: [AudioQuality] = []
     /// Other sources that can also serve this song.
     var alternates: [TrackCandidate] = []
+    /// LX payload for a primary candidate belonging to a custom-source platform.
+    var lx: LXTrackPayload? = nil
 
     var identityKey: String {
         Track.identityKey(title: title, artist: artist)
@@ -115,7 +119,8 @@ struct Track: Identifiable, Codable, Hashable, Sendable {
             album: album,
             duration: duration,
             coverURL: coverURL,
-            qualities: qualities
+            qualities: qualities,
+            lx: lx
         )
     }
 
@@ -149,7 +154,8 @@ struct Track: Identifiable, Codable, Hashable, Sendable {
             remoteID: candidate.remoteID,
             resource: nil,
             qualities: candidate.qualities,
-            alternates: []
+            alternates: [],
+            lx: candidate.lx
         )
     }
 
@@ -158,6 +164,7 @@ struct Track: Identifiable, Codable, Hashable, Sendable {
             if candidate.qualities.count > qualities.count { qualities = candidate.qualities }
             if (coverURL ?? "").isEmpty, let url = candidate.coverURL { coverURL = url }
             if duration == nil { duration = candidate.duration }
+            if lx == nil, let payload = candidate.lx { lx = payload }
             return
         }
         guard !alternates.contains(where: { $0.id == candidate.id }) else { return }

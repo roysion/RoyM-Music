@@ -93,7 +93,7 @@ struct HomeView: View {
         if registry.isTesting { return "测速中" }
         let summary = registry.healthSummary
         if summary.lineCount > 0, summary.reachableCount == 0 { return "线路待测" }
-        return "\(summary.sourceCount) 个音源"
+        return "\(registry.onlineSourceCount) 个音源"
     }
 
     private var sourceDotColor: Color {

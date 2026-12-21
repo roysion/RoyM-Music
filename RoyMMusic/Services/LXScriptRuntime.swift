@@ -62,16 +62,20 @@ final class LXScriptRuntime: @unchecked Sendable {
     private var nextRequestID = 0
     private var lastJavaScriptException: String?
 
-    init(record: LXScriptRecord) {
+    init(record: LXScriptRecord, session: URLSession? = nil) {
         self.record = record
         self.queue = DispatchQueue(label: "com.roym.lx.runtime.\(record.id.uuidString)")
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.timeoutIntervalForRequest = 15
-        configuration.timeoutIntervalForResource = 60
-        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
-        configuration.httpCookieAcceptPolicy = .always
-        configuration.httpShouldSetCookies = true
-        self.session = URLSession(configuration: configuration)
+        if let session {
+            self.session = session
+        } else {
+            let configuration = URLSessionConfiguration.ephemeral
+            configuration.timeoutIntervalForRequest = 15
+            configuration.timeoutIntervalForResource = 60
+            configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+            configuration.httpCookieAcceptPolicy = .always
+            configuration.httpShouldSetCookies = true
+            self.session = URLSession(configuration: configuration)
+        }
         self.bridge = LXScriptBridge()
         self.bridge.runtime = self
     }
@@ -482,7 +486,12 @@ final class LXScriptRuntime: @unchecked Sendable {
         do {
             let request = try makeURLRequest(urlString: urlString, optionsJSON: optionsJSON)
             let options = try? parseOptions(optionsJSON)
-            let rawResponse = (options?["responseType"] as? String) == "text"
+            let rawResponse: Bool
+            if let options, let responseType = options["responseType"] as? String {
+                rawResponse = responseType == "text"
+            } else {
+                rawResponse = false
+            }
             let task = session.dataTask(with: request) { [weak self] data, response, error in
                 guard let self else { return }
                 self.queue.async {
