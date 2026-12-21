@@ -173,6 +173,42 @@ enum LXPlatformSearch {
     // MARK: - Kugou
 
     private static func searchKg(query: String, limit: Int) async throws -> [LXPlatformSearchItem] {
+        var primaryError: Error?
+        do {
+            let primary = try await searchKgPrimary(query: query, limit: limit)
+            if !primary.isEmpty {
+                return primary
+            }
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            primaryError = error
+        }
+
+        do {
+            let fallback = try await searchKgMobile(query: query, limit: limit)
+            if !fallback.isEmpty {
+                return fallback
+            }
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            if let primaryError {
+                throw primaryError
+            }
+            throw error
+        }
+
+        if let primaryError {
+            throw primaryError
+        }
+        return []
+    }
+
+    private static func searchKgPrimary(
+        query: String,
+        limit: Int
+    ) async throws -> [LXPlatformSearchItem] {
         let params = [
             ("keyword", query),
             ("page", "1"),
@@ -293,6 +329,117 @@ enum LXPlatformSearch {
                 }
             }
             if results.count >= limit { break }
+        }
+        return results
+    }
+
+    /// The primary Kugou search endpoint can return an empty list outside
+    /// mainland China. The mobile information endpoint has the same catalogue
+    /// and serves as a region-friendly fallback.
+    private static func searchKgMobile(
+        query: String,
+        limit: Int
+    ) async throws -> [LXPlatformSearchItem] {
+        let params = [
+            ("format", "json"),
+            ("keyword", query),
+            ("page", "1"),
+            ("pagesize", "\(limit)"),
+            ("showtype", "1")
+        ]
+        guard let url = makeURL("https://mobiles.kugou.com/api/v3/search/song", params) else {
+            throw LXPlatformSearchError.invalidURL
+        }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 20
+        request.setValue(Self.browserUserAgent, forHTTPHeaderField: "User-Agent")
+        let json = try await performJSON(request)
+        guard int(json["status"]) == 1,
+              int(json["errcode"]) == 0,
+              let data = json["data"] as? [String: Any] else {
+            throw LXPlatformSearchError.service(string(json["error"]) ?? "酷狗搜索失败")
+        }
+        let lists = (data["info"] as? [Any]) ?? []
+
+        var results: [LXPlatformSearchItem] = []
+        var seen: Set<String> = []
+        for raw in lists {
+            guard results.count < limit, let item = raw as? [String: Any] else { continue }
+            guard let audioID = string(item["audio_id"]) ?? string(item["album_audio_id"]),
+                  !audioID.isEmpty,
+                  let hash = string(item["hash"]), !hash.isEmpty else { continue }
+            let key = "\(audioID)|\(hash)"
+            guard seen.insert(key).inserted else { continue }
+            let title = decodeHTML(string(item["songname"]) ?? string(item["songname_original"]) ?? "")
+            guard !title.isEmpty else { continue }
+            let artist = decodeHTML(string(item["singername"]) ?? "")
+            let album = decodeHTML(string(item["album_name"]) ?? "")
+            let albumID = string(item["album_id"]) ?? ""
+            let duration = double(item["duration"])
+            var entries: [LXQualityEntry] = []
+            if (double(item["filesize"]) ?? 0) > 0 {
+                entries.append(
+                    LXQualityEntry(
+                        quality: .standard,
+                        size: formatBytes(double(item["filesize"])),
+                        hash: hash.uppercased()
+                    )
+                )
+            }
+            if let value = string(item["320hash"]), !value.isEmpty,
+               (double(item["320filesize"]) ?? 0) > 0 {
+                entries.append(
+                    LXQualityEntry(
+                        quality: .high,
+                        size: formatBytes(double(item["320filesize"])),
+                        hash: value.uppercased()
+                    )
+                )
+            }
+            if let value = string(item["sqhash"]), !value.isEmpty,
+               (double(item["sqfilesize"]) ?? 0) > 0 {
+                entries.append(
+                    LXQualityEntry(
+                        quality: .lossless,
+                        size: formatBytes(double(item["sqfilesize"])),
+                        hash: value.uppercased()
+                    )
+                )
+            }
+            let (types, typeMap) = qualityPayloads(entries)
+            var cover: String?
+            if let rawCover = string(JSONTraversal.value(at: "trans_param.union_cover", in: item)),
+               !rawCover.isEmpty {
+                cover = rawCover.replacingOccurrences(of: "{size}", with: "400")
+            }
+            var info: [String: Any] = [
+                "name": title,
+                "singer": artist.isEmpty ? "未知艺人" : artist,
+                "albumName": album,
+                "albumId": albumID,
+                "source": LXPlatform.kg.rawValue,
+                "interval": formatPlayTime(duration),
+                "songmid": audioID,
+                "hash": hash.uppercased(),
+                "img": cover ?? NSNull(),
+                "lrc": NSNull(),
+                "types": types,
+                "_types": typeMap,
+                "typeUrl": [:]
+            ]
+            if let duration { info["_interval"] = duration }
+            guard let musicInfoJSON = try? encodeMusicInfo(info) else { continue }
+            results.append(
+                LXPlatformSearchItem(
+                    songID: audioID,
+                    title: title,
+                    artist: artist.isEmpty ? "未知艺人" : artist,
+                    album: album,
+                    duration: duration,
+                    coverURL: cover,
+                    musicInfoJSON: musicInfoJSON
+                )
+            )
         }
         return results
     }

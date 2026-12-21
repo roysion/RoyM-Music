@@ -23,21 +23,6 @@ jobs:
       - name: Show Xcode version
         run: xcodebuild -version
 
-      - name: Probe Kugou endpoints
-        run: |
-          set +e
-          for url in \
-            'https://songsearch.kugou.com/song_search_v2?keyword=%E5%91%A8%E6%9D%B0%E4%BC%A6&page=1&pagesize=3&userid=0&clientver=&platform=WebFilter&filter=2&iscorrection=1&privilege_filter=0&area_code=1' \
-            'https://songsearch.kugou.com/song_search_v2?keyword=%E5%91%A8%E6%9D%B0%E4%BC%A6&page=1&pagesize=3&userid=0&clientver=&platform=WebFilter&filter=2&iscorrection=1&privilege_filter=0&area_code=0' \
-            'https://songsearch.kugou.com/song_search_v2?keyword=%E5%91%A8%E6%9D%B0%E4%BC%A6&page=1&pagesize=3&userid=0&clientver=&platform=WebFilter&filter=2&iscorrection=1&privilege_filter=0' \
-            'http://mobilecdn.kugou.com/api/v3/search/song?format=json&keyword=%E5%91%A8%E6%9D%B0%E4%BC%A6&page=1&pagesize=3&showtype=1' \
-          ; do
-            echo "URL $url"
-            curl -sS -m 20 -A 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36' "$url" -o /tmp/kugou-body -w 'HTTP %{http_code}\n'
-            head -c 400 /tmp/kugou-body
-            echo
-          done
-
       - name: Search all five platforms
         run: |
           set -euo pipefail
