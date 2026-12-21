@@ -1,0 +1,188 @@
+import SwiftUI
+
+struct RootView: View {
+    @EnvironmentObject private var app: AppModel
+    @EnvironmentObject private var settings: SettingsStore
+    @EnvironmentObject private var player: PlaybackController
+    @EnvironmentObject private var registry: SourceRegistry
+    @Environment(\.scenePhase) private var scenePhase
+
+    var body: some View {
+        ZStack {
+            AuroraBackground()
+
+            ZStack {
+                HomeView()
+                    .opacity(app.selectedTab == .home ? 1 : 0)
+                    .allowsHitTesting(app.selectedTab == .home)
+                    .accessibilityHidden(app.selectedTab != .home)
+                    .zIndex(app.selectedTab == .home ? 1 : 0)
+
+                SearchView()
+                    .opacity(app.selectedTab == .search ? 1 : 0)
+                    .allowsHitTesting(app.selectedTab == .search)
+                    .accessibilityHidden(app.selectedTab != .search)
+                    .zIndex(app.selectedTab == .search ? 1 : 0)
+
+                LibraryView()
+                    .opacity(app.selectedTab == .library ? 1 : 0)
+                    .allowsHitTesting(app.selectedTab == .library)
+                    .accessibilityHidden(app.selectedTab != .library)
+                    .zIndex(app.selectedTab == .library ? 1 : 0)
+
+                SourcesView()
+                    .opacity(app.selectedTab == .sources ? 1 : 0)
+                    .allowsHitTesting(app.selectedTab == .sources)
+                    .accessibilityHidden(app.selectedTab != .sources)
+                    .zIndex(app.selectedTab == .sources ? 1 : 0)
+            }
+            .animation(.easeInOut(duration: 0.18), value: app.selectedTab)
+            .background(Color.clear)
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            bottomDock
+        }
+        .overlay(alignment: .top) {
+            if let toast = app.toast {
+                ToastView(toast: toast)
+                    .padding(.top, 6)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .zIndex(10)
+            }
+        }
+        .animation(.spring(response: 0.4, dampingFraction: 0.86), value: app.toast)
+        .sheet(isPresented: $app.isSettingsPresented) {
+            SettingsView()
+                .environmentObject(app)
+                .environmentObject(app.settings)
+                .environmentObject(app.registry)
+                .environmentObject(app.library)
+                .environmentObject(app.downloads)
+                .environmentObject(app.player)
+                .environmentObject(app.search)
+                .environmentObject(app.lyrics)
+        }
+        .sheet(item: $app.playlistPickerTrack) { track in
+            AddToPlaylistSheet(track: track)
+                .environmentObject(app)
+                .environmentObject(app.settings)
+                .environmentObject(app.registry)
+                .environmentObject(app.library)
+                .environmentObject(app.downloads)
+                .environmentObject(app.player)
+                .environmentObject(app.search)
+                .environmentObject(app.lyrics)
+        }
+        .fullScreenCover(isPresented: $app.isPlayerPresented) {
+            NowPlayingView()
+                .environmentObject(app)
+                .environmentObject(app.settings)
+                .environmentObject(app.registry)
+                .environmentObject(app.library)
+                .environmentObject(app.downloads)
+                .environmentObject(app.player)
+                .environmentObject(app.search)
+                .environmentObject(app.lyrics)
+                .preferredColorScheme(.dark)
+        }
+        .tint(settings.settings.accent.primary)
+        .preferredColorScheme(settings.settings.appearance.colorScheme)
+        .task {
+            await registry.refreshHealth()
+        }
+        .onChange(of: scenePhase) { _, newPhase in
+            guard newPhase == .active else { return }
+            Task { await registry.refreshHealth() }
+        }
+        .ignoresSafeArea(.keyboard, edges: .bottom)
+    }
+
+    private var bottomDock: some View {
+        VStack(spacing: 8) {
+            if player.currentTrack != nil {
+                MiniPlayerView()
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+            GlassTabBar()
+        }
+        .padding(.horizontal, 12)
+        .padding(.top, 6)
+        .padding(.bottom, 4)
+        .background {
+            LinearGradient(
+                colors: [
+                    LXPalette.background.opacity(0),
+                    LXPalette.background.opacity(0.78),
+                    LXPalette.background
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .ignoresSafeArea()
+        }
+        .animation(.spring(response: 0.45, dampingFraction: 0.85), value: player.currentTrack?.id)
+    }
+}
+
+struct GlassTabBar: View {
+    @EnvironmentObject private var app: AppModel
+    @EnvironmentObject private var settings: SettingsStore
+    @Namespace private var namespace
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(AppTab.allCases) { tab in
+                let selected = app.selectedTab == tab
+                Button {
+                    guard !selected else { return }
+                    Haptic.selection()
+                    withAnimation(.spring(response: 0.36, dampingFraction: 0.82)) {
+                        app.selectedTab = tab
+                    }
+                } label: {
+                    VStack(spacing: 4) {
+                        ZStack {
+                            if selected {
+                                Capsule()
+                                    .fill(settings.settings.accent.gradient)
+                                    .opacity(0.18)
+                                    .frame(width: 44, height: 28)
+                                    .matchedGeometryEffect(id: "tab-capsule", in: namespace)
+                            }
+                            Image(systemName: tab.iconName)
+                                .font(.system(size: 17, weight: .semibold))
+                                .foregroundStyle(selected ? settings.settings.accent.primary : LXPalette.textSecondary)
+                                .frame(height: 28)
+                        }
+                        .frame(height: 28)
+
+                        Text(tab.title)
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(selected ? LXPalette.textPrimary : LXPalette.textTertiary)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 8)
+                    .padding(.bottom, 6)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(tab.title)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+        .padding(.horizontal, 6)
+        .background {
+            RoundedRectangle(cornerRadius: 28, style: .continuous)
+                .fill(.ultraThinMaterial)
+                .overlay {
+                    RoundedRectangle(cornerRadius: 28, style: .continuous)
+                        .fill(LXPalette.card.opacity(0.28))
+                }
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: 28, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.18), lineWidth: 0.8)
+        }
+        .shadow(color: Color.black.opacity(0.16), radius: 22, x: 0, y: 10)
+    }
+}

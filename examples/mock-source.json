@@ -1,0 +1,62 @@
+{
+  "schemaVersion": 1,
+  "id": "my-cloud-library",
+  "name": "客厅云端曲库",
+  "version": "1.0.0",
+  "author": "RoyM Demo Server",
+  "description": "由 server/server.js 提供的参考音源，含主备线路与自动选路测试数据",
+  "icon": "externaldrive.connected.to.line.below",
+  "tintHex": "#FF7A59",
+  "qualities": ["128k", "320k", "flac", "flac24bit"],
+  "headers": {
+    "Accept": "application/json"
+  },
+  "mirrors": [
+    {
+      "name": "主线路",
+      "baseURL": "http://192.168.1.100:8787"
+    },
+    {
+      "name": "备用线路",
+      "baseURL": "http://192.168.1.100:8788"
+    }
+  ],
+  "endpoints": {
+    "health": {
+      "method": "GET",
+      "path": "/health"
+    },
+    "search": {
+      "method": "GET",
+      "path": "/api/search",
+      "query": {
+        "q": "{query}",
+        "limit": "{limit}"
+      },
+      "itemsPath": "data.items",
+      "fields": {
+        "id": "id",
+        "title": "title",
+        "artist": "artist",
+        "album": "album",
+        "cover": "cover",
+        "duration": "duration",
+        "durationUnit": "seconds"
+      }
+    },
+    "stream": {
+      "method": "GET",
+      "path": "/api/stream/{id}",
+      "query": {
+        "quality": "{quality}"
+      },
+      "urlPath": "data.url"
+    },
+    "lyric": {
+      "method": "GET",
+      "path": "/api/lyric/{id}",
+      "lyricPath": "data.lyric",
+      "translationPath": "data.translation"
+    }
+  }
+}

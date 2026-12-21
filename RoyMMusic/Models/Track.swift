@@ -1,0 +1,166 @@
+import Foundation
+
+/// The four audio qualities used by the source configuration format.
+enum AudioQuality: String, Codable, CaseIterable, Identifiable, Hashable, Comparable, Sendable {
+    case standard = "128k"
+    case high = "320k"
+    case lossless = "flac"
+    case hiRes = "flac24bit"
+
+    var id: String { rawValue }
+
+    var rank: Int {
+        switch self {
+        case .standard: return 0
+        case .high: return 1
+        case .lossless: return 2
+        case .hiRes: return 3
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .standard: return "标准音质"
+        case .high: return "高品质"
+        case .lossless: return "无损音质"
+        case .hiRes: return "Hi-Res 无损"
+        }
+    }
+
+    var shortLabel: String {
+        switch self {
+        case .standard: return "128K"
+        case .high: return "320K"
+        case .lossless: return "FLAC"
+        case .hiRes: return "HI-RES"
+        }
+    }
+
+    var detail: String {
+        switch self {
+        case .standard: return "省流量，适合移动网络"
+        case .high: return "细节与体积的平衡"
+        case .lossless: return "CD 级无损压缩"
+        case .hiRes: return "超越 CD 的高解析度"
+        }
+    }
+
+    static func < (lhs: AudioQuality, rhs: AudioQuality) -> Bool {
+        lhs.rank < rhs.rank
+    }
+}
+
+enum TrackKind: String, Codable, Hashable, Sendable {
+    case demo
+    case remote
+    case local
+    case downloaded
+}
+
+/// One source's handle for a song. A `Track` can carry several candidates so the
+/// resolver can fall back to another source when a stream fails.
+struct TrackCandidate: Identifiable, Codable, Hashable, Sendable {
+    var sourceID: String
+    var remoteID: String
+    var title: String
+    var artist: String
+    var album: String
+    var duration: TimeInterval?
+    var coverURL: String?
+    var qualities: [AudioQuality]
+
+    var id: String { "\(sourceID)::\(remoteID)" }
+}
+
+struct Track: Identifiable, Codable, Hashable, Sendable {
+    var id: String
+    var title: String
+    var artist: String
+    var album: String = ""
+    var duration: TimeInterval?
+    var coverURL: String?
+    var coverAssetName: String?
+    var kind: TrackKind
+    var sourceID: String?
+    var remoteID: String?
+    /// Bundle resource stem for demo tracks, or a file name for local/downloaded tracks.
+    var resource: String?
+    var qualities: [AudioQuality] = []
+    /// Other sources that can also serve this song.
+    var alternates: [TrackCandidate] = []
+
+    var identityKey: String {
+        Track.identityKey(title: title, artist: artist)
+    }
+
+    var coverImageURL: URL? {
+        guard var raw = coverURL?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
+            return nil
+        }
+        if raw.hasPrefix("//") { raw = "https:" + raw }
+        return URL(string: raw)
+    }
+
+    var displayAlbum: String {
+        album.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "未知专辑" : album
+    }
+
+    var primaryCandidate: TrackCandidate? {
+        guard kind == .remote, let sourceID, let remoteID else { return nil }
+        return TrackCandidate(
+            sourceID: sourceID,
+            remoteID: remoteID,
+            title: title,
+            artist: artist,
+            album: album,
+            duration: duration,
+            coverURL: coverURL,
+            qualities: qualities
+        )
+    }
+
+    var allCandidates: [TrackCandidate] {
+        guard var primary = primaryCandidate else { return [] }
+        // Prefer the richest quality list we have for the primary candidate.
+        if primary.qualities.isEmpty { primary.qualities = qualities }
+        var seen: Set<String> = [primary.id]
+        var result = [primary]
+        for alternate in alternates where seen.insert(alternate.id).inserted {
+            result.append(alternate)
+        }
+        return result
+    }
+
+    static func identityKey(title: String, artist: String) -> String {
+        "\(title.lxFolded)|\(artist.lxFolded)"
+    }
+
+    static func from(candidate: TrackCandidate) -> Track {
+        Track(
+            id: "remote::\(candidate.sourceID)::\(candidate.remoteID)",
+            title: candidate.title,
+            artist: candidate.artist,
+            album: candidate.album,
+            duration: candidate.duration,
+            coverURL: candidate.coverURL,
+            coverAssetName: nil,
+            kind: .remote,
+            sourceID: candidate.sourceID,
+            remoteID: candidate.remoteID,
+            resource: nil,
+            qualities: candidate.qualities,
+            alternates: []
+        )
+    }
+
+    mutating func merge(candidate: TrackCandidate) {
+        if candidate.id == primaryCandidate?.id {
+            if candidate.qualities.count > qualities.count { qualities = candidate.qualities }
+            if (coverURL ?? "").isEmpty, let url = candidate.coverURL { coverURL = url }
+            if duration == nil { duration = candidate.duration }
+            return
+        }
+        guard !alternates.contains(where: { $0.id == candidate.id }) else { return }
+        alternates.append(candidate)
+    }
+}

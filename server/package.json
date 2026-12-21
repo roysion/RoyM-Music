@@ -1,0 +1,12 @@
+{
+  "name": "roym-mock-source",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Reference music API server for the RoyMMusic iOS app — zero dependencies.",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

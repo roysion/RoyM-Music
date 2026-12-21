@@ -1,0 +1,21 @@
+import SwiftUI
+
+@main
+@MainActor
+struct RoyMMusicApp: App {
+    @StateObject private var app = AppModel()
+
+    var body: some Scene {
+        WindowGroup {
+            RootView()
+                .environmentObject(app)
+                .environmentObject(app.settings)
+                .environmentObject(app.registry)
+                .environmentObject(app.library)
+                .environmentObject(app.downloads)
+                .environmentObject(app.player)
+                .environmentObject(app.search)
+                .environmentObject(app.lyrics)
+        }
+    }
+}

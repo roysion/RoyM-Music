@@ -1,0 +1,263 @@
+# RoyM音乐 (RoyMMusic)
+
+一款参考洛雪音乐使用体验、面向 iOS 17+ 的原生 SwiftUI 音乐播放器。  
+**自签名个人使用** · 多音源聚合 · 自动最优线路 · 原生硬解播放 · 歌词 · 歌单 · 离线下载 · 本地音乐
+
+> RoyM音乐与洛雪音乐（LX Music）及其作者没有关联，也不是洛雪音乐的官方 iOS 版本。应用不内置任何第三方音乐接口或受版权保护的内容。
+
+GitHub: [roysion/RoyM-Music](https://github.com/roysion/RoyM-Music) · [Releases](https://github.com/roysion/RoyM-Music/releases) · [MIT License](LICENSE)
+
+---
+
+## 功能
+
+- **原生 SwiftUI 界面**：极光背景、玻璃质感卡片、自定义浮动标签栏、迷你播放器、全屏播放器、可滚动逐行歌词、动态封面背景。
+- **内置示例音源**：8 首原创合成的演示曲目、歌词与封面，离线可用，首次启动即可完整体验界面与播放链路。
+- **搜索聚合**：同时搜索所有已启用线上音源并合并重复歌曲；同一首歌保留多个音源候选，播放失败自动切换。
+- **多音源 / 多线路**：每个音源可以配置多条线路（不同域名或端口），支持粘贴 JSON、从 URL 导入、从文件导入。
+- **自动最优线路**：启动 / 手动测速，按延迟与失败历史排序；单次请求失败自动回退下一条线路；失败数据会持续参与后续排序。可关闭自动选路并手动指定优先线路。
+- **完整播放体验**：播放 / 暂停、上一首 / 下一首、进度拖动、随机、列表循环 / 单曲循环、队列管理、后台音频、锁屏控制与 Now Playing。
+- **原生硬解播放**：音频播放直接使用 AVFoundation / AVPlayer 原生链路，由系统按设备硬件能力解码 MP3、AAC、FLAC 等格式，不引入软件解码器或 JavaScript 播放器。
+- **歌词**：LRC 时间轴解析、逐行高亮、点击歌词跳转、翻译歌词展示（音源提供时）。
+- **音乐库**：收藏、歌单、最近播放、离线下载、本地音乐导入。本地音乐从「文件」App 选择音频，复制到应用文档目录后离线播放。
+- **下载**：把线上歌曲下载为本地文件；之后播放同一首歌时优先使用离线文件。
+- **外观**：系统 / 浅色 / 深色；六套主题色；自动跟随系统；设置与元数据本地持久化。
+- **隐私**：无账号、无广告、无第三方 SDK、无数据上报；网络请求只发往你配置的音源。
+
+## 界面结构
+
+| 标签 | 内容 |
+| --- | --- |
+| 首页 | 问候、搜索入口、今日精选、快捷入口、最近播放、推荐曲目、线路状态 |
+| 搜索 | 已启用音源聚合搜索、最近搜索、失败音源详情、结果列表（多源标记） |
+| 音乐库 | 歌单、收藏、最近播放、下载、本地音乐 |
+| 音源 | 自动选路总览、线路统计、音源列表、启用 / 停用、优先级、删除、重新测速 |
+| 播放器 | 全屏封面 / 歌词切换、进度与队列、收藏、添加歌单、下载、来源与音质标签 |
+| 设置 | 默认音质、自动最优线路、外观与主题色、歌词翻译、缓存、下载、重置、使用声明 |
+
+## 环境要求
+
+- macOS + **Xcode 15 或更新版本**
+- **iOS 17.0+** 的 iPhone（项目按 iPhone 竖屏设计，`TARGETED_DEVICE_FAMILY = 1`）
+- 一个 Apple ID（免费个人团队即可自签名）
+- 如果要使用 GitHub Actions 自动构建：一个已验证邮箱的 GitHub 账号
+- 可选：Node.js 18+（只用于运行仓库里的参考音源服务）
+- 不需要 CocoaPods、SPM 或任何第三方依赖
+
+## GitHub Actions 免费构建与正式发行
+
+仓库已经准备好两套工作流：
+
+| 工作流 | 文件 | 触发方式 | 产物 |
+| --- | --- | --- | --- |
+| iOS CI Build | `.github/workflows/ios-ci.yml` | 推送到 `main`、Pull Request、手动运行 | 模拟器 Debug 构建，用于验证代码可编译 |
+| Build Release IPA | `.github/workflows/release.yml` | 推送 `v*` 标签、手动运行 | 未签名 `.ipa`、`.sha256`，并自动创建 GitHub Release |
+
+发布一个正式版本：
+
+```bash
+git push origin main
+```
+
+先等 `iOS CI Build` 通过，再推版本标签：
+
+```bash
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+工作流会在 GitHub 上完成：
+
+1. 用 Runner 自带的 Xcode 归档 `RoyMMusic.xcodeproj`（`MARKETING_VERSION` 取自标签，例如 `v1.0.0` → `1.0.0`）。
+2. 将设备版 `.app` 打包为 `RoyM-Music-1.0.0-unsigned.ipa`。
+3. 生成 SHA-256 校验文件。
+4. 在 GitHub Releases 中发布，并把 IPA 与校验文件作为附件。
+5. 每次构建同时上传 Actions Artifact，方便在 Release 之前下载测试。
+
+关于免费额度：
+
+- **公开仓库**使用 GitHub 标准托管 Runner（包括 macOS）的 Actions 时间免费，适合“开放项目”的发布方式。
+- **私有仓库**会消耗套餐内的免费分钟数；macOS Runner 按 10 倍倍率计费，需要留意余额。
+- 费用政策以 GitHub 当前页面为准：[GitHub Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions)、[GitHub Actions pricing update](https://github.blog/changelog/2025-12-16-coming-soon-simpler-pricing-and-a-better-experience-for-github-actions/)。
+- GitHub 要求账号完成邮箱验证后才能正常创建仓库、使用 Actions（见 [GitHub 邮箱验证说明](https://docs.github.com/en/account-and-profile/reference/email-addresses-reference)）。刚创建仓库时如果 Actions 显示需要确认，请打开 Actions 页面启用工作流。
+
+### Release 中的 IPA 需要自签名
+
+免费 GitHub Actions Runner 上没有你的 Apple ID 私钥，因此 Release 提供的是 **未签名 IPA**。它不能直接安装到未越狱的 iPhone，需要用你的 Apple ID（免费个人团队或付费开发者账号）重新签名后安装。免费个人团队的签名通常 7 天后过期。
+
+如果希望 Release 直接提供已签名 IPA，需要把 Apple 开发者证书、描述文件和密码放入 GitHub Secrets，并在工作流里增加签名步骤；这涉及账号私钥托管，默认不启用。
+
+## 在自己的 iPhone 上签名运行
+
+1. 双击打开 `RoyMMusic.xcodeproj`。
+2. 选中项目导航器中的 **RoyMMusic** 项目 → **TARGETS: RoyMMusic** → **Signing & Capabilities**。
+3. 勾选 **Automatically manage signing**，在 **Team** 中选择你的 Apple ID（Personal Team）。
+4. 如果提示 Bundle ID 冲突，把 `PRODUCT_BUNDLE_IDENTIFIER` 改成一个唯一的反向域名，例如 `com.yourname.roymusic`。
+5. 用数据线连接 iPhone，选择该设备作为运行目标，点击 **Run**（⌘R）。
+6. 首次安装后如果提示“不受信任的开发者”，在 iPhone 的 **设置 → 通用 → VPN 与设备管理** 中信任你的开发者证书。
+7. iOS 16 及以上需要在 **设置 → 隐私与安全性 → 开发者模式** 中开启开发者模式并重启手机。
+
+说明：
+
+- 免费个人团队的签名通常 **7 天后过期**，到期重新用 Xcode 运行一次即可。只要 Bundle ID 不变，本机数据一般会保留。
+- 真机运行必须有 Team；仅模拟器通常可以直接运行。
+- 后台播放、文件共享与本地网络权限已经在 `Info.plist` 中配置好，无需额外开启 Capability。
+- 工程使用中文显示名「RoyM音乐」，`CFBundleDisplayName` 在 `RoyMMusic/Resources/Info.plist` 中。
+
+## 直接体验
+
+启动后：
+
+1. 首页会展示内置的「霓虹雨夜」精选卡片；点击可播放并进入全屏播放器。
+2. 点搜索，输入「霓虹」「海」「NOVA」「月光」等可以搜索内置示例音源。
+3. 在播放器中点击歌词按钮或轻点封面可切换到歌词；点击任意歌词行可跳转。
+4. 在音乐库中可新建歌单，并从搜索、收藏、最近播放里添加歌曲。
+5. 设置中可切换深浅色与主题色；音质、下载、重置等功能都在设置中。
+
+内置示例曲目、歌词和封面全部是本项目生成的无版权演示内容，来源与生成方式见 `RoyMMusic/Resources/Demo/ATTRIBUTION.md`。
+
+## 添加自己的音源
+
+入口：**音源 → 添加音源**。支持三种方式：
+
+1. **粘贴 JSON**：粘贴完整配置，实时校验并展示预览后保存。
+2. **从链接导入**：填写返回 JSON 配置的 `http/https` 地址，获取后自动进入粘贴模式供检查。
+3. **从文件导入**：从「文件」App 选择 `.json` / `.txt`。
+
+保存前应用会做完整格式校验，但不会联网；保存后会自动测速。添加后可在音源详情中：
+
+- 查看 / 手动指定优先线路；
+- 重新测试全部线路；
+- 调整搜索优先级（上移 / 下移）；
+- 编辑、复制 JSON、启用 / 停用或删除音源。
+
+音源配置的完整说明见 [`docs/source-format.md`](docs/source-format.md)。应用内 **音源 → 音源配置格式与自动选路说明** 也提供相同内容与可复制的示例模板。
+
+### 与洛雪音源脚本的区别
+
+落雪音乐常见的自定义音源是 JavaScript 脚本，脚本依赖客户端内置的各平台搜索能力，只负责换取播放 URL。RoyM音乐采用的自包含协议是 **HTTP JSON 音源**：一个音源同时描述搜索、播放、歌词接口与线路，因此：
+
+- 可以直接在音源管理里做校验、测速、多线路切换、备用源合并和手动选路；
+- 不依赖内置任何音乐平台接口；
+- **不能直接导入洛雪的 `.js` 音源脚本**。
+
+如果你需要直接加载现成的洛雪 JS 源脚本，需要另外实现 JavaScriptCore 兼容层，并且还要为每个平台补上搜索适配。当前版本没有包含这部分；这是与“直接沿用洛雪脚本”最大的不同。
+
+## 自动最优线路
+
+实现逻辑在 `RoyMMusic/Services/SourceRegistry.swift`：
+
+1. 所有已启用线路并发测速，记录延迟、成功 / 失败、最后错误。
+2. 自动选路开启时，线路按“实测延迟 + 连续失败惩罚”排序；未知线路为中等权重，确认不可用排最后。
+3. 搜索 / 播放地址 / 歌词请求按当前顺序逐条尝试，失败自动切换并写入健康记录。
+4. 搜索时并行请求所有已启用线上音源，按“歌名 + 歌手”合并同一首歌并收集备用候选。
+5. 播放时先尝试首选音质，再尝试更低音质；只支持更高音质的音源作为后备。
+6. 关闭自动选路后使用手动选择的优先线路，但仍保留失败回退。
+
+搜索页会展示部分音源失败的原因，音源详情页会展示每条线路的状态、延迟、最近测速时间和错误信息。
+
+## 参考音源服务（可选）
+
+`server/server.js` 是一个零依赖的 Node 服务，同时监听主线路与备用线路，用来验证：
+
+- 从链接导入音源配置；
+- 自动测速；
+- 多线路延迟差异；
+- 主线路故障时的自动回退；
+- 搜索、封面、歌词、播放与下载。
+
+```bash
+node server/server.js
+```
+
+默认端口为 `8787`（主线路，模拟 25 ms 延迟）和 `8788`（备用线路，模拟 180 ms 延迟）。服务会打印可导入的配置地址：
+
+```text
+http://<你的局域网 IP>:8787/source.json
+```
+
+在 iPhone 上：
+
+1. 确保 iPhone 与运行服务的电脑 / NAS 在同一局域网。
+2. 在 RoyM音乐 中进入 **音源 → 添加音源 → 从链接导入**。
+3. 填写 `http://<你的局域网 IP>:8787/source.json`，点击「导入并校验」，确认预览后保存。
+4. 搜索「霓虹」等关键词，或进入音源详情查看线路测速与优先顺序。
+
+模拟主线路故障：
+
+```bash
+PRIMARY_DOWN=1 node server/server.js
+```
+
+此时主线路接口返回 503，测速后会自动使用备用线路。
+
+服务支持的端点和行为说明见 `server/server.js` 顶部注释。`examples/mock-source.json` 是一份固定 IP 的示例配置（请把 `192.168.1.100` 替换成你的局域网 IP）。
+
+## 工程结构
+
+```text
+RoyMMusic.xcodeproj
+RoyMMusic/
+  App/            入口、根部标签容器、Toast、玻璃标签栏
+  Models/         Track、音源配置、歌单、歌词、设置
+  Core/           本地 JSON 持久层、JSON 点路径、图片缓存
+  Services/       音源注册与选路、网络客户端、播放器、下载、搜索、本地导入
+  Design/         主题、玻璃卡片、封面、按钮、进度条、流式布局
+  Features/
+    Home/        首页
+    Search/      聚合搜索
+    Library/     歌单、收藏、下载、本地音乐、歌单选择器
+    Player/      全屏播放器、迷你播放器、歌词、队列
+    Sources/     音源列表、详情、添加 / 编辑、格式说明
+    Settings/    设置、使用声明
+    Components/  歌曲行与歌曲菜单
+  Resources/     Info.plist、Assets.xcassets、内置演示音频 / 歌词
+Scripts/
+  generate_xcodeproj.py   从文件树重新生成 Xcode 工程
+  generate_demo_assets.py 演示内容生成脚本（如需重建）
+server/           参考音源服务（Node.js，无依赖）
+examples/         示例音源配置
+docs/             音源格式文档
+.github/
+  workflows/      GitHub Actions 的 CI 与 Release 构建
+```
+
+## 数据与持久化
+
+- 数据文件位于应用的 `Application Support/RoyMMusic/`：设置、音源配置、歌单、收藏、历史、下载元数据。全部是普通 JSON 文件。
+- 下载音频位于 `Documents/RoyMMusic/Downloads/`；本地导入的音乐位于 `Documents/RoyMMusic/LocalMusic/`。
+- 应用开启了文件共享（`UIFileSharingEnabled`），可在「文件」App 的「我的 iPhone → RoyM音乐」中看到应用文档。
+- 重置所有数据会清空上述内容，且不可恢复。
+
+## 已知限制
+
+- 只支持 **iOS 17+** 与 iPhone 竖屏。
+- 音源协议是 HTTP JSON，不是洛雪 JS 脚本；不支持 DRM 或加密音频。
+- 搜索每源最多取前 20 条（可在实现中调整），解析时最多保留前 5 个备用候选。
+- 音频 URL 过期后的自动重试未实现：播放地址在每次开始播放时重新解析；若播放中途 URL 失效，需要重新点击播放。
+- 封面图片加载不携带音源自定义请求头，需要鉴权的封面会显示占位图。
+- 本地导入不读取内嵌封面；使用默认渐变封面。
+- 下载不展示百分比进度，只显示“下载中 / 已下载”。
+- 没有 iCloud 同步或跨设备同步。
+- 未实现洛雪的应用内歌单导入、Scheme URL、音源脚本更新提醒等外围功能。
+
+## 验证状态
+
+本工程是在 **Linux（无 Xcode）** 环境中编写的，因此：
+
+- 已通过 Swift 5.9 语法解析检查全部 45 个 Swift 文件；
+- 已对 Models / Core / Services 全部非界面层代码做类型检查（包括音源选路、搜索、下载、本地导入、`PlaybackController` 与 `AppModel`；SwiftUI / UIKit / Combine / AVFoundation / MediaPlayer 使用自建的最小桩模块）；
+- 45 个 Swift 文件中的 SwiftUI 视图文件只做了语法解析，没有做完整类型检查；
+- 已编译并运行独立的 Swift 逻辑测试，覆盖音源 JSON 解析与校验、请求模板与 URL 编码、LRC 解析、内置示例搜索、跨音源身份合并；
+- `project.pbxproj` 已生成并通过 `npm xcode` 解析器检查；
+- 参考音源服务的搜索、配置、歌词、封面、流媒体 Range 请求、两条线路均已用 `curl` 实测；
+- 音频时长、封面分辨率与 App Icon 透明度已用 ffmpeg / ImageMagick 检查；
+- **没有在 macOS / Xcode 中实际编译，也没有真机运行验证；GitHub Actions 工作流也尚未在 GitHub 上实际运行。**
+
+如果 Xcode 首次打开时出现编译或链接问题，请把具体报错发给我，我可以继续修。因为当前环境无法启动 Xcode，这部分没有做虚假声明。
+
+## 许可证与使用声明
+
+本项目采用 **MIT License**，详见 [`LICENSE`](LICENSE)。本项目面向个人自签名使用与学习交流，不用于 App Store 分发。应用本身不提供或托管任何音乐内容。使用者需自行确保所添加的线上音源、下载内容与使用行为符合当地法律、服务条款与版权规定。
+
+内置演示曲目、歌词、封面与图标由项目生成，详见 `RoyMMusic/Resources/Demo/ATTRIBUTION.md`。除这些原创演示内容外，项目不包含任何第三方媒体或 SDK。

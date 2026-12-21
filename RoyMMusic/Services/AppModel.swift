@@ -1,0 +1,185 @@
+import Foundation
+import Combine
+import UIKit
+import SwiftUI
+
+enum AppTab: String, CaseIterable, Identifiable, Hashable {
+    case home
+    case search
+    case library
+    case sources
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .home: return "首页"
+        case .search: return "搜索"
+        case .library: return "音乐库"
+        case .sources: return "音源"
+        }
+    }
+
+    var iconName: String {
+        switch self {
+        case .home: return "house.fill"
+        case .search: return "magnifyingglass"
+        case .library: return "square.stack.fill"
+        case .sources: return "antenna.radiowaves.left.and.right"
+        }
+    }
+}
+
+enum LibraryTab: String, CaseIterable, Identifiable, Hashable {
+    case playlists
+    case favorites
+    case recent
+    case downloads
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .playlists: return "歌单"
+        case .favorites: return "收藏"
+        case .recent: return "最近"
+        case .downloads: return "下载"
+        }
+    }
+}
+
+struct ToastMessage: Identifiable, Equatable {
+    let id = UUID()
+    let message: String
+    let icon: String
+}
+
+@MainActor
+final class AppModel: ObservableObject {
+    @Published var selectedTab: AppTab = .home
+    @Published var libraryTab: LibraryTab = .playlists
+    @Published var isPlayerPresented = false
+    @Published var isSettingsPresented = false
+    @Published var playlistPickerTrack: Track?
+    @Published var toast: ToastMessage?
+
+    let settings: SettingsStore
+    let registry: SourceRegistry
+    let library: LibraryStore
+    let downloads: DownloadManager
+    let resolver: MediaResolver
+    let player: PlaybackController
+    let search: SearchService
+    let lyrics: LyricsService
+
+    private var cancellables: Set<AnyCancellable> = []
+    private var toastTask: Task<Void, Never>?
+
+    init() {
+        let settings = SettingsStore()
+        let registry = SourceRegistry()
+        let library = LibraryStore()
+        let downloads = DownloadManager(registry: registry, settings: settings)
+        let resolver = MediaResolver(registry: registry, downloads: downloads)
+        let player = PlaybackController(resolver: resolver, library: library, settings: settings)
+        let search = SearchService(registry: registry)
+        let lyrics = LyricsService(registry: registry)
+
+        self.settings = settings
+        self.registry = registry
+        self.library = library
+        self.downloads = downloads
+        self.resolver = resolver
+        self.player = player
+        self.search = search
+        self.lyrics = lyrics
+
+        player.$errorMessage
+            .dropFirst()
+            .compactMap { $0 }
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] message in
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    if self.toast?.message != message {
+                        self.showToast(message, icon: "exclamationmark.triangle.fill")
+                    }
+                }
+            }
+            .store(in: &cancellables)
+    }
+
+    func openLibrary(_ tab: LibraryTab) {
+        libraryTab = tab
+        selectedTab = .library
+    }
+
+    func openPlayer() {
+        guard player.currentTrack != nil else { return }
+        isPlayerPresented = true
+    }
+
+    func startDownload(_ track: Track) {
+        guard track.kind == .remote else {
+            showToast("内置与本地曲目已经离线可用", icon: "checkmark.circle.fill")
+            return
+        }
+        if downloads.isDownloaded(track) {
+            showToast("《\(track.title)》已下载，可在音乐库的「下载」中查看", icon: "arrow.down.circle.fill")
+            return
+        }
+        if downloads.isDownloading(track) {
+            showToast("《\(track.title)》正在下载中", icon: "arrow.down.circle")
+            return
+        }
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                try await self.downloads.download(track)
+                self.showToast("《\(track.title)》下载完成", icon: "arrow.down.circle.fill")
+            } catch {
+                self.showToast(error.localizedDescription, icon: "exclamationmark.triangle.fill")
+            }
+        }
+    }
+
+    func clearImageCache() {
+        ImageCache.shared.clear()
+        URLCache.shared.removeAllCachedResponses()
+        showToast("已清理图片与网络缓存", icon: "sparkles")
+    }
+
+    func resetAllData() {
+        toastTask?.cancel()
+        player.stop()
+        downloads.reset()
+        library.reset()
+        registry.reset()
+        settings.reset()
+        search.reset()
+        lyrics.clearCache()
+        ImageCache.shared.clear()
+        URLCache.shared.removeAllCachedResponses()
+        selectedTab = .home
+        libraryTab = .playlists
+        isPlayerPresented = false
+        playlistPickerTrack = nil
+        showToast("已恢复初始状态", icon: "arrow.counterclockwise.circle.fill")
+    }
+
+    func showToast(_ message: String, icon: String = "checkmark.circle.fill") {
+        let item = ToastMessage(message: message, icon: icon)
+        toastTask?.cancel()
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+            toast = item
+        }
+        toastTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 2_400_000_000)
+            guard !Task.isCancelled else { return }
+            guard let self, self.toast?.id == item.id else { return }
+            withAnimation(.easeInOut(duration: 0.25)) {
+                self.toast = nil
+            }
+        }
+    }
+}

@@ -1,0 +1,122 @@
+import SwiftUI
+
+struct MiniPlayerView: View {
+    @EnvironmentObject private var app: AppModel
+    @EnvironmentObject private var player: PlaybackController
+    @EnvironmentObject private var settings: SettingsStore
+
+    var body: some View {
+        if let track = player.currentTrack {
+            ZStack(alignment: .bottom) {
+                HStack(spacing: 10) {
+                    Button {
+                        Haptic.light()
+                        app.openPlayer()
+                    } label: {
+                        HStack(spacing: 11) {
+                            ArtworkView(track: track, size: 46, cornerRadius: 14, shadow: false)
+
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(track.title)
+                                    .font(LXFont.body(14, weight: .semibold))
+                                    .foregroundStyle(LXPalette.textPrimary)
+                                    .lineLimit(1)
+                                Text(player.errorMessage == nil ? track.artist : "播放失败，点击查看")
+                                    .font(LXFont.caption(11))
+                                    .foregroundStyle(player.errorMessage == nil ? LXPalette.textSecondary : LXPalette.danger)
+                                    .lineLimit(1)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        Haptic.light()
+                        player.togglePlayPause()
+                    } label: {
+                        ZStack {
+                            Circle()
+                                .fill(settings.settings.accent.gradient)
+                                .frame(width: 38, height: 38)
+                                .shadow(color: settings.settings.accent.primary.opacity(0.32), radius: 9, x: 0, y: 4)
+
+                            if player.isLoading {
+                                ProgressView()
+                                    .tint(.white)
+                                    .scaleEffect(0.75)
+                            } else {
+                                Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                                    .font(.system(size: 13, weight: .bold))
+                                    .foregroundStyle(.white)
+                                    .offset(x: player.isPlaying ? 0 : 1)
+                            }
+                        }
+                    }
+                    .buttonStyle(PressableButtonStyle())
+                    .disabled(player.isLoading)
+                    .accessibilityLabel(player.isPlaying ? "暂停" : "播放")
+
+                    Button {
+                        Haptic.light()
+                        player.next()
+                    } label: {
+                        Image(systemName: "forward.end.fill")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(LXPalette.textSecondary)
+                            .frame(width: 34, height: 38)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!canSkip)
+                    .opacity(canSkip ? 1 : 0.35)
+                    .accessibilityLabel("下一首")
+                }
+                .padding(.horizontal, 12)
+                .padding(.top, 10)
+                .padding(.bottom, 12)
+
+                GeometryReader { proxy in
+                    ZStack(alignment: .leading) {
+                        Capsule()
+                            .fill(Color.white.opacity(0.12))
+                        Capsule()
+                            .fill(settings.settings.accent.gradient)
+                            .frame(width: max(0, proxy.size.width * progress))
+                    }
+                    .frame(height: 2.5)
+                }
+                .frame(height: 2.5)
+                .padding(.horizontal, 14)
+                .padding(.bottom, 4)
+                .allowsHitTesting(false)
+            }
+            .frame(height: 68)
+            .background {
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .fill(.ultraThinMaterial)
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 24, style: .continuous)
+                            .fill(LXPalette.card.opacity(0.30))
+                    }
+            }
+            .overlay {
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.18), lineWidth: 0.8)
+            }
+            .shadow(color: Color.black.opacity(0.18), radius: 22, x: 0, y: 10)
+            .accessibilityElement(children: .contain)
+        }
+    }
+
+    private var progress: CGFloat {
+        guard player.duration > 0 else { return 0 }
+        return CGFloat(min(max(player.currentTime / player.duration, 0), 1))
+    }
+
+    private var canSkip: Bool {
+        guard let index = player.currentIndex else { return false }
+        return index < player.queue.count - 1 || player.repeatMode == .all
+    }
+}

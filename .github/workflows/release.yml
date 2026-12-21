@@ -1,0 +1,108 @@
+name: Build Release IPA
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  unsigned-ipa:
+    name: Archive and publish unsigned IPA
+    runs-on: macos-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Resolve version
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          else
+            VERSION="0.0.0-${GITHUB_SHA::7}"
+          fi
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "Building RoyM音乐 ${VERSION}"
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Archive (unsigned, device)
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project RoyMMusic.xcodeproj \
+            -scheme RoyMMusic \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -archivePath build/RoyMMusic.xcarchive \
+            MARKETING_VERSION="$VERSION" \
+            CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            archive
+
+      - name: Package unsigned IPA
+        id: package
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          APP="build/RoyMMusic.xcarchive/Products/Applications/RoyMMusic.app"
+          test -d "$APP"
+
+          rm -rf build/Payload
+          mkdir -p build/Payload
+          cp -R "$APP" build/Payload/
+
+          NAME="RoyM-Music-${VERSION}-unsigned.ipa"
+          (cd build && /usr/bin/zip -qry "../${NAME}" Payload)
+          shasum -a 256 "$NAME" > "${NAME}.sha256"
+
+          echo "name=${NAME}" >> "$GITHUB_OUTPUT"
+          echo "sha_name=${NAME}.sha256" >> "$GITHUB_OUTPUT"
+          ls -lh "$NAME" "${NAME}.sha256"
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: RoyM-Music-unsigned-${{ github.run_number }}
+          path: |
+            ${{ steps.package.outputs.name }}
+            ${{ steps.package.outputs.sha_name }}
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          IPA_NAME: ${{ steps.package.outputs.name }}
+          SHA_NAME: ${{ steps.package.outputs.sha_name }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$IPA_NAME" "$SHA_NAME" --clobber
+          else
+            gh release create "$TAG" "$IPA_NAME" "$SHA_NAME" \
+              --title "RoyM音乐 ${TAG}" \
+              --generate-notes
+          fi

@@ -1,0 +1,228 @@
+import SwiftUI
+import UIKit
+
+extension Color {
+    init(hex: String, fallback: UInt32 = 0x8E8E93) {
+        let cleaned = hex
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "#", with: "")
+        var value: UInt64 = 0
+        let valid = cleaned.count == 6 || cleaned.count == 8
+        if valid {
+            Scanner(string: cleaned).scanHexInt64(&value)
+        } else {
+            value = UInt64(fallback)
+        }
+        let hasAlpha = cleaned.count == 8
+        let red = CGFloat((value >> (hasAlpha ? 24 : 16)) & 0xFF) / 255.0
+        let green = CGFloat((value >> (hasAlpha ? 16 : 8)) & 0xFF) / 255.0
+        let blue = CGFloat((value >> (hasAlpha ? 8 : 0)) & 0xFF) / 255.0
+        let alpha = hasAlpha ? CGFloat(value & 0xFF) / 255.0 : 1.0
+        self.init(.sRGB, red: Double(red), green: Double(green), blue: Double(blue), opacity: Double(alpha))
+    }
+
+    static func adaptive(light: UInt32, dark: UInt32) -> Color {
+        Color(uiColor: UIColor { traits in
+            UIColor(hex: traits.userInterfaceStyle == .dark ? dark : light)
+        })
+    }
+}
+
+extension UIColor {
+    convenience init(hex: UInt32, alpha: CGFloat = 1.0) {
+        let red = CGFloat((hex >> 16) & 0xFF) / 255.0
+        let green = CGFloat((hex >> 8) & 0xFF) / 255.0
+        let blue = CGFloat(hex & 0xFF) / 255.0
+        self.init(red: red, green: green, blue: blue, alpha: alpha)
+    }
+}
+
+enum LXPalette {
+    static let background = Color.adaptive(light: 0xF5F2ED, dark: 0x07070C)
+    static let secondaryBackground = Color.adaptive(light: 0xEBE6DF, dark: 0x0E0E15)
+    static let card = Color.adaptive(light: 0xFFFFFF, dark: 0x15151E)
+    static let cardElevated = Color.adaptive(light: 0xFFFFFF, dark: 0x1C1C29)
+    static let textPrimary = Color.adaptive(light: 0x14141B, dark: 0xF7F7FB)
+    static let textSecondary = Color.adaptive(light: 0x6C6C78, dark: 0xA4A4B5)
+    static let textTertiary = Color.adaptive(light: 0x9999A5, dark: 0x6F6F80)
+    static let stroke = Color.adaptive(light: 0x111118, dark: 0xFFFFFF).opacity(0.08)
+    static let strokeStrong = Color.adaptive(light: 0x111118, dark: 0xFFFFFF).opacity(0.14)
+    static let success = Color(hex: "#34C759")
+    static let warning = Color(hex: "#FFB020")
+    static let danger = Color(hex: "#FF453A")
+    static let divider = Color.adaptive(light: 0x111118, dark: 0xFFFFFF).opacity(0.07)
+}
+
+extension AccentTheme {
+    var colors: [Color] {
+        [Color(hex: startHex), Color(hex: endHex)]
+    }
+
+    var gradient: LinearGradient {
+        LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
+
+    var primary: Color { Color(hex: startHex) }
+    var secondary: Color { Color(hex: endHex) }
+}
+
+extension AppearanceMode {
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .system: return nil
+        case .light: return .light
+        case .dark: return .dark
+        }
+    }
+}
+
+enum LXFont {
+    static func display(_ size: CGFloat, weight: Font.Weight = .bold) -> Font {
+        .system(size: size, weight: weight, design: .rounded)
+    }
+
+    static func title(_ size: CGFloat = 22, weight: Font.Weight = .semibold) -> Font {
+        .system(size: size, weight: weight, design: .rounded)
+    }
+
+    static func body(_ size: CGFloat = 15, weight: Font.Weight = .regular) -> Font {
+        .system(size: size, weight: weight)
+    }
+
+    static func caption(_ size: CGFloat = 12, weight: Font.Weight = .medium) -> Font {
+        .system(size: size, weight: weight)
+    }
+
+    static func mono(_ size: CGFloat = 12) -> Font {
+        .system(size: size, weight: .regular, design: .monospaced)
+    }
+}
+
+struct AuroraBackground: View {
+    @EnvironmentObject private var settings: SettingsStore
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var drift = false
+
+    var body: some View {
+        GeometryReader { proxy in
+            let accent = settings.settings.accent
+            let width = proxy.size.width
+            let height = proxy.size.height
+            ZStack {
+                LXPalette.background
+
+                Circle()
+                    .fill(accent.primary.opacity(0.26))
+                    .frame(width: width * 0.95, height: width * 0.95)
+                    .blur(radius: 110)
+                    .offset(
+                        x: drift ? -width * 0.30 : -width * 0.12,
+                        y: drift ? -height * 0.28 : -height * 0.20
+                    )
+
+                Circle()
+                    .fill(accent.secondary.opacity(0.22))
+                    .frame(width: width * 0.85, height: width * 0.85)
+                    .blur(radius: 120)
+                    .offset(
+                        x: drift ? width * 0.30 : width * 0.18,
+                        y: drift ? -height * 0.06 : -height * 0.16
+                    )
+
+                Circle()
+                    .fill(Color(hex: "#38BDF8").opacity(0.11))
+                    .frame(width: width * 0.75, height: width * 0.75)
+                    .blur(radius: 120)
+                    .offset(
+                        x: drift ? width * 0.20 : -width * 0.22,
+                        y: drift ? height * 0.30 : height * 0.42
+                    )
+            }
+            .ignoresSafeArea()
+            .onAppear {
+                guard !reduceMotion else { return }
+                withAnimation(.easeInOut(duration: 16).repeatForever(autoreverses: true)) {
+                    drift = true
+                }
+            }
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+    }
+}
+
+struct PressableButtonStyle: ButtonStyle {
+    var scale: CGFloat = 0.97
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? scale : 1)
+            .opacity(configuration.isPressed ? 0.9 : 1)
+            .animation(.easeOut(duration: 0.16), value: configuration.isPressed)
+    }
+}
+
+enum Haptic {
+    static func light() {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
+
+    static func medium() {
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+    }
+
+    static func selection() {
+        UISelectionFeedbackGenerator().selectionChanged()
+    }
+
+    static func success() {
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+    }
+
+    static func warning() {
+        UINotificationFeedbackGenerator().notificationOccurred(.warning)
+    }
+}
+
+extension View {
+    /// A translucent, hairline-bordered card used throughout the app.
+    func lxGlass(radius: CGFloat = 26, shadow: Bool = true) -> some View {
+        self
+            .background {
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .fill(.ultraThinMaterial)
+                    .overlay {
+                        RoundedRectangle(cornerRadius: radius, style: .continuous)
+                            .fill(LXPalette.card.opacity(0.28))
+                    }
+            }
+            .overlay {
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.16), lineWidth: 0.8)
+            }
+            .shadow(
+                color: Color.black.opacity(shadow ? 0.10 : 0),
+                radius: shadow ? 22 : 0,
+                x: 0,
+                y: shadow ? 12 : 0
+            )
+    }
+
+    func lxCard(radius: CGFloat = 24, color: Color = LXPalette.card, shadow: Bool = true) -> some View {
+        self
+            .background(
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .fill(color)
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .strokeBorder(LXPalette.stroke, lineWidth: 0.8)
+            }
+            .shadow(
+                color: Color.black.opacity(shadow ? 0.08 : 0),
+                radius: shadow ? 18 : 0,
+                x: 0,
+                y: shadow ? 10 : 0
+            )
+    }
+}

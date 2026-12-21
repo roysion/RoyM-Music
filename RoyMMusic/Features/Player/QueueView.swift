@@ -1,0 +1,170 @@
+import SwiftUI
+
+struct QueueView: View {
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var player: PlaybackController
+    @EnvironmentObject private var settings: SettingsStore
+
+    private var hasUpcoming: Bool {
+        guard let index = player.currentIndex else { return false }
+        return index < player.queue.count - 1
+    }
+
+    var body: some View {
+        ZStack {
+            AuroraBackground()
+
+            VStack(spacing: 0) {
+                header
+                    .padding(.horizontal, 20)
+                    .padding(.top, 18)
+                    .padding(.bottom, 12)
+
+                if player.queue.isEmpty {
+                    EmptyStateView(
+                        icon: "list.bullet",
+                        title: "队列是空的",
+                        message: "播放歌曲后，播放队列会显示在这里。"
+                    )
+                    Spacer()
+                } else {
+                    ScrollView {
+                        VStack(spacing: 0) {
+                            ForEach(Array(player.queue.enumerated()), id: \.element.id) { index, track in
+                                queueRow(track: track, index: index)
+                                if index < player.queue.count - 1 {
+                                    Divider()
+                                        .overlay(LXPalette.divider)
+                                        .padding(.leading, 70)
+                                }
+                            }
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .lxGlass(radius: 26)
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 24)
+                    }
+                    .scrollIndicators(.hidden)
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        .presentationCornerRadius(32)
+    }
+
+    private var header: some View {
+        HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("播放队列")
+                    .font(LXFont.title(22))
+                    .foregroundStyle(LXPalette.textPrimary)
+                Text(headerSubtitle)
+                    .font(LXFont.caption(12))
+                    .foregroundStyle(LXPalette.textSecondary)
+            }
+
+            Spacer()
+
+            Button {
+                Haptic.light()
+                player.clearUpcoming()
+            } label: {
+                Text("清空待播")
+                    .font(LXFont.caption(12, weight: .semibold))
+                    .foregroundStyle(hasUpcoming ? LXPalette.textSecondary : LXPalette.textTertiary)
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 8)
+                    .background(Capsule().fill(.ultraThinMaterial))
+                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.15), lineWidth: 0.8))
+            }
+            .buttonStyle(.plain)
+            .disabled(!hasUpcoming)
+            .opacity(hasUpcoming ? 1 : 0.45)
+
+            LXIconButton(systemName: "xmark", size: 38) {
+                dismiss()
+            }
+        }
+    }
+
+    private var headerSubtitle: String {
+        guard let index = player.currentIndex, !player.queue.isEmpty else {
+            return "\(player.queue.count) 首歌曲"
+        }
+        return "\(player.queue.count) 首歌曲 · 正在播放第 \(index + 1) 首"
+    }
+
+    private func queueRow(track: Track, index: Int) -> some View {
+        let isCurrent = player.currentIndex == index
+        return HStack(spacing: 10) {
+            Button {
+                Haptic.light()
+                player.jump(toQueueIndex: index)
+            } label: {
+                HStack(spacing: 12) {
+                    ArtworkView(track: track, size: 48, cornerRadius: 14, shadow: false)
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(track.title)
+                            .font(LXFont.body(14, weight: .semibold))
+                            .foregroundStyle(isCurrent ? settings.settings.accent.primary : LXPalette.textPrimary)
+                            .lineLimit(1)
+                        Text(track.artist)
+                            .font(LXFont.caption(12))
+                            .foregroundStyle(LXPalette.textSecondary)
+                            .lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .buttonStyle(.plain)
+
+            if isCurrent {
+                HStack(spacing: 6) {
+                    PlayingIndicator(isPlaying: player.isPlaying)
+                    Text("正在播放")
+                        .font(LXFont.caption(10, weight: .semibold))
+                        .foregroundStyle(settings.settings.accent.primary)
+                }
+                .padding(.leading, 4)
+            } else {
+                Menu {
+                    Button {
+                        player.jump(toQueueIndex: index)
+                    } label: {
+                        Label("立即播放", systemImage: "play.fill")
+                    }
+                    Button(role: .destructive) {
+                        player.removeFromQueue(at: index)
+                    } label: {
+                        Label("从队列移除", systemImage: "minus.circle")
+                    }
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(LXPalette.textTertiary)
+                        .frame(width: 32, height: 32)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("更多操作")
+            }
+        }
+        .padding(.vertical, 8)
+        .contextMenu {
+            if !isCurrent {
+                Button {
+                    player.jump(toQueueIndex: index)
+                } label: {
+                    Label("立即播放", systemImage: "play.fill")
+                }
+                Button(role: .destructive) {
+                    player.removeFromQueue(at: index)
+                } label: {
+                    Label("从队列移除", systemImage: "minus.circle")
+                }
+            }
+        }
+    }
+}
