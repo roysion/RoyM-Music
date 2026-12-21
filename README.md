@@ -70,7 +70,7 @@ GitHub: [roysion/RoyM-Music](https://github.com/roysion/RoyM-Music) · [Actions]
 | LX Registry Smoke | `.github/workflows/lx-registry-smoke.yml` | 手动运行 | 用合成脚本验证 SourceRegistry 搜索与播放解析链路、首页推荐自动更新、示例音源删除 / 恢复 |
 | LX Source Probe | `.github/workflows/lx-source-probe.yml` | 手动运行 | 导入真实洛雪自定义源，搜索、解析播放地址并用 Range 请求确认真实音频流 |
 | Lyrics Smoke | `.github/workflows/lyrics-smoke.yml` | 手动运行 | 实测 LRCLIB 精确查找、标题搜索回退与旧设置迁移 |
-| Chart Smoke | `.github/workflows/chart-smoke.yml` | 手动运行 | 实测 16 个平台官方榜接口与聚合榜搜索链路 |
+| Chart Smoke | `.github/workflows/chart-smoke.yml` | 手动运行 | 实测 16 个平台官方榜接口 |
 
 发布一个正式版本：
 
@@ -336,12 +336,13 @@ docs/             音源格式文档
 
 - 已通过 Swift 5.9 语法解析检查全部 70 个应用 Swift 文件（另含 2 个 Widget Extension Swift 文件）；
 - GitHub Actions 的 `iOS CI Build` 在 macOS arm64 Runner、Xcode 26.6、iOS Simulator 26.5 SDK 上，以 iOS 17.0 为部署目标完成完整 Debug 编译（包含全部 SwiftUI 视图、JavaScriptCore 运行时、CommonCrypto 加密辅助、五平台搜索适配与 WidgetKit Live Activity 扩展）；
+- Release 工作流已完成未签名 device archive、IPA 打包与 artifact 上传的试运行；正式发布步骤会额外检查 `PlugIns/RoyMMusicWidgets.appex` 与主 App 的 `NSSupportsLiveActivities`；
 - `iOS CI Build` 还会运行 `Tests/LXRuntimeSmoke.swift`，在本地 JavaScriptCore 中验证 JS 桥接、Buffer / MD5、`lx.request` / `lx.on` / `lx.send`、定时器以及 `musicUrl` 解析路径；
 - 手动工作流 `LX Search Smoke` 已实际验证五个平台的搜索接口；`LX Import Smoke` 已用真实洛雪自定义源验证下载、元数据解析、初始化与五平台声明，并用测试脚本验证管理器搜索与播放地址解析；
 - 手动工作流 `LX Registry Smoke` 已用合成洛雪脚本验证 SourceRegistry 的搜索与播放解析、坏播放地址自动回退到下一个脚本、首页推荐从导入音源自动更新、示例音源的删除 / 恢复与持久化；
 - 手动工作流 `LX Source Probe` 已用真实洛雪脚本验证：`doubao` 11.11 与 `fish` 1.10.0 可在五个平台解析并通过 Range 请求拿到真实音频；`changqing` 1.3.0 解析出的代理地址返回 HTTP 522，`qingliang` 2.1.0 部分平台返回 403 / 超时；
 - 手动工作流 `Lyrics Smoke` 已实测 LRCLIB 精确查找（`晴天`）与标题搜索回退（`屋顶` / 周杰伦、温岚、吴宗宪），并验证旧 `settings.json` 迁移和在线歌词开关持久化；
-- 手动工作流 `Chart Smoke` 已实测 16 个平台官方榜接口与聚合榜搜索链路；音频层通过 Linux DSP 运行时套件验证 5 段 EQ、混响、3D、音量均衡、限幅、可视化与格式通过 / 旁路；
+- 手动工作流 `Chart Smoke` 已实测 16 个平台官方榜接口（含封面与 LX 播放载荷）；聚合榜使用已通过 `LX Registry Smoke` 覆盖的注册表搜索链路；音频层通过 Linux DSP 运行时套件验证 5 段 EQ、混响、3D、音量均衡、限幅、可视化与格式通过 / 旁路；
 - 音乐库的 M3U / JSON 编解码、歌单导入导出、批量下载与周报数据通过独立运行时测试；音效、歌词逐字、锁屏活动等 SwiftUI / AVFoundation 行为仍以真机验证为准；
 - 封面：`LX Search Smoke` 会检查酷我搜索结果封面，`LX Import Smoke` 会检查管理器搜索映射中的酷我封面，`LX Registry Smoke` 覆盖缺失封面从备用候选补齐与旧数据回退读取；
 - 已编译并运行独立的 Swift 逻辑测试，覆盖音源 JSON 解析与校验、请求模板与 URL 编码、LRC 解析、内置示例搜索、跨音源身份合并、更新版本比较与 GitHub Release 解析；

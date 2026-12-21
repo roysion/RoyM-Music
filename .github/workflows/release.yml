@@ -67,6 +67,8 @@ jobs:
           set -euo pipefail
           APP="build/RoyMMusic.xcarchive/Products/Applications/RoyMMusic.app"
           test -d "$APP"
+          test -d "$APP/PlugIns/RoyMMusicWidgets.appex"
+          /usr/libexec/PlistBuddy -c "Print :NSSupportsLiveActivities" "$APP/Info.plist" >/dev/null
 
           rm -rf build/Payload
           mkdir -p build/Payload
