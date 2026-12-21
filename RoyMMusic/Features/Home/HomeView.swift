@@ -430,7 +430,7 @@ struct HomeView: View {
     private var sourceStatusDetail: String {
         let summary = registry.healthSummary
         if summary.sourceCount == 0 {
-            return "尚未添加线上音源 · 点击查看音源格式与添加方式"
+            return "尚未启用 JSON 音源 · 点击管理音源或洛雪 JS 音源"
         }
         if registry.isTesting {
             return "正在检测各条线路的延迟…"

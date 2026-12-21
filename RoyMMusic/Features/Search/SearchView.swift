@@ -196,10 +196,10 @@ struct SearchView: View {
 
             HStack(alignment: .center, spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(online == 0 ? "还没有添加线上音源" : "线路状态")
+                    Text(online == 0 ? "还没有启用音源" : "JSON 线路状态")
                         .font(LXFont.caption(12, weight: .semibold))
                         .foregroundStyle(LXPalette.textPrimary)
-                    Text(online == 0 ? "添加自己的音乐 API 后即可搜索完整曲库" : routeSummary)
+                    Text(online == 0 ? "添加 JSON 音源或导入洛雪 JS 音源后即可搜索完整曲库" : routeSummary)
                         .font(LXFont.caption(11))
                         .foregroundStyle(LXPalette.textSecondary)
                         .lineLimit(2)
@@ -370,7 +370,7 @@ struct SearchView: View {
             EmptyStateView(
                 icon: "antenna.radiowaves.left.and.right",
                 title: "还没有线上音源",
-                message: "「\(query.lxTrimmed)」在示例音源中没有结果。添加你自己的音乐 API 音源后，可以搜索更完整的曲库。",
+                message: "「\(query.lxTrimmed)」在示例音源中没有结果。添加 JSON 音源，或导入洛雪 JS 自定义源后，可以搜索更完整的曲库。",
                 actionTitle: "去添加音源",
                 action: { app.selectedTab = .sources }
             )
@@ -378,7 +378,7 @@ struct SearchView: View {
             EmptyStateView(
                 icon: "wifi.slash",
                 title: "音源暂时不可用",
-                message: "「\(query.lxTrimmed)」没有结果，部分音源搜索失败。展开上方失败详情，检查线路或接口配置后重试。",
+                message: "「\(query.lxTrimmed)」没有结果，部分音源搜索失败。展开上方失败详情，检查线路、接口配置或 JS 脚本状态后重试。",
                 actionTitle: "重新搜索",
                 action: { scheduleSearch(query, debounce: 0) }
             )
@@ -386,7 +386,7 @@ struct SearchView: View {
             EmptyStateView(
                 icon: "magnifyingglass",
                 title: "没有找到「\(query.lxTrimmed)」",
-                message: "试试更短的关键词、歌手名，或检查已启用音源的接口配置。内置示例音源也参与了本次搜索。",
+                message: "试试更短的关键词、歌手名，或检查已启用的音源与自定义脚本。内置示例音源也参与了本次搜索。",
                 actionTitle: "再搜一次",
                 action: { scheduleSearch(query, debounce: 0) }
             )

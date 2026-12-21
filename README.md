@@ -51,12 +51,14 @@ GitHub: [roysion/RoyM-Music](https://github.com/roysion/RoyM-Music) · [Actions]
 
 ## GitHub Actions 免费构建与正式发行
 
-仓库已经准备好两套工作流：
+仓库包含两套发布相关工作流，以及两套手动诊断洛雪音源兼容层的工作流：
 
 | 工作流 | 文件 | 触发方式 | 产物 |
 | --- | --- | --- | --- |
 | iOS CI Build | `.github/workflows/ios-ci.yml` | 推送到 `main`、Pull Request、手动运行 | 模拟器 Debug 构建，用于验证代码可编译 |
 | Build Release IPA | `.github/workflows/release.yml` | 推送 `v*` 标签、手动运行 | 未签名 `.ipa`、`.sha256`，并自动创建 GitHub Release |
+| LX Search Smoke | `.github/workflows/lx-search-smoke.yml` | 手动运行 | 实际请求酷我、酷狗、QQ音乐、网易云音乐、咪咕音乐搜索接口 |
+| LX Import Smoke | `.github/workflows/lx-import-smoke.yml` | 手动运行 | 下载真实洛雪 JS 源、解析元数据、初始化并验证播放地址解析链路 |
 
 发布一个正式版本：
 
@@ -268,6 +270,7 @@ RoyMMusic/
 Scripts/
   generate_xcodeproj.py   从文件树重新生成 Xcode 工程
   generate_demo_assets.py 演示内容生成脚本（如需重建）
+Tests/             macOS 冒烟测试：LX 运行时、平台搜索、真实音源导入
 server/           参考音源服务（Node.js，无依赖）
 examples/         示例音源配置
 docs/             音源格式文档
@@ -301,8 +304,10 @@ docs/             音源格式文档
 
 本工程最初在 **Linux（无 Xcode）** 环境中编写，现已通过 GitHub Actions 在 macOS / Xcode 上实际编译：
 
-- 已通过 Swift 5.9 语法解析检查全部 57 个 Swift 文件；
+- 已通过 Swift 5.9 语法解析检查全部 57 个应用 Swift 文件；
 - GitHub Actions 的 `iOS CI Build` 在 macOS arm64 Runner、Xcode 26.6、iOS Simulator 26.5 SDK 上，以 iOS 17.0 为部署目标完成完整 Debug 编译（包含全部 SwiftUI 视图、JavaScriptCore 运行时、CommonCrypto 加密辅助与五平台搜索适配）；
+- `iOS CI Build` 还会运行 `Tests/LXRuntimeSmoke.swift`，在本地 JavaScriptCore 中验证 JS 桥接、Buffer / MD5、`lx.request` / `lx.on` / `lx.send`、定时器以及 `musicUrl` 解析路径；
+- 手动工作流 `LX Search Smoke` 已实际验证五个平台的搜索接口；`LX Import Smoke` 已用真实洛雪自定义源验证下载、元数据解析、初始化与五平台声明，并用测试脚本验证管理器搜索与播放地址解析；
 - 已编译并运行独立的 Swift 逻辑测试，覆盖音源 JSON 解析与校验、请求模板与 URL 编码、LRC 解析、内置示例搜索、跨音源身份合并、更新版本比较与 GitHub Release 解析；
 - `project.pbxproj` 已生成并通过 `npm xcode` 解析器检查；
 - 参考音源服务的搜索、配置、歌词、封面、流媒体 Range 请求、两条线路均已用 `curl` 实测；

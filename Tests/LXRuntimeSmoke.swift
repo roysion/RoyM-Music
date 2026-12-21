@@ -62,11 +62,13 @@ struct LXRuntimeSmoke {
             hex,
             String(randomLength)
           ].join('|')
-          lx.send(lx.EVENT_NAMES.inited, {
-            sources: {
-              kw: { type: 'music', name: name, actions: ['musicUrl'], qualitys: ['128k'] }
-            }
-          })
+          setTimeout(function () {
+            lx.send(lx.EVENT_NAMES.inited, {
+              sources: {
+                kw: { type: 'music', name: name, actions: ['musicUrl'], qualitys: ['128k'] }
+              }
+            })
+          }, 10)
         })
         """
 
