@@ -5,6 +5,7 @@ import Darwin
 struct LXImportSmoke {
     @MainActor
     static func run() async throws {
+        let audioURL = "https://raw.githubusercontent.com/roysion/RoyM-Music/main/RoyMMusic/Resources/Demo/audio/demo_backlight.mp3"
         let manager = LXSourceManager()
         let fixture = """
         /**
@@ -14,7 +15,7 @@ struct LXImportSmoke {
          * @author smoke
          */
         lx.on(lx.EVENT_NAMES.request, async (payload) => {
-          return 'https://example.com/' + payload.info.musicInfo.songmid
+          return '\(audioURL)'
         })
         lx.send(lx.EVENT_NAMES.inited, {
           sources: {
@@ -50,7 +51,7 @@ struct LXImportSmoke {
             musicInfoJSON: #"{"songmid":"7"}"#
         )
         guard let resolved = try await manager.resolve(lx: resolvePayload, quality: .standard),
-              resolved.url.absoluteString == "https://example.com/7" else {
+              resolved.url.absoluteString == audioURL else {
             throw ImportSmokeError("manager did not resolve the fixture musicUrl")
         }
         print("MANAGER_RESOLVE_OK")

@@ -471,6 +471,14 @@ final class LXSourceManager: ObservableObject {
                     musicInfoJSON: lx.musicInfoJSON,
                     quality: quality
                 )
+                let validation = await PlaybackStreamValidator.shared.validate(
+                    url: resolution.url,
+                    headers: resolution.headers
+                )
+                try Task.checkCancellation()
+                guard validation.isPlayable else {
+                    throw validation.error
+                }
                 clearPlaybackError(for: item.id)
                 return ResolvedPlayback(
                     url: resolution.url,

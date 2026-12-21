@@ -669,7 +669,20 @@ final class SourceRegistry: ObservableObject {
                       isEnabled(source.id) else {
                     return nil
                 }
-                return try await resolveStream(candidate: candidate, source: source, quality: quality)
+                let resolved = try await resolveStream(
+                    candidate: candidate,
+                    source: source,
+                    quality: quality
+                )
+                let validation = await PlaybackStreamValidator.shared.validate(
+                    url: resolved.url,
+                    headers: resolved.headers
+                )
+                try Task.checkCancellation()
+                guard validation.isPlayable else {
+                    throw validation.error
+                }
+                return resolved
             } catch is CancellationError {
                 throw CancellationError()
             } catch {

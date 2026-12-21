@@ -57,6 +57,7 @@
 		A5197E9526F9171385AC1E14 /* MusicSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = A686773ACDE14ED6A5E3C215 /* MusicSource.swift */; };
 		A39684089FF1D3854C12E12E /* NowPlayingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AFC24FFDC68ED488ED15D2B9 /* NowPlayingView.swift */; };
 		A66878072D18FF18DCDB833A /* PlaybackController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AFEE6ED1F55C5AC278873846 /* PlaybackController.swift */; };
+		A45092DA4ABB1EE40719A933 /* PlaybackStreamValidator.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC2D48079D3AD08866840B46 /* PlaybackStreamValidator.swift */; };
 		AD905A40C43EADEEFA0F9CCB /* PlaylistCoverView.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABD7550738290D977F887FEB /* PlaylistCoverView.swift */; };
 		A8F68563770EB7171B1B51E7 /* PlaylistDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30963B10F741837A6A1662D /* PlaylistDetailView.swift */; };
 		A63494FC4FE35FEC7E7073C6 /* QueueView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5676EA336BD2D3B1C281733 /* QueueView.swift */; };
@@ -136,6 +137,7 @@
 		A686773ACDE14ED6A5E3C215 /* MusicSource.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicSource.swift; sourceTree = "<group>"; };
 		AFC24FFDC68ED488ED15D2B9 /* NowPlayingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowPlayingView.swift; sourceTree = "<group>"; };
 		AFEE6ED1F55C5AC278873846 /* PlaybackController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackController.swift; sourceTree = "<group>"; };
+		AC2D48079D3AD08866840B46 /* PlaybackStreamValidator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackStreamValidator.swift; sourceTree = "<group>"; };
 		ABD7550738290D977F887FEB /* PlaylistCoverView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaylistCoverView.swift; sourceTree = "<group>"; };
 		A30963B10F741837A6A1662D /* PlaylistDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaylistDetailView.swift; sourceTree = "<group>"; };
 		A5676EA336BD2D3B1C281733 /* QueueView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueueView.swift; sourceTree = "<group>"; };
@@ -249,6 +251,7 @@
 				A01215914F9BD20A7965C50C /* LyricsService.swift */,
 				A244606058FE91C8668C6229 /* MediaResolver.swift */,
 				AFEE6ED1F55C5AC278873846 /* PlaybackController.swift */,
+				AC2D48079D3AD08866840B46 /* PlaybackStreamValidator.swift */,
 				A7443C86BDDA8207CD1A8854 /* SearchService.swift */,
 				A21A4D97DC1BB58570363220 /* SettingsStore.swift */,
 				A00C816ABE065FCAF7989D17 /* SourceClient.swift */,
@@ -530,6 +533,7 @@
 				A5197E9526F9171385AC1E14 /* MusicSource.swift in Sources */,
 				A39684089FF1D3854C12E12E /* NowPlayingView.swift in Sources */,
 				A66878072D18FF18DCDB833A /* PlaybackController.swift in Sources */,
+				A45092DA4ABB1EE40719A933 /* PlaybackStreamValidator.swift in Sources */,
 				AD905A40C43EADEEFA0F9CCB /* PlaylistCoverView.swift in Sources */,
 				A8F68563770EB7171B1B51E7 /* PlaylistDetailView.swift in Sources */,
 				A63494FC4FE35FEC7E7073C6 /* QueueView.swift in Sources */,
@@ -692,7 +696,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.3.0;
+				MARKETING_VERSION = 1.3.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.roym.music;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -720,7 +724,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.3.0;
+				MARKETING_VERSION = 1.3.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.roym.music;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";

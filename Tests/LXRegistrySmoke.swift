@@ -5,6 +5,7 @@ import Darwin
 struct LXRegistrySmoke {
     @MainActor
     static func run() async throws {
+        let audioURL = "https://raw.githubusercontent.com/roysion/RoyM-Music/main/RoyMMusic/Resources/Demo/audio/demo_backlight.mp3"
         let manager = LXSourceManager()
         let fixture = """
         /**
@@ -12,7 +13,7 @@ struct LXRegistrySmoke {
          * @version 1.0.0
          */
         lx.on(lx.EVENT_NAMES.request, async (payload) => {
-          return 'https://example.com/' + payload.info.musicInfo.songmid
+          return '\(audioURL)'
         })
         lx.send(lx.EVENT_NAMES.inited, {
           sources: {
@@ -54,7 +55,7 @@ struct LXRegistrySmoke {
             track: track,
             preferredQuality: .standard
         )
-        guard resolved.url.absoluteString == "https://example.com/73",
+        guard resolved.url.absoluteString == audioURL,
               resolved.sourceName == LXPlatform.kw.title,
               resolved.quality == .standard else {
             throw RegistrySmokeError(
@@ -73,7 +74,7 @@ struct LXRegistrySmoke {
             track: liveTrack,
             preferredQuality: .standard
         )
-        guard liveResolved.url.host == "example.com" else {
+        guard liveResolved.url.absoluteString == audioURL else {
             throw RegistrySmokeError("Live LX track resolved to \(liveResolved.url)")
         }
         print("LX_REGISTRY_SEARCH_RESOLVE_OK \(liveTrack.title) -> \(liveResolved.url.absoluteString)")
@@ -91,6 +92,61 @@ struct LXRegistrySmoke {
         print(
             "LX_HOME_FEED_OK hero=\(hero.title) sections=\(homeFeed.sections.map(\.title).joined(separator: ","))"
         )
+
+        let fallbackManager = LXSourceManager()
+        let deadFixture = """
+        /**
+         * @name fallback-dead
+         * @version 1.0.0
+         */
+        lx.on(lx.EVENT_NAMES.request, async (payload) => {
+          return 'https://roym-dead-source.invalid/dead.mp3'
+        })
+        lx.send(lx.EVENT_NAMES.inited, {
+          sources: {
+            kw: {
+              type: 'music',
+              actions: ['musicUrl'],
+              qualitys: ['128k', '320k']
+            }
+          }
+        })
+        """
+        let goodFixture = """
+        /**
+         * @name fallback-good
+         * @version 1.0.0
+         */
+        lx.on(lx.EVENT_NAMES.request, async (payload) => {
+          return '\(audioURL)'
+        })
+        lx.send(lx.EVENT_NAMES.inited, {
+          sources: {
+            kw: {
+              type: 'music',
+              actions: ['musicUrl'],
+              qualitys: ['128k', '320k']
+            }
+          }
+        })
+        """
+        _ = try await fallbackManager.importScript(text: deadFixture)
+        _ = try await fallbackManager.importScript(text: goodFixture)
+        let fallbackResolved = try await fallbackManager.resolve(
+            lx: payload,
+            quality: .standard
+        )
+        guard fallbackResolved?.url.absoluteString == audioURL else {
+            throw RegistrySmokeError("LX manager did not fall back from a dead stream URL")
+        }
+        let deadItem = fallbackManager.items.first {
+            $0.record.metadata.name == "fallback-dead"
+        }
+        guard deadItem?.lastPlaybackError != nil else {
+            throw RegistrySmokeError("Dead LX source did not record its playback error")
+        }
+        print("LX_STREAM_FALLBACK_OK")
+        fallbackManager.reset()
 
         let demoRegistry = SourceRegistry()
         let demoSearch = await demoRegistry.searchAll(query: "霓虹", limitPerSource: 2)

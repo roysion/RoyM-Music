@@ -42,6 +42,7 @@ jobs:
             RoyMMusic/Services/LXJSPrelude.swift \
             RoyMMusic/Services/LXScriptRuntime.swift \
             RoyMMusic/Services/LXSourceManager.swift \
+            RoyMMusic/Services/PlaybackStreamValidator.swift \
             Tests/LXImportSmoke.swift \
             -framework JavaScriptCore
           ./build/lx-import-smoke

@@ -20,6 +20,7 @@ GitHub: [roysion/RoyM-Music](https://github.com/roysion/RoyM-Music) · [Actions]
 - **洛雪 JS 自定义源**：在本地 JavaScriptCore 中加载现成的 LX 自定义源 `.js` 脚本，支持从链接、粘贴或文件导入，启用 / 停用、排序和重新初始化。歌曲搜索由内置的五平台适配完成，脚本负责实现 `musicUrl` 动作。解析播放地址失败时，脚本卡片会显示最近一次失败，并在播放错误提示中给出排查提示。
 - **多音源 / 多线路**：JSON 音源可以配置多条线路（不同域名或端口），支持粘贴、从 URL 导入、从文件导入；洛雪 JS 音源与 JSON 音源可以同时启用并互相作为备用候选。
 - **自动最优线路**：启动 / 手动测速，按延迟与失败历史排序；单次请求失败自动回退下一条线路；失败数据会持续参与后续排序。可关闭自动选路并手动指定优先线路。
+- **播放地址校验与回退**：在真正交给 AVPlayer 前，先用一次小范围 Range 请求确认地址可读；遇到 HTTP 403/404/522、空响应或 HTML / JSON 错误页时，会继续尝试下一个脚本、音质或其他音源候选。
 - **完整播放体验**：播放 / 暂停、上一首 / 下一首、进度拖动、随机、列表循环 / 单曲循环、队列管理、后台音频、锁屏控制与 Now Playing。
 - **原生硬解播放**：音频播放直接使用 AVFoundation / AVPlayer 原生链路，由系统按设备硬件能力解码 MP3、AAC、FLAC 等格式，不引入软件解码器或基于 WebView 的播放器。（JavaScriptCore 只用于洛雪音源解析播放地址。）
 - **应用内更新**：启动或回到前台时查询 GitHub 最新 Release；检测到新版本会自动弹出顶部悬浮卡片，可直接下载最新 IPA，下载过程中显示实时进度条与百分比，下载完成后自动打开系统分享菜单，交给签名工具安装。
@@ -51,7 +52,7 @@ GitHub: [roysion/RoyM-Music](https://github.com/roysion/RoyM-Music) · [Actions]
 
 ## GitHub Actions 免费构建与正式发行
 
-仓库包含两套发布相关工作流，以及三套手动诊断洛雪音源兼容层与首页推荐数据的工作流：
+仓库包含两套发布相关工作流，以及四套手动诊断洛雪音源兼容层与首页推荐数据的工作流：
 
 | 工作流 | 文件 | 触发方式 | 产物 |
 | --- | --- | --- | --- |
@@ -60,6 +61,7 @@ GitHub: [roysion/RoyM-Music](https://github.com/roysion/RoyM-Music) · [Actions]
 | LX Search Smoke | `.github/workflows/lx-search-smoke.yml` | 手动运行 | 实际请求酷我、酷狗、QQ音乐、网易云音乐、咪咕音乐搜索接口 |
 | LX Import Smoke | `.github/workflows/lx-import-smoke.yml` | 手动运行 | 下载真实洛雪 JS 源、解析元数据、初始化并验证播放地址解析链路 |
 | LX Registry Smoke | `.github/workflows/lx-registry-smoke.yml` | 手动运行 | 用合成脚本验证 SourceRegistry 搜索与播放解析链路、首页推荐自动更新、示例音源删除 / 恢复 |
+| LX Source Probe | `.github/workflows/lx-source-probe.yml` | 手动运行 | 导入真实洛雪自定义源，搜索、解析播放地址并用 Range 请求确认真实音频流 |
 
 发布一个正式版本：
 
@@ -70,14 +72,14 @@ git push origin main
 先等 `iOS CI Build` 通过，再推版本标签：
 
 ```bash
-git tag v1.3.0
-git push origin v1.3.0
+git tag v1.3.1
+git push origin v1.3.1
 ```
 
 工作流会在 GitHub 上完成：
 
-1. 用 Runner 自带的 Xcode 归档 `RoyMMusic.xcodeproj`（`MARKETING_VERSION` 取自标签，例如 `v1.3.0` → `1.3.0`）。
-2. 将设备版 `.app` 打包为 `RoyM-Music-1.3.0-unsigned.ipa`。
+1. 用 Runner 自带的 Xcode 归档 `RoyMMusic.xcodeproj`（`MARKETING_VERSION` 取自标签，例如 `v1.3.1` → `1.3.1`）。
+2. 将设备版 `.app` 打包为 `RoyM-Music-1.3.1-unsigned.ipa`。
 3. 生成 SHA-256 校验文件。
 4. 在 GitHub Releases 中发布，并把 IPA 与校验文件作为附件。
 5. 每次构建同时上传 Actions Artifact，方便在 Release 之前下载测试。
@@ -187,8 +189,10 @@ git push origin v1.3.0
 搜索与播放流程：
 
 - **搜索**：对于至少一个已启用脚本声明支持的平台，应用调用内置的酷我、酷狗、QQ音乐、网易云音乐和咪咕音乐适配获取歌曲，再与 JSON 音源结果合并。
-- **播放**：按「首选音质 → 更低音质」和脚本优先级，依次调用启用脚本的 `musicUrl` 动作；脚本返回的播放地址交给原生 AVPlayer。
+- **播放**：按「首选音质 → 更低音质」和脚本优先级，依次调用启用脚本的 `musicUrl` 动作；拿到地址后先校验音频流，失败则继续尝试下一个脚本 / 音质 / 音源候选，校验通过后交给原生 AVPlayer。
 - **下载与备用源**：与 JSON 音源共用候选合并、解析和失败回退逻辑。
+
+> 2026-12-21 实测：`tfappstore/lx-music-source` 的 `doubao`（11.11）和 `fish`（1.10.0）在五个平台都能解析并返回真实音频；`changqing`（1.3.0）能解析但代理地址返回 HTTP 522，`qingliang`（2.1.0）只有部分平台 / 音质可用。第三方源随时可能失效，请以实际播放为准。
 
 当前限制：
 
@@ -206,7 +210,7 @@ git push origin v1.3.0
 2. 自动选路开启时，线路按“实测延迟 + 连续失败惩罚”排序；未知线路为中等权重，确认不可用排最后。
 3. 搜索 / 播放地址 / 歌词请求按当前顺序逐条尝试，失败自动切换并写入健康记录。
 4. 搜索时并行请求所有已启用 JSON 音源与可用的洛雪平台搜索接口，按“歌名 + 歌手”合并同一首歌并收集备用候选。
-5. 播放时先尝试首选音质，再尝试更低音质；洛雪候选会按脚本列表顺序调用 `musicUrl`；只支持更高音质的音源作为后备。
+5. 播放时先尝试首选音质，再尝试更低音质；洛雪候选会按脚本列表顺序调用 `musicUrl`，并对解析出的地址做一次 Range 校验，失败继续下一个脚本 / 音质 / 候选；只支持更高音质的音源作为后备。
 6. 关闭自动选路后使用手动选择的优先线路，但仍保留失败回退。
 
 搜索页会展示部分音源失败的原因，音源详情页会展示每条线路的状态、延迟、最近测速时间和错误信息。
@@ -271,7 +275,7 @@ RoyMMusic/
 Scripts/
   generate_xcodeproj.py   从文件树重新生成 Xcode 工程
   generate_demo_assets.py 演示内容生成脚本（如需重建）
-Tests/             macOS 冒烟测试：LX 运行时、平台搜索、真实音源导入、SourceRegistry 与首页推荐数据
+Tests/             macOS 冒烟测试：LX 运行时、平台搜索、真实音源导入、SourceRegistry、首页推荐数据与真实音源探测
 server/           参考音源服务（Node.js，无依赖）
 examples/         示例音源配置
 docs/             音源格式文档
@@ -297,7 +301,7 @@ docs/             音源格式文档
 - 本地导入不读取内嵌封面；使用默认渐变封面。
 - 离线歌曲下载不展示百分比进度，只显示“下载中 / 已下载”；应用内更新 IPA 的下载会显示进度条。
 - 首页的今日精选、为你推荐和新歌来自已启用音源对「热门」「新歌」等通用关键词的搜索，不是基于收听历史的个性化推荐；导入或启用音源后会自动刷新。
-- 洛雪 JS 音源如果可搜索却无法播放，通常是脚本自己的远程解析服务已失效。应用会在播放失败提示和脚本卡片中给出解析失败提示，但不能修复第三方服务；请更新脚本或更换其他音源。
+- 洛雪 JS 音源如果可搜索却无法播放，可能是脚本自己的远程解析服务已失效，或它返回的代理地址本身不可用。应用会在播放前校验播放地址，遇到失败时继续尝试下一个脚本 / 音源候选；全部失败时会在播放提示和脚本卡片中给出解析 / 校验失败信息，但不能修复第三方服务。
 - 没有 iCloud 同步或跨设备同步。
 - 应用内更新只能检测、下载并分享 IPA，不能自行安装；需要自行重新签名。
 - App 完全退出后无法弹出更新提示，只能在下一次启动或回到前台时检查。
@@ -307,11 +311,12 @@ docs/             音源格式文档
 
 本工程最初在 **Linux（无 Xcode）** 环境中编写，现已通过 GitHub Actions 在 macOS / Xcode 上实际编译：
 
-- 已通过 Swift 5.9 语法解析检查全部 58 个应用 Swift 文件；
+- 已通过 Swift 5.9 语法解析检查全部 59 个应用 Swift 文件；
 - GitHub Actions 的 `iOS CI Build` 在 macOS arm64 Runner、Xcode 26.6、iOS Simulator 26.5 SDK 上，以 iOS 17.0 为部署目标完成完整 Debug 编译（包含全部 SwiftUI 视图、JavaScriptCore 运行时、CommonCrypto 加密辅助与五平台搜索适配）；
 - `iOS CI Build` 还会运行 `Tests/LXRuntimeSmoke.swift`，在本地 JavaScriptCore 中验证 JS 桥接、Buffer / MD5、`lx.request` / `lx.on` / `lx.send`、定时器以及 `musicUrl` 解析路径；
 - 手动工作流 `LX Search Smoke` 已实际验证五个平台的搜索接口；`LX Import Smoke` 已用真实洛雪自定义源验证下载、元数据解析、初始化与五平台声明，并用测试脚本验证管理器搜索与播放地址解析；
-- 手动工作流 `LX Registry Smoke` 已用合成洛雪脚本验证 SourceRegistry 的搜索与播放解析、首页推荐从导入音源自动更新、示例音源的删除 / 恢复与持久化；
+- 手动工作流 `LX Registry Smoke` 已用合成洛雪脚本验证 SourceRegistry 的搜索与播放解析、坏播放地址自动回退到下一个脚本、首页推荐从导入音源自动更新、示例音源的删除 / 恢复与持久化；
+- 手动工作流 `LX Source Probe` 已用真实洛雪脚本验证：`doubao` 11.11 与 `fish` 1.10.0 可在五个平台解析并通过 Range 请求拿到真实音频；`changqing` 1.3.0 解析出的代理地址返回 HTTP 522，`qingliang` 2.1.0 部分平台返回 403 / 超时；
 - 已编译并运行独立的 Swift 逻辑测试，覆盖音源 JSON 解析与校验、请求模板与 URL 编码、LRC 解析、内置示例搜索、跨音源身份合并、更新版本比较与 GitHub Release 解析；
 - `project.pbxproj` 已生成并通过 `npm xcode` 解析器检查；
 - 参考音源服务的搜索、配置、歌词、封面、流媒体 Range 请求、两条线路均已用 `curl` 实测；
