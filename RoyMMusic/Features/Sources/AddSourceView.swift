@@ -589,9 +589,9 @@ struct AddSourceView: View {
     }
 
     private func save() {
-        guard let preview else { return }
+        guard let sourceToSave = preview else { return }
         do {
-            let saved = try registry.save(preview, editingID: editingSource?.id)
+            let saved = try registry.save(sourceToSave, editingID: editingSource?.id)
             Haptic.success()
             app.showToast(
                 editingSource == nil ? "已添加音源「\(saved.name)」" : "已保存音源「\(saved.name)」",
