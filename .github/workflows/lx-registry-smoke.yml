@@ -1,0 +1,49 @@
+name: LX Registry Smoke
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lx-registry-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  registry:
+    name: SourceRegistry LX playback resolution
+    runs-on: macos-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Resolve a synthetic LX track through SourceRegistry
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          xcrun swiftc -parse-as-library -O -o build/lx-registry-smoke \
+            RoyMMusic/Core/DiskStore.swift \
+            RoyMMusic/Core/Utilities.swift \
+            RoyMMusic/Core/JSONTraversal.swift \
+            RoyMMusic/Core/LXCrypto.swift \
+            RoyMMusic/Models/Track.swift \
+            RoyMMusic/Models/LXMusic.swift \
+            RoyMMusic/Models/MusicSource.swift \
+            RoyMMusic/Models/LibraryModels.swift \
+            RoyMMusic/Services/SourceClient.swift \
+            RoyMMusic/Services/DemoLibrary.swift \
+            RoyMMusic/Services/LyricParser.swift \
+            RoyMMusic/Services/LXPlatformSearch.swift \
+            RoyMMusic/Services/LXJSPrelude.swift \
+            RoyMMusic/Services/LXScriptRuntime.swift \
+            RoyMMusic/Services/LXSourceManager.swift \
+            RoyMMusic/Services/SourceRegistry.swift \
+            Tests/LXRegistrySmoke.swift \
+            -framework JavaScriptCore
+          ./build/lx-registry-smoke
