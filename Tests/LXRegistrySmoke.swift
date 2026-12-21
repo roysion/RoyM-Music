@@ -62,6 +62,22 @@ struct LXRegistrySmoke {
             )
         }
 
+        let searchOutcome = await registry.searchAll(query: "周杰伦", limitPerSource: 2)
+        guard let liveTrack = searchOutcome.tracks.first(where: { $0.sourceID == LXPlatform.kw.sourceID }),
+              liveTrack.primaryCandidate?.lx != nil else {
+            throw RegistrySmokeError(
+                "SourceRegistry search did not produce an LX track: \(searchOutcome.failures)"
+            )
+        }
+        let liveResolved = try await registry.resolveRemote(
+            track: liveTrack,
+            preferredQuality: .standard
+        )
+        guard liveResolved.url.host == "example.com" else {
+            throw RegistrySmokeError("Live LX track resolved to \(liveResolved.url)")
+        }
+        print("LX_REGISTRY_SEARCH_RESOLVE_OK \(liveTrack.title) -> \(liveResolved.url.absoluteString)")
+
         registry.reset()
         manager.reset()
         print("LX_REGISTRY_SMOKE_OK \(resolved.url.absoluteString)")
