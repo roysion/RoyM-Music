@@ -6,6 +6,7 @@ struct LibraryView: View {
     @EnvironmentObject private var app: AppModel
     @EnvironmentObject private var settings: SettingsStore
     @EnvironmentObject private var player: PlaybackController
+    @EnvironmentObject private var registry: SourceRegistry
     @EnvironmentObject private var library: LibraryStore
     @EnvironmentObject private var downloads: DownloadManager
 
