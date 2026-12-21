@@ -5,7 +5,10 @@
 
 > RoyM音乐与洛雪音乐（LX Music）及其作者没有关联，也不是洛雪音乐的官方 iOS 版本。应用不内置任何第三方音乐接口或受版权保护的内容。
 
-GitHub: [roysion/RoyM-Music](https://github.com/roysion/RoyM-Music) · [Releases](https://github.com/roysion/RoyM-Music/releases) · [MIT License](LICENSE)
+GitHub: [roysion/RoyM-Music](https://github.com/roysion/RoyM-Music) · [Actions](https://github.com/roysion/RoyM-Music/actions) · [Releases](https://github.com/roysion/RoyM-Music/releases) · [MIT License](LICENSE)
+
+[![iOS CI Build](https://github.com/roysion/RoyM-Music/actions/workflows/ios-ci.yml/badge.svg?branch=main)](https://github.com/roysion/RoyM-Music/actions/workflows/ios-ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 ---
 
@@ -243,18 +246,18 @@ docs/             音源格式文档
 
 ## 验证状态
 
-本工程是在 **Linux（无 Xcode）** 环境中编写的，因此：
+本工程最初在 **Linux（无 Xcode）** 环境中编写，现已通过 GitHub Actions 在 macOS / Xcode 上实际编译：
 
 - 已通过 Swift 5.9 语法解析检查全部 45 个 Swift 文件；
 - 已对 Models / Core / Services 全部非界面层代码做类型检查（包括音源选路、搜索、下载、本地导入、`PlaybackController` 与 `AppModel`；SwiftUI / UIKit / Combine / AVFoundation / MediaPlayer 使用自建的最小桩模块）；
-- 45 个 Swift 文件中的 SwiftUI 视图文件只做了语法解析，没有做完整类型检查；
+- GitHub Actions 的 `iOS CI Build` 在 macOS arm64 Runner、Xcode 26.6、iOS Simulator 26.5 SDK 上，以 iOS 17.0 为部署目标完成完整 Debug 编译（包含全部 SwiftUI 视图）；
 - 已编译并运行独立的 Swift 逻辑测试，覆盖音源 JSON 解析与校验、请求模板与 URL 编码、LRC 解析、内置示例搜索、跨音源身份合并；
 - `project.pbxproj` 已生成并通过 `npm xcode` 解析器检查；
 - 参考音源服务的搜索、配置、歌词、封面、流媒体 Range 请求、两条线路均已用 `curl` 实测；
 - 音频时长、封面分辨率与 App Icon 透明度已用 ffmpeg / ImageMagick 检查；
-- **没有在 macOS / Xcode 中实际编译，也没有真机运行验证；GitHub Actions 工作流也尚未在 GitHub 上实际运行。**
+- **尚未在真机上运行验证，也没有做性能、后台播放或锁屏控制的真机测试。**
 
-如果 Xcode 首次打开时出现编译或链接问题，请把具体报错发给我，我可以继续修。因为当前环境无法启动 Xcode，这部分没有做虚假声明。
+可在 [GitHub Actions](https://github.com/roysion/RoyM-Music/actions) 查看每次编译记录。如果本地 Xcode 出现与 CI 不同的编译或链接问题，请附上具体报错继续排查。
 
 ## 许可证与使用声明
 
