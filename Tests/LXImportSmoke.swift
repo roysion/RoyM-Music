@@ -44,6 +44,29 @@ struct LXImportSmoke {
         }
         print("IMPORT_TEXT_OK \(first.metadata.name) v\(first.metadata.version)")
 
+        let resolvePayload = LXTrackPayload(
+            platform: .kw,
+            songID: "1",
+            musicInfoJSON: #"{"songmid":"7"}"#
+        )
+        guard let resolved = try await manager.resolve(lx: resolvePayload, quality: .standard),
+              resolved.url.absoluteString == "https://example.com/7" else {
+            throw ImportSmokeError("manager did not resolve the fixture musicUrl")
+        }
+        print("MANAGER_RESOLVE_OK")
+
+        let searchOutcome = await manager.searchAll(query: "周杰伦", limit: 2)
+        guard searchOutcome.failures.isEmpty,
+              let candidate = searchOutcome.candidates.first,
+              candidate.sourceID == LXPlatform.kw.sourceID,
+              candidate.lx?.platform == .kw,
+              candidate.qualities == [.standard, .high] else {
+            throw ImportSmokeError(
+                "manager search mapping mismatch: failures=\(searchOutcome.failures) count=\(searchOutcome.candidates.count)"
+            )
+        }
+        print("MANAGER_SEARCH_OK \(searchOutcome.candidates.count)")
+
         _ = try await manager.importScript(text: fixture)
         guard manager.items.count == 1 else {
             throw ImportSmokeError("same-name reimport did not replace the existing item")
