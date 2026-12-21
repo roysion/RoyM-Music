@@ -1,0 +1,65 @@
+name: LX Source Probe
+
+on:
+  workflow_dispatch:
+    inputs:
+      sources:
+        description: One LX custom-source URL per line
+        required: true
+        default: |
+          https://raw.githubusercontent.com/tfappstore/lx-music-source/main/fish/latest.js
+          https://raw.githubusercontent.com/tfappstore/lx-music-source/main/doubao/latest.js
+          https://raw.githubusercontent.com/tfappstore/lx-music-source/main/qingliang/latest.js
+          https://raw.githubusercontent.com/pdone/lx-music-source/main/fish/latest.js
+      query:
+        description: Search keyword used to test musicUrl resolution
+        required: false
+        default: 周杰伦
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lx-source-probe-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  probe:
+    name: Import, search and resolve real LX sources
+    runs-on: macos-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Probe sources
+        env:
+          LX_PROBE_SOURCES: ${{ inputs.sources }}
+          LX_PROBE_QUERY: ${{ inputs.query }}
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          xcrun swiftc -parse-as-library -O -o build/lx-source-probe \
+            RoyMMusic/Core/DiskStore.swift \
+            RoyMMusic/Core/Utilities.swift \
+            RoyMMusic/Core/JSONTraversal.swift \
+            RoyMMusic/Core/LXCrypto.swift \
+            RoyMMusic/Models/Track.swift \
+            RoyMMusic/Models/LXMusic.swift \
+            RoyMMusic/Models/MusicSource.swift \
+            RoyMMusic/Models/LibraryModels.swift \
+            RoyMMusic/Services/SourceClient.swift \
+            RoyMMusic/Services/DemoLibrary.swift \
+            RoyMMusic/Services/LyricParser.swift \
+            RoyMMusic/Services/LXPlatformSearch.swift \
+            RoyMMusic/Services/LXJSPrelude.swift \
+            RoyMMusic/Services/LXScriptRuntime.swift \
+            RoyMMusic/Services/LXSourceManager.swift \
+            RoyMMusic/Services/SourceRegistry.swift \
+            Tests/LXSourceProbe.swift \
+            -framework JavaScriptCore
+          ./build/lx-source-probe
