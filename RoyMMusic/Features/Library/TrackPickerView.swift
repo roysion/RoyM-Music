@@ -51,7 +51,11 @@ struct TrackPickerView: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 12) {
                             HStack(alignment: .firstTextBaseline) {
-                                Text(query.lxTrimmed.isEmpty ? "示例曲目" : "搜索结果")
+                                Text(
+                                    query.lxTrimmed.isEmpty
+                                        ? (registry.isBuiltinSourceEnabled ? "示例曲目" : "歌曲")
+                                        : "搜索结果"
+                                )
                                     .font(LXFont.title(18))
                                     .foregroundStyle(LXPalette.textPrimary)
                                 if !query.lxTrimmed.isEmpty && didSearch {
@@ -120,7 +124,7 @@ struct TrackPickerView: View {
             .task {
                 if !didLoadInitial {
                     didLoadInitial = true
-                    results = demo.tracks
+                    results = registry.isBuiltinSourceEnabled ? demo.tracks : []
                 }
             }
             .onChange(of: query) { _, newValue in
@@ -143,10 +147,14 @@ struct TrackPickerView: View {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 26, weight: .semibold))
                     .foregroundStyle(LXPalette.textTertiary)
-                Text("没有找到可添加的歌曲")
+                Text(query.lxTrimmed.isEmpty ? "还没有可添加的歌曲" : "没有找到可添加的歌曲")
                     .font(LXFont.title(18))
                     .foregroundStyle(LXPalette.textPrimary)
-                Text("试试更短的关键词，或在「音源」中检查已启用的音源。")
+                Text(
+                    query.lxTrimmed.isEmpty
+                        ? "添加音源后，这里会显示可添加的歌曲。"
+                        : "试试更短的关键词，或在「音源」中检查已启用的音源。"
+                )
                     .font(LXFont.caption(12))
                     .foregroundStyle(LXPalette.textSecondary)
                     .multilineTextAlignment(.center)
@@ -214,7 +222,7 @@ struct TrackPickerView: View {
             isSearching = false
             didSearch = false
             failureCount = 0
-            results = demo.tracks
+            results = registry.isBuiltinSourceEnabled ? demo.tracks : []
             return
         }
 

@@ -37,6 +37,7 @@ final class SourceRegistry: ObservableObject {
     @Published private(set) var health: [String: MirrorHealth] = [:]
     @Published private(set) var isTesting = false
     @Published private(set) var preferredMirrors: [String: String] = [:]
+    @Published private(set) var demoSourceRemoved = false
     @Published var autoRoute: Bool = true {
         didSet { persistState() }
     }
@@ -54,12 +55,13 @@ final class SourceRegistry: ObservableObject {
     }
 
     static let builtinSourceName = "RoyM音乐示例音源"
-    static let builtinSourceSummary = "8 首原创合成曲目 · 离线可用 · 始终启用"
+    static let builtinSourceSummary = "8 首原创合成曲目 · 离线可用 · 可随时删除或恢复"
 
     private struct SourceState: Codable {
         var autoRoute: Bool = true
         var preferredMirrors: [String: String] = [:]
         var disabledSourceIDs: [String] = []
+        var demoSourceRemoved: Bool? = false
     }
 
     private struct ProbeRequest: Sendable {
@@ -99,6 +101,7 @@ final class SourceRegistry: ObservableObject {
             autoRoute = state.autoRoute
             preferredMirrors = state.preferredMirrors
             disabledSourceIDs = Set(state.disabledSourceIDs)
+            demoSourceRemoved = state.demoSourceRemoved ?? false
         }
     }
 
@@ -118,6 +121,21 @@ final class SourceRegistry: ObservableObject {
 
     var onlineSourceCount: Int {
         enabledSources.count + (lxSources?.availablePlatforms.count ?? 0)
+    }
+
+    var isBuiltinSourceEnabled: Bool {
+        !demoSourceRemoved
+    }
+
+    /// Stable signature used by the home feed to refresh when the set of
+    /// playable sources, platform adapters or built-in demo availability changes.
+    var homeSourceSignature: String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let sourceData = (try? encoder.encode(enabledSources)) ?? Data()
+        let sourceSignature = sourceData.base64EncodedString()
+        let lxSignature = lxSources?.availablePlatforms.map(\.rawValue).joined(separator: ",") ?? ""
+        return "\(demoSourceRemoved ? "0" : "1")|\(sourceSignature)|\(lxSignature)"
     }
 
     func displayName(for sourceID: String?) -> String {
@@ -178,6 +196,20 @@ final class SourceRegistry: ObservableObject {
         persistState()
     }
 
+    func setBuiltinSourceEnabled(_ enabled: Bool) {
+        guard demoSourceRemoved == enabled else { return }
+        demoSourceRemoved = !enabled
+        persistState()
+    }
+
+    func removeBuiltinSource() {
+        setBuiltinSourceEnabled(false)
+    }
+
+    func restoreBuiltinSource() {
+        setBuiltinSourceEnabled(true)
+    }
+
     func moveSource(id: String, by offset: Int) {
         guard let index = sources.firstIndex(where: { $0.id == id }) else { return }
         let destination = index + offset
@@ -200,6 +232,7 @@ final class SourceRegistry: ObservableObject {
         health = [:]
         autoRoute = true
         isTesting = false
+        demoSourceRemoved = false
         DiskStore.remove("sources.json")
         DiskStore.remove("source-state.json")
     }
@@ -218,7 +251,8 @@ final class SourceRegistry: ObservableObject {
         let state = SourceState(
             autoRoute: autoRoute,
             preferredMirrors: preferredMirrors,
-            disabledSourceIDs: Array(disabledSourceIDs).sorted()
+            disabledSourceIDs: Array(disabledSourceIDs).sorted(),
+            demoSourceRemoved: demoSourceRemoved
         )
         DiskStore.save(state, to: "source-state.json")
     }
@@ -420,7 +454,11 @@ final class SourceRegistry: ObservableObject {
 
     /// Searches all enabled online sources in parallel, then merges identical songs so
     /// playback can fall back across sources. Built-in demo results are appended last.
-    func searchAll(query: String, limitPerSource: Int = 20) async -> SearchOutcome {
+    func searchAll(
+        query: String,
+        limitPerSource: Int = 20,
+        includeDemo: Bool = true
+    ) async -> SearchOutcome {
         let started = Date()
         let trimmed = query.lxTrimmed
         guard !trimmed.isEmpty else {
@@ -470,9 +508,11 @@ final class SourceRegistry: ObservableObject {
             merge(lxOutcome.candidates)
         }
 
-        let demoResults = DemoLibrary.shared.search(query: trimmed, limit: limitPerSource)
-        for demo in demoResults where indexByKey[demo.identityKey] == nil {
-            tracks.append(demo)
+        if includeDemo, isBuiltinSourceEnabled {
+            let demoResults = DemoLibrary.shared.search(query: trimmed, limit: limitPerSource)
+            for demo in demoResults where indexByKey[demo.identityKey] == nil {
+                tracks.append(demo)
+            }
         }
 
         return SearchOutcome(

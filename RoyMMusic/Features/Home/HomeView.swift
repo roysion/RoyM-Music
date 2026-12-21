@@ -7,27 +7,35 @@ struct HomeView: View {
     @EnvironmentObject private var registry: SourceRegistry
     @EnvironmentObject private var library: LibraryStore
     @EnvironmentObject private var downloads: DownloadManager
-
-    private let demo = DemoLibrary.shared
+    @EnvironmentObject private var homeFeed: HomeFeedStore
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 26) {
+                VStack(alignment: .leading, spacing: 22) {
                     header
                         .padding(.horizontal, 20)
                     searchButton
                         .padding(.horizontal, 20)
-                    hero
+                    heroSection
                         .padding(.horizontal, 20)
+
+                    if let message = homeFeed.errorMessage {
+                        homeErrorBanner(message)
+                            .padding(.horizontal, 20)
+                    }
+
+                    ForEach(homeFeed.sections) { section in
+                        feedSection(section)
+                    }
+
                     quickActions
                         .padding(.horizontal, 20)
 
                     if !library.history.isEmpty {
                         recentSection
                     }
-
-                    recommendedSection
 
                     sourceStatusCard
                         .padding(.horizontal, 20)
@@ -39,8 +47,49 @@ struct HomeView: View {
                 .padding(.bottom, 26)
             }
             .scrollIndicators(.hidden)
-            .background(Color.clear)
+            .background(alignment: .top) {
+                ambientBackground
+            }
             .toolbar(.hidden, for: .navigationBar)
+            .refreshable {
+                await homeFeed.refresh(registry: registry)
+            }
+            .task(id: registry.homeSourceSignature) {
+                await homeFeed.refreshIfNeeded(registry: registry)
+            }
+            .onChange(of: app.selectedTab) { _, newValue in
+                guard newValue == .home else { return }
+                Task { await homeFeed.refreshIfNeeded(registry: registry) }
+            }
+        }
+    }
+
+    // MARK: - Ambient cover
+
+    @ViewBuilder
+    private var ambientBackground: some View {
+        if let hero = homeFeed.hero {
+            GeometryReader { proxy in
+                ArtworkImage(track: hero)
+                    .frame(width: proxy.size.width, height: 520)
+                    .clipped()
+                    .blur(radius: 72)
+                    .opacity(colorScheme == .light ? 0.14 : 0.30)
+                    .mask {
+                        LinearGradient(
+                            stops: [
+                                .init(color: .black, location: 0),
+                                .init(color: .black.opacity(0.65), location: 0.45),
+                                .init(color: .clear, location: 1)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    }
+            }
+            .frame(height: 520)
+            .ignoresSafeArea(edges: .top)
+            .allowsHitTesting(false)
         }
     }
 
@@ -50,37 +99,20 @@ struct HomeView: View {
         HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(lxGreeting())
-                    .font(LXFont.display(30))
+                    .font(LXFont.caption(12, weight: .semibold))
+                    .foregroundStyle(settings.settings.accent.primary)
+                Text("发现")
+                    .font(LXFont.display(34))
                     .foregroundStyle(LXPalette.textPrimary)
                 Text(lxTodayLabel())
-                    .font(LXFont.caption(12))
-                    .foregroundStyle(LXPalette.textSecondary)
+                    .font(LXFont.caption(11))
+                    .foregroundStyle(LXPalette.textTertiary)
             }
 
             Spacer(minLength: 4)
 
             HStack(spacing: 8) {
-                Button {
-                    Haptic.light()
-                    app.selectedTab = .sources
-                } label: {
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill(sourceDotColor)
-                            .frame(width: 6, height: 6)
-                        Text(sourcePillText)
-                            .font(LXFont.caption(11, weight: .semibold))
-                            .foregroundStyle(LXPalette.textSecondary)
-                            .lineLimit(1)
-                    }
-                    .padding(.horizontal, 10)
-                    .frame(height: 36)
-                    .background(Capsule().fill(.ultraThinMaterial))
-                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.8))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("音源状态：\(sourcePillText)")
-
+                sourcePill
                 LXIconButton(systemName: "gearshape.fill") {
                     app.isSettingsPresented = true
                 }
@@ -88,16 +120,46 @@ struct HomeView: View {
         }
     }
 
+    private var sourcePill: some View {
+        Button {
+            Haptic.light()
+            app.selectedTab = .sources
+        } label: {
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(sourceDotColor)
+                    .frame(width: 6, height: 6)
+                Text(sourcePillText)
+                    .font(LXFont.caption(11, weight: .semibold))
+                    .foregroundStyle(LXPalette.textSecondary)
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 36)
+            .background(Capsule().fill(.ultraThinMaterial))
+            .overlay(Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.8))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("音源状态：\(sourcePillText)")
+    }
+
     private var sourcePillText: String {
-        if registry.onlineSourceCount == 0 { return "示例音源" }
+        if registry.onlineSourceCount == 0 {
+            return registry.isBuiltinSourceEnabled ? "示例音源" : "无音源"
+        }
         if registry.isTesting { return "测速中" }
         let summary = registry.healthSummary
-        if summary.lineCount > 0, summary.reachableCount == 0 { return "线路待测" }
+        if summary.lineCount > 0, summary.reachableCount == 0 {
+            let lxCount = max(0, registry.onlineSourceCount - summary.sourceCount)
+            return lxCount > 0 ? "JSON 待测" : "线路待测"
+        }
         return "\(registry.onlineSourceCount) 个音源"
     }
 
     private var sourceDotColor: Color {
-        if registry.onlineSourceCount == 0 { return LXPalette.success }
+        if registry.onlineSourceCount == 0 {
+            return registry.isBuiltinSourceEnabled ? LXPalette.success : LXPalette.textTertiary
+        }
         if registry.isTesting { return LXPalette.warning }
         let summary = registry.healthSummary
         if summary.lineCount > 0, summary.reachableCount == 0 { return LXPalette.warning }
@@ -146,15 +208,26 @@ struct HomeView: View {
         .buttonStyle(PressableButtonStyle(scale: 0.99))
     }
 
-    // MARK: - Featured hero
+    // MARK: - Hero / empty state
 
-    private var hero: some View {
+    @ViewBuilder
+    private var heroSection: some View {
+        if let hero = homeFeed.hero {
+            heroCard(hero)
+        } else if homeFeed.isLoading {
+            HomeHeroSkeleton()
+        } else {
+            homeEmptyCard
+        }
+    }
+
+    private func heroCard(_ track: Track) -> some View {
         Button {
-            playFeatured()
+            playHero(track)
         } label: {
             GeometryReader { proxy in
                 ZStack(alignment: .bottomLeading) {
-                    ArtworkImage(track: demo.featured)
+                    ArtworkImage(track: track)
                         .frame(width: proxy.size.width, height: proxy.size.height)
                         .clipped()
 
@@ -173,29 +246,36 @@ struct HomeView: View {
                         HStack {
                             CapsuleTag(text: "今日精选", icon: "sparkles", tint: .white, filled: true)
                             Spacer()
-                            Image(systemName: "waveform")
-                                .font(.system(size: 18, weight: .semibold))
-                                .foregroundStyle(Color.white.opacity(0.7))
+                            if homeFeed.isLoading {
+                                ProgressView()
+                                    .tint(.white)
+                                    .scaleEffect(0.78)
+                            } else {
+                                Image(systemName: "waveform")
+                                    .font(.system(size: 18, weight: .semibold))
+                                    .foregroundStyle(Color.white.opacity(0.7))
+                            }
                         }
 
                         Spacer()
 
-                        Text("RoyM音乐精选 · 第 01 期")
+                        Text("\(heroSourceLabel) · \(homeFeed.isDemoFallback ? "离线可用" : "持续更新")")
                             .font(LXFont.caption(11, weight: .semibold))
                             .foregroundStyle(Color.white.opacity(0.65))
-                            .textCase(.uppercase)
                             .tracking(1.2)
+                            .lineLimit(1)
 
-                        Text(demo.featured.title)
+                        Text(track.title)
                             .font(LXFont.display(34))
                             .foregroundStyle(.white)
                             .lineLimit(1)
                             .minimumScaleFactor(0.75)
                             .padding(.top, 6)
 
-                        Text("\(demo.featured.artist) · \(demo.featured.displayAlbum)")
+                        Text("\(track.artist) · \(track.displayAlbum)")
                             .font(LXFont.body(14, weight: .medium))
                             .foregroundStyle(Color.white.opacity(0.72))
+                            .lineLimit(1)
                             .padding(.top, 4)
 
                         HStack(spacing: 10) {
@@ -210,7 +290,7 @@ struct HomeView: View {
                             .frame(height: 40)
                             .background(Capsule().fill(Color.white.opacity(0.96)))
 
-                            Text("8 首原创曲目")
+                            Text("\(homeFeed.playbackTracks.count) 首推荐")
                                 .font(LXFont.caption(11, weight: .semibold))
                                 .foregroundStyle(Color.white.opacity(0.7))
                         }
@@ -230,21 +310,284 @@ struct HomeView: View {
             .shadow(color: Color.black.opacity(0.28), radius: 28, x: 0, y: 16)
         }
         .buttonStyle(PressableButtonStyle(scale: 0.985))
-        .accessibilityLabel("今日精选：\(demo.featured.title)，点击播放")
+        .accessibilityLabel("今日精选：\(track.title)，点击播放")
     }
 
-    private func playFeatured() {
+    private var heroSourceLabel: String {
+        if homeFeed.isDemoFallback { return "内置示例音源" }
+        return homeFeed.heroSourceName ?? "RoyM音乐"
+    }
+
+    private func playHero(_ track: Track) {
         Haptic.medium()
-        player.play(demo.featured, in: demo.tracks)
+        player.play(track, in: homeFeed.playbackTracks)
         app.openPlayer()
     }
 
-    // MARK: - Quick actions
+    private var homeEmptyCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .top, spacing: 12) {
+                SourceIcon(
+                    symbol: "sparkles",
+                    tint: settings.settings.accent.primary,
+                    size: 46
+                )
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("首页还没有内容")
+                        .font(LXFont.body(16, weight: .semibold))
+                        .foregroundStyle(LXPalette.textPrimary)
+                    Text(emptyFeedMessage)
+                        .font(LXFont.caption(12))
+                        .foregroundStyle(LXPalette.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .lineSpacing(3)
+                }
+            }
+
+            HStack(spacing: 10) {
+                homeSmallButton(
+                    title: "管理音源",
+                    icon: "plus.circle.fill",
+                    filled: true
+                ) {
+                    app.selectedTab = .sources
+                }
+                if registry.onlineSourceCount > 0 {
+                    homeSmallButton(title: "去搜索", icon: "magnifyingglass", filled: false) {
+                        app.selectedTab = .search
+                    }
+                }
+            }
+        }
+        .padding(16)
+        .lxGlass(radius: 26)
+    }
+
+    private var emptyFeedMessage: String {
+        if registry.onlineSourceCount == 0 {
+            if registry.isBuiltinSourceEnabled {
+                return "正在准备示例内容，下拉或稍后刷新即可。"
+            }
+            return "添加 JSON 音源或导入洛雪 JS 音源后，首页会自动更新今日精选和为你推荐。"
+        }
+        return "当前音源暂时没有返回推荐内容，可以下拉刷新或去搜索页面换一个关键词。"
+    }
+
+    private func homeSmallButton(
+        title: String,
+        icon: String,
+        filled: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button {
+            Haptic.light()
+            action()
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: icon)
+                    .font(.system(size: 11, weight: .semibold))
+                Text(title)
+                    .font(LXFont.caption(12, weight: .semibold))
+            }
+            .foregroundStyle(filled ? Color.white : LXPalette.textPrimary)
+            .padding(.horizontal, 13)
+            .frame(height: 38)
+            .background {
+                if filled {
+                    Capsule().fill(settings.settings.accent.gradient)
+                } else {
+                    Capsule().fill(.ultraThinMaterial)
+                }
+            }
+            .overlay {
+                Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.8)
+            }
+        }
+        .buttonStyle(PressableButtonStyle(scale: 0.97))
+    }
+
+    private func homeErrorBanner(_ message: String) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(LXPalette.warning)
+                .padding(.top, 1)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text("推荐更新提示")
+                    .font(LXFont.caption(11, weight: .semibold))
+                    .foregroundStyle(LXPalette.textPrimary)
+                Text(message)
+                    .font(LXFont.caption(11))
+                    .foregroundStyle(LXPalette.textSecondary)
+                    .lineLimit(3)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Spacer(minLength: 4)
+
+            Button("重试") {
+                Haptic.light()
+                Task { await homeFeed.refresh(registry: registry) }
+            }
+            .font(LXFont.caption(11, weight: .semibold))
+            .foregroundStyle(settings.settings.accent.primary)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(Capsule().fill(settings.settings.accent.primary.opacity(0.12)))
+        }
+        .padding(12)
+        .background {
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .fill(LXPalette.warning.opacity(0.10))
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .strokeBorder(LXPalette.warning.opacity(0.24), lineWidth: 0.8)
+        }
+    }
+
+    // MARK: - Dynamic sections
+
+    @ViewBuilder
+    private func feedSection(_ section: HomeFeedSection) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SectionHeader(title: section.title, subtitle: section.subtitle)
+                .padding(.horizontal, 20)
+
+            switch section.style {
+            case .feed:
+                VStack(spacing: 12) {
+                    ForEach(section.tracks) { track in
+                        feedCard(track)
+                    }
+                }
+                .padding(.horizontal, 20)
+
+            case .shelf:
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(alignment: .top, spacing: 14) {
+                        ForEach(section.tracks) { track in
+                            Button {
+                                playTrack(track)
+                            } label: {
+                                shelfCard(track)
+                            }
+                            .buttonStyle(PressableButtonStyle())
+                        }
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 4)
+                }
+            }
+        }
+    }
+
+    private func feedCard(_ track: Track) -> some View {
+        Button {
+            playTrack(track)
+        } label: {
+            ZStack(alignment: .bottomLeading) {
+                ArtworkImage(track: track)
+                    .frame(height: 154)
+                    .frame(maxWidth: .infinity)
+                    .clipped()
+
+                LinearGradient(
+                    stops: [
+                        .init(color: Color.black.opacity(0.02), location: 0),
+                        .init(color: Color.black.opacity(0.12), location: 0.42),
+                        .init(color: Color.black.opacity(0.78), location: 1)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+
+                HStack(alignment: .bottom, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(track.title)
+                            .font(LXFont.title(21))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                        Text(track.artist)
+                            .font(LXFont.caption(12))
+                            .foregroundStyle(Color.white.opacity(0.78))
+                            .lineLimit(1)
+                    }
+
+                    Spacer(minLength: 4)
+
+                    Circle()
+                        .fill(Color.white.opacity(0.94))
+                        .frame(width: 36, height: 36)
+                        .overlay {
+                            Image(systemName: "play.fill")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundStyle(Color(hex: "#16161E"))
+                                .offset(x: 1)
+                        }
+                }
+                .padding(16)
+            }
+            .frame(height: 154)
+            .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 26, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.16), lineWidth: 0.8)
+            }
+            .shadow(color: Color.black.opacity(0.18), radius: 16, x: 0, y: 8)
+        }
+        .buttonStyle(PressableButtonStyle(scale: 0.985))
+        .accessibilityLabel("\(track.title)，\(track.artist)，点击播放")
+    }
+
+    private func shelfCard(_ track: Track) -> some View {
+        let isActive = player.currentTrack?.identityKey == track.identityKey
+        return VStack(alignment: .leading, spacing: 8) {
+            ZStack(alignment: .bottomTrailing) {
+                ArtworkView(track: track, size: 152, cornerRadius: 24)
+
+                Circle()
+                    .fill(Color.white.opacity(0.94))
+                    .frame(width: 36, height: 36)
+                    .overlay {
+                        if isActive {
+                            PlayingIndicator(isPlaying: player.isPlaying)
+                        } else {
+                            Image(systemName: "play.fill")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundStyle(Color(hex: "#16161E"))
+                                .offset(x: 1)
+                        }
+                    }
+                    .shadow(color: Color.black.opacity(0.2), radius: 7, x: 0, y: 3)
+                    .padding(10)
+            }
+
+            Text(track.title)
+                .font(LXFont.body(14, weight: .semibold))
+                .foregroundStyle(isActive ? settings.settings.accent.primary : LXPalette.textPrimary)
+                .lineLimit(1)
+
+            Text(track.artist)
+                .font(LXFont.caption(11))
+                .foregroundStyle(LXPalette.textSecondary)
+                .lineLimit(1)
+        }
+        .frame(width: 152, alignment: .leading)
+    }
+
+    private func playTrack(_ track: Track) {
+        Haptic.light()
+        player.play(track, in: homeFeed.playbackTracks)
+    }
+
+    // MARK: - Quick library links
 
     private var quickActions: some View {
-        HStack(spacing: 11) {
-            QuickActionCard(
-                title: "我的收藏",
+        HStack(spacing: 10) {
+            quickLink(
+                title: "收藏",
                 count: library.favorites.count,
                 icon: "heart.fill",
                 tint: Color(hex: "#FF6B8B")
@@ -252,8 +595,8 @@ struct HomeView: View {
                 app.openLibrary(.favorites)
             }
 
-            QuickActionCard(
-                title: "最近播放",
+            quickLink(
+                title: "最近",
                 count: library.history.count,
                 icon: "clock.arrow.circlepath",
                 tint: Color(hex: "#8B5CF6")
@@ -261,8 +604,8 @@ struct HomeView: View {
                 app.openLibrary(.recent)
             }
 
-            QuickActionCard(
-                title: "离线下载",
+            quickLink(
+                title: "下载",
                 count: downloads.items.count,
                 icon: "arrow.down.circle.fill",
                 tint: Color(hex: "#38BDF8")
@@ -270,6 +613,53 @@ struct HomeView: View {
                 app.openLibrary(.downloads)
             }
         }
+    }
+
+    private func quickLink(
+        title: String,
+        count: Int,
+        icon: String,
+        tint: Color,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button {
+            Haptic.light()
+            action()
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: icon)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(tint)
+                    .frame(width: 30, height: 30)
+                    .background(Circle().fill(tint.opacity(0.14)))
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(LXFont.caption(11, weight: .semibold))
+                        .foregroundStyle(LXPalette.textPrimary)
+                        .lineLimit(1)
+                    Text("\(count) 首")
+                        .font(LXFont.caption(10))
+                        .foregroundStyle(LXPalette.textTertiary)
+                        .monospacedDigit()
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 58)
+            .frame(maxWidth: .infinity)
+            .background {
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .fill(.ultraThinMaterial)
+            }
+            .overlay {
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.16), lineWidth: 0.8)
+            }
+        }
+        .buttonStyle(PressableButtonStyle(scale: 0.97))
     }
 
     // MARK: - Recent shelf
@@ -330,70 +720,6 @@ struct HomeView: View {
         .frame(width: 142, alignment: .leading)
     }
 
-    // MARK: - Recommendations
-
-    private var recommendedSection: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            SectionHeader(
-                title: "为你推荐",
-                subtitle: "来自内置示例音源的原创合成曲目"
-            )
-            .padding(.horizontal, 20)
-
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .top, spacing: 16) {
-                    ForEach(demo.recommended) { track in
-                        Button {
-                            Haptic.light()
-                            player.play(track, in: demo.tracks)
-                        } label: {
-                            recommendationCard(track)
-                        }
-                        .buttonStyle(PressableButtonStyle())
-                    }
-                }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 4)
-            }
-        }
-    }
-
-    private func recommendationCard(_ track: Track) -> some View {
-        let isActive = player.currentTrack?.identityKey == track.identityKey
-        return VStack(alignment: .leading, spacing: 9) {
-            ZStack(alignment: .bottomTrailing) {
-                ArtworkView(track: track, size: 162, cornerRadius: 24)
-
-                Circle()
-                    .fill(Color.white.opacity(0.94))
-                    .frame(width: 36, height: 36)
-                    .overlay {
-                        if isActive {
-                            PlayingIndicator(isPlaying: player.isPlaying)
-                        } else {
-                            Image(systemName: "play.fill")
-                                .font(.system(size: 12, weight: .bold))
-                                .foregroundStyle(Color(hex: "#16161E"))
-                                .offset(x: 1)
-                        }
-                    }
-                    .shadow(color: Color.black.opacity(0.2), radius: 7, x: 0, y: 3)
-                    .padding(10)
-            }
-
-            Text(track.title)
-                .font(LXFont.body(14, weight: .semibold))
-                .foregroundStyle(isActive ? settings.settings.accent.primary : LXPalette.textPrimary)
-                .lineLimit(1)
-
-            Text("\(track.artist) · \(track.displayAlbum)")
-                .font(LXFont.caption(11))
-                .foregroundStyle(LXPalette.textSecondary)
-                .lineLimit(1)
-        }
-        .frame(width: 162, alignment: .leading)
-    }
-
     // MARK: - Source status
 
     private var sourceStatusCard: some View {
@@ -405,7 +731,7 @@ struct HomeView: View {
                 SourceIcon(symbol: "network", tint: settings.settings.accent.primary, size: 44)
 
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("自动最优线路")
+                    Text("音源状态")
                         .font(LXFont.body(15, weight: .semibold))
                         .foregroundStyle(LXPalette.textPrimary)
                     Text(sourceStatusDetail)
@@ -428,71 +754,79 @@ struct HomeView: View {
     }
 
     private var sourceStatusDetail: String {
+        let online = registry.onlineSourceCount
+        if online == 0 {
+            return registry.isBuiltinSourceEnabled
+                ? "当前仅内置示例音源可用 · 点击管理音源"
+                : "还没有可用音源 · 点击添加音源"
+        }
+        if registry.isTesting { return "正在检测线路延迟…" }
+
         let summary = registry.healthSummary
-        if summary.sourceCount == 0 {
-            return "尚未启用 JSON 音源 · 点击管理音源或洛雪 JS 音源"
+        var parts: [String] = []
+        if summary.sourceCount > 0 {
+            parts.append("\(summary.sourceCount) 个 JSON 音源")
         }
-        if registry.isTesting {
-            return "正在检测各条线路的延迟…"
+        let lxCount = max(0, online - summary.sourceCount)
+        if lxCount > 0 {
+            parts.append("\(lxCount) 个洛雪平台")
         }
-        guard summary.lineCount > 0 else { return "\(summary.sourceCount) 个音源" }
-        var text = "\(summary.sourceCount) 个音源 · \(summary.reachableCount)/\(summary.lineCount) 条线路可用"
-        if let latency = summary.averageLatencyMs {
-            text += " · 平均 \(latency) ms"
+        if summary.lineCount > 0 {
+            parts.append("\(summary.reachableCount)/\(summary.lineCount) 条线路可用")
         }
-        return text
+        if let latency = summary.averageLatencyMs, summary.reachableCount > 0 {
+            parts.append("平均 \(latency) ms")
+        }
+        if parts.isEmpty {
+            parts.append("\(online) 个音源")
+        }
+        return parts.joined(separator: " · ")
     }
 
     private var disclaimer: some View {
-        Text("示例曲目、歌词与封面均为原创合成内容，仅作功能演示。\n所有线上音源均由你自行配置，请遵守当地法律与版权规定。")
+        Text(disclaimerText)
             .font(.system(size: 10.5, weight: .regular))
             .foregroundStyle(LXPalette.textTertiary)
             .multilineTextAlignment(.center)
             .lineSpacing(3)
             .frame(maxWidth: .infinity)
     }
+
+    private var disclaimerText: String {
+        var lines: [String] = []
+        if registry.isBuiltinSourceEnabled {
+            lines.append("示例曲目、歌词与封面均为原创合成内容，仅作功能演示。")
+        }
+        lines.append("所有线上音源均由你自行配置，请遵守当地法律与版权规定。")
+        return lines.joined(separator: "\n")
+    }
 }
 
-private struct QuickActionCard: View {
-    let title: String
-    let count: Int
-    let icon: String
-    let tint: Color
-    let action: () -> Void
+private struct HomeHeroSkeleton: View {
+    @State private var pulse = false
 
     var body: some View {
-        Button {
-            Haptic.light()
-            action()
-        } label: {
-            VStack(alignment: .leading, spacing: 10) {
-                ZStack {
-                    Circle()
-                        .fill(tint.opacity(0.16))
-                        .frame(width: 36, height: 36)
-                    Image(systemName: icon)
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(tint)
+        RoundedRectangle(cornerRadius: 32, style: .continuous)
+            .fill(LXPalette.card.opacity(0.52))
+            .frame(height: 356)
+            .overlay {
+                VStack(spacing: 10) {
+                    ProgressView()
+                        .tint(LXPalette.textSecondary)
+                    Text("正在更新为你推荐…")
+                        .font(LXFont.caption(11))
+                        .foregroundStyle(LXPalette.textSecondary)
                 }
-
-                Spacer(minLength: 2)
-
-                Text("\(count)")
-                    .font(LXFont.title(23))
-                    .foregroundStyle(LXPalette.textPrimary)
-                    .monospacedDigit()
-                    .contentTransition(.numericText())
-
-                Text(title)
-                    .font(LXFont.caption(11, weight: .medium))
-                    .foregroundStyle(LXPalette.textSecondary)
-                    .lineLimit(1)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(14)
-            .frame(height: 118)
-            .lxGlass(radius: 22)
-        }
-        .buttonStyle(PressableButtonStyle(scale: 0.97))
+            .overlay {
+                RoundedRectangle(cornerRadius: 32, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.8)
+            }
+            .opacity(pulse ? 0.6 : 0.95)
+            .onAppear {
+                withAnimation(.easeInOut(duration: 1.1).repeatForever(autoreverses: true)) {
+                    pulse = true
+                }
+            }
     }
 }

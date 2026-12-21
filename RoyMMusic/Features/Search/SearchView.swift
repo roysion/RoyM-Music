@@ -19,6 +19,10 @@ struct SearchView: View {
     @State private var searchToken = UUID()
     @State private var isFailuresExpanded = false
 
+    private var totalSearchedSourceCount: Int {
+        searchedSourceCount + (registry.isBuiltinSourceEnabled ? 1 : 0)
+    }
+
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
@@ -169,7 +173,9 @@ struct SearchView: View {
 
             sourceInfoCard
 
-            Text("提示：同时搜索全部已启用的线上音源与内置示例音源。同一首歌出现在多个音源时会自动合并，并在播放时自动切换备用源。")
+            Text(
+                "提示：同时搜索全部已启用的线上音源\(registry.isBuiltinSourceEnabled ? "与内置示例音源" : "")。同一首歌出现在多个音源时会自动合并，并在播放时自动切换备用源。"
+            )
                 .font(LXFont.caption(11))
                 .foregroundStyle(LXPalette.textTertiary)
                 .lineSpacing(4)
@@ -178,6 +184,7 @@ struct SearchView: View {
 
     private var sourceInfoCard: some View {
         let online = registry.onlineSourceCount
+        let demoEnabled = registry.isBuiltinSourceEnabled
         return VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 12) {
                 SourceIcon(symbol: "dot.radiowaves.left.and.right", tint: settings.settings.accent.primary, size: 44)
@@ -185,7 +192,11 @@ struct SearchView: View {
                     Text("跨音源搜索")
                         .font(LXFont.body(15, weight: .semibold))
                         .foregroundStyle(LXPalette.textPrimary)
-                    Text(online == 0 ? "当前仅内置示例音源可用" : "\(online) 个线上音源 + 内置示例音源")
+                    Text(
+                        online == 0
+                            ? (demoEnabled ? "当前仅内置示例音源可用" : "还没有可用音源")
+                            : (demoEnabled ? "\(online) 个线上音源 + 内置示例音源" : "\(online) 个线上音源")
+                    )
                         .font(LXFont.caption(12))
                         .foregroundStyle(LXPalette.textSecondary)
                 }
@@ -196,7 +207,7 @@ struct SearchView: View {
 
             HStack(alignment: .center, spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(online == 0 ? "还没有启用音源" : "JSON 线路状态")
+                    Text(online == 0 ? "还没有启用音源" : "线路状态")
                         .font(LXFont.caption(12, weight: .semibold))
                         .foregroundStyle(LXPalette.textPrimary)
                     Text(online == 0 ? "添加 JSON 音源或导入洛雪 JS 音源后即可搜索完整曲库" : routeSummary)
@@ -273,7 +284,9 @@ struct SearchView: View {
                 .padding(.vertical, 6)
                 .lxGlass(radius: 26)
 
-                Text("结果来自 \(searchedSourceCount + 1) 个音源（含内置示例音源），点击歌曲即可播放。")
+                Text(
+                    "结果来自 \(totalSearchedSourceCount) 个音源\(registry.isBuiltinSourceEnabled ? "（含内置示例音源）" : "")，点击歌曲即可播放。"
+                )
                     .font(LXFont.caption(11))
                     .foregroundStyle(LXPalette.textTertiary)
                     .frame(maxWidth: .infinity, alignment: .center)
@@ -288,7 +301,7 @@ struct SearchView: View {
                 Text(results.isEmpty ? "没有找到歌曲" : "找到 \(results.count) 首歌曲")
                     .font(LXFont.title(20))
                     .foregroundStyle(LXPalette.textPrimary)
-                Text("耗时 \(Int(elapsed * 1000)) ms · 已搜索 \(searchedSourceCount + 1) 个音源")
+                Text("耗时 \(Int(elapsed * 1000)) ms · 已搜索 \(totalSearchedSourceCount) 个音源")
                     .font(LXFont.caption(11))
                     .foregroundStyle(LXPalette.textTertiary)
             }
@@ -366,11 +379,21 @@ struct SearchView: View {
 
     @ViewBuilder
     private var emptyResults: some View {
-        if registry.onlineSourceCount == 0 {
+        let online = registry.onlineSourceCount
+        let demoEnabled = registry.isBuiltinSourceEnabled
+        if online == 0, !demoEnabled {
             EmptyStateView(
                 icon: "antenna.radiowaves.left.and.right",
-                title: "还没有线上音源",
-                message: "「\(query.lxTrimmed)」在示例音源中没有结果。添加 JSON 音源，或导入洛雪 JS 自定义源后，可以搜索更完整的曲库。",
+                title: "还没有可用音源",
+                message: "「\(query.lxTrimmed)」没有结果。添加 JSON 音源，或导入洛雪 JS 自定义源后，可以搜索更完整的曲库。",
+                actionTitle: "去添加音源",
+                action: { app.selectedTab = .sources }
+            )
+        } else if online == 0 {
+            EmptyStateView(
+                icon: "music.note.list",
+                title: "示例音源中没有结果",
+                message: "「\(query.lxTrimmed)」在内置示例音源中没有结果。添加 JSON 音源或导入洛雪 JS 自定义源后，可以搜索更完整的曲库。",
                 actionTitle: "去添加音源",
                 action: { app.selectedTab = .sources }
             )
@@ -386,7 +409,7 @@ struct SearchView: View {
             EmptyStateView(
                 icon: "magnifyingglass",
                 title: "没有找到「\(query.lxTrimmed)」",
-                message: "试试更短的关键词、歌手名，或检查已启用的音源与自定义脚本。内置示例音源也参与了本次搜索。",
+                message: "试试更短的关键词、歌手名，或检查已启用的音源与自定义脚本。\(demoEnabled ? "内置示例音源也参与了本次搜索。" : "")",
                 actionTitle: "再搜一次",
                 action: { scheduleSearch(query, debounce: 0) }
             )

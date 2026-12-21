@@ -12,6 +12,7 @@ struct RoyMMusicApp: App {
                 .environmentObject(app.settings)
                 .environmentObject(app.registry)
                 .environmentObject(app.lxSources)
+                .environmentObject(app.homeFeed)
                 .environmentObject(app.library)
                 .environmentObject(app.downloads)
                 .environmentObject(app.player)

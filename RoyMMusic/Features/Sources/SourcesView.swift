@@ -10,6 +10,7 @@ struct SourcesView: View {
     @State private var showAddLXSource = false
     @State private var showGuide = false
     @State private var pendingDeletion: MusicSourceConfig?
+    @State private var showBuiltinRemovalConfirm = false
 
     var body: some View {
         NavigationStack {
@@ -40,7 +41,11 @@ struct SourcesView: View {
                         }
                     }
 
-                    builtinCard
+                    if registry.isBuiltinSourceEnabled {
+                        builtinCard
+                    } else {
+                        restoreBuiltinCard
+                    }
 
                     Button {
                         Haptic.light()
@@ -104,6 +109,19 @@ struct SourcesView: View {
                 if let source = pendingDeletion {
                     Text("将删除「\(source.name)」的配置、线路和测速数据。已收藏或加入歌单的歌曲将无法从该音源播放。")
                 }
+            }
+            .alert(
+                "删除内置示例音源？",
+                isPresented: $showBuiltinRemovalConfirm
+            ) {
+                Button("删除示例音源", role: .destructive) {
+                    Haptic.light()
+                    registry.removeBuiltinSource()
+                    app.showToast("已删除内置示例音源", icon: "trash")
+                }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("删除后，示例曲目不再出现在搜索、首页推荐和歌单选择器中。已有收藏或歌单中的示例曲目仍会保留，可随时恢复。")
             }
             .task {
                 await registry.refreshHealth()
@@ -446,8 +464,58 @@ struct SourcesView: View {
 
                 HStack(spacing: 6) {
                     CapsuleTag(text: "8 首原创曲目", icon: "music.note", tint: LXPalette.success)
-                    CapsuleTag(text: "始终启用", icon: "checkmark.circle.fill", tint: LXPalette.success)
+                    CapsuleTag(text: "离线可用", icon: "wifi.slash", tint: LXPalette.success)
                 }
+            }
+
+            Spacer(minLength: 4)
+
+            Menu {
+                Button(role: .destructive) {
+                    showBuiltinRemovalConfirm = true
+                } label: {
+                    Label("删除示例音源", systemImage: "trash")
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(LXPalette.textTertiary)
+                    .frame(width: 30, height: 26)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("示例音源更多操作")
+        }
+        .padding(16)
+        .lxGlass(radius: 28)
+    }
+
+    private var restoreBuiltinCard: some View {
+        HStack(alignment: .top, spacing: 14) {
+            SourceIcon(symbol: "arrow.uturn.backward.circle", tint: LXPalette.textSecondary, size: 44)
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text("内置示例音源已删除")
+                    .font(LXFont.body(15, weight: .semibold))
+                    .foregroundStyle(LXPalette.textPrimary)
+                Text("示例曲目不再出现在搜索、首页推荐和歌单选择器中。")
+                    .font(LXFont.caption(12))
+                    .foregroundStyle(LXPalette.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Button {
+                    Haptic.light()
+                    registry.restoreBuiltinSource()
+                    app.showToast("已恢复内置示例音源", icon: "sparkles")
+                } label: {
+                    Label("恢复示例音源", systemImage: "arrow.uturn.backward")
+                        .font(LXFont.caption(12, weight: .semibold))
+                        .foregroundStyle(LXPalette.textPrimary)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(Capsule().fill(.ultraThinMaterial))
+                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.8))
+                }
+                .buttonStyle(PressableButtonStyle(scale: 0.96))
             }
 
             Spacer(minLength: 4)

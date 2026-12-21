@@ -5,6 +5,7 @@ import Combine
 final class UpdateManager: ObservableObject {
     @Published private(set) var prompt: AppUpdate?
     @Published private(set) var isDownloading = false
+    @Published private(set) var downloadProgress: Double = 0
     @Published private(set) var downloadError: String?
 
     private let currentVersionString: String
@@ -13,6 +14,7 @@ final class UpdateManager: ObservableObject {
     private let downloadSession: URLSession
     private var lastCheckAt: Date?
     private var isChecking = false
+    private var progressObservation: NSKeyValueObservation?
 
     private enum Keys {
         static let ignoredVersion = "roym.update.ignoredVersion"
@@ -120,10 +122,22 @@ final class UpdateManager: ObservableObject {
         guard let update = prompt, !isDownloading else { return }
         isDownloading = true
         downloadError = nil
-        defer { isDownloading = false }
+        downloadProgress = 0
+        var stagingURL: URL?
+        defer {
+            isDownloading = false
+            downloadProgress = 0
+            progressObservation?.invalidate()
+            progressObservation = nil
+            if let stagingURL {
+                try? FileManager.default.removeItem(at: stagingURL)
+            }
+        }
 
         do {
             let (temporaryURL, response) = try await downloadIPA(for: update)
+            stagingURL = temporaryURL
+            downloadProgress = 1
             guard let http = response as? HTTPURLResponse,
                   (200..<300).contains(http.statusCode) else {
                 throw UpdateManagerError.invalidResponse
@@ -134,6 +148,7 @@ final class UpdateManager: ObservableObject {
                 try FileManager.default.removeItem(at: destination)
             }
             try FileManager.default.moveItem(at: temporaryURL, to: destination)
+            stagingURL = nil
 
             do {
                 try SharePresenter.present(fileURL: destination)
@@ -172,7 +187,43 @@ final class UpdateManager: ObservableObject {
             forHTTPHeaderField: "User-Agent"
         )
         request.cachePolicy = .reloadIgnoringLocalCacheData
-        return try await downloadSession.download(for: request)
+
+        let stagingDirectory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("RoyMUpdateStaging", isDirectory: true)
+        try? FileManager.default.removeItem(at: stagingDirectory)
+        try FileManager.default.createDirectory(at: stagingDirectory, withIntermediateDirectories: true)
+        let stagingURL = stagingDirectory.appendingPathComponent("download.ipa")
+
+        return try await withCheckedThrowingContinuation { continuation in
+            let task = downloadSession.downloadTask(with: request) { location, response, error in
+                if let error {
+                    continuation.resume(throwing: error)
+                    return
+                }
+                guard let location, let response else {
+                    continuation.resume(throwing: UpdateManagerError.invalidResponse)
+                    return
+                }
+                do {
+                    try? FileManager.default.removeItem(at: stagingURL)
+                    try FileManager.default.moveItem(at: location, to: stagingURL)
+                    continuation.resume(returning: (stagingURL, response))
+                } catch {
+                    continuation.resume(throwing: error)
+                }
+            }
+            progressObservation = task.progress.observe(\.fractionCompleted, options: [.new]) { [weak self] progress, _ in
+                let value = progress.fractionCompleted
+                Task { @MainActor [weak self] in
+                    guard let self, self.isDownloading else { return }
+                    let clamped = min(max(value, 0), 1)
+                    if abs(clamped - self.downloadProgress) >= 0.005 {
+                        self.downloadProgress = clamped
+                    }
+                }
+            }
+            task.resume()
+        }
     }
 
     private func validateIPA(at url: URL) throws {

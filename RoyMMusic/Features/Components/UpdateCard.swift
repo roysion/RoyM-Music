@@ -20,6 +20,10 @@ struct UpdateCard: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
+            if updates.isDownloading {
+                progressRow
+            }
+
             actionRow
         }
         .padding(16)
@@ -27,6 +31,37 @@ struct UpdateCard: View {
         .lxGlass(radius: 30)
         .padding(.horizontal, 14)
         .accessibilityElement(children: .contain)
+    }
+
+    private var progressRow: some View {
+        let progress = min(max(updates.downloadProgress, 0), 1)
+        return VStack(alignment: .leading, spacing: 7) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("正在下载新版 IPA")
+                    .font(LXFont.caption(11, weight: .semibold))
+                    .foregroundStyle(LXPalette.textSecondary)
+                Spacer()
+                Text("\(Int((progress * 100).rounded()))%")
+                    .font(LXFont.caption(11, weight: .bold))
+                    .foregroundStyle(settings.settings.accent.primary)
+                    .monospacedDigit()
+                    .contentTransition(.numericText())
+            }
+
+            GeometryReader { proxy in
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(LXPalette.textTertiary.opacity(0.18))
+                    Capsule()
+                        .fill(settings.settings.accent.gradient)
+                        .frame(width: proxy.size.width * progress)
+                }
+            }
+            .frame(height: 6)
+            .animation(.easeOut(duration: 0.18), value: progress)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("正在下载新版 IPA \(Int((progress * 100).rounded()))%")
     }
 
     private var header: some View {

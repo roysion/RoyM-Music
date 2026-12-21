@@ -78,6 +78,42 @@ struct LXRegistrySmoke {
         }
         print("LX_REGISTRY_SEARCH_RESOLVE_OK \(liveTrack.title) -> \(liveResolved.url.absoluteString)")
 
+        let homeFeed = HomeFeedStore()
+        await homeFeed.refresh(registry: registry)
+        guard let hero = homeFeed.hero,
+              hero.kind == .remote,
+              !homeFeed.isDemoFallback,
+              !homeFeed.sections.isEmpty else {
+            throw RegistrySmokeError(
+                "Home feed did not update from the imported source: hero=\(String(describing: homeFeed.hero)) sections=\(homeFeed.sections.count)"
+            )
+        }
+        print(
+            "LX_HOME_FEED_OK hero=\(hero.title) sections=\(homeFeed.sections.map(\.title).joined(separator: ","))"
+        )
+
+        let demoRegistry = SourceRegistry()
+        let demoSearch = await demoRegistry.searchAll(query: "霓虹", limitPerSource: 2)
+        guard demoSearch.tracks.contains(where: { $0.kind == .demo }) else {
+            throw RegistrySmokeError("Demo source did not produce demo search results")
+        }
+        let originalSignature = demoRegistry.homeSourceSignature
+        demoRegistry.removeBuiltinSource()
+        guard !demoRegistry.isBuiltinSourceEnabled,
+              demoRegistry.homeSourceSignature != originalSignature else {
+            throw RegistrySmokeError("Removing the demo source did not change source state")
+        }
+        let afterRemoval = await demoRegistry.searchAll(query: "霓虹", limitPerSource: 2)
+        guard !afterRemoval.tracks.contains(where: { $0.kind == .demo }) else {
+            throw RegistrySmokeError("Removed demo source still produced demo search results")
+        }
+        let reloaded = SourceRegistry()
+        guard !reloaded.isBuiltinSourceEnabled else {
+            throw RegistrySmokeError("Demo source removal did not persist")
+        }
+        demoRegistry.restoreBuiltinSource()
+        print("LX_DEMO_SOURCE_DELETE_OK")
+
         registry.reset()
         manager.reset()
         print("LX_REGISTRY_SMOKE_OK \(resolved.url.absoluteString)")

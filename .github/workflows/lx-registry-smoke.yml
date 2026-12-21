@@ -44,6 +44,7 @@ jobs:
             RoyMMusic/Services/LXScriptRuntime.swift \
             RoyMMusic/Services/LXSourceManager.swift \
             RoyMMusic/Services/SourceRegistry.swift \
+            RoyMMusic/Services/HomeFeedStore.swift \
             Tests/LXRegistrySmoke.swift \
             -framework JavaScriptCore
           ./build/lx-registry-smoke
