@@ -1,7 +1,7 @@
 # RoyM音乐 (RoyMMusic)
 
 一款参考洛雪音乐使用体验、面向 iOS 17+ 的原生 SwiftUI 音乐播放器。  
-**自签名个人使用** · 多音源聚合 · 自动最优线路 · 原生硬解播放 · 歌词 · 歌单 · 离线下载 · 本地音乐
+**自签名个人使用** · 多音源聚合 · 自动最优线路 · 原生硬解播放 · 应用内更新 · 歌词 · 歌单 · 离线下载 · 本地音乐
 
 > RoyM音乐与洛雪音乐（LX Music）及其作者没有关联，也不是洛雪音乐的官方 iOS 版本。应用不内置任何第三方音乐接口或受版权保护的内容。
 
@@ -21,11 +21,12 @@ GitHub: [roysion/RoyM-Music](https://github.com/roysion/RoyM-Music) · [Actions]
 - **自动最优线路**：启动 / 手动测速，按延迟与失败历史排序；单次请求失败自动回退下一条线路；失败数据会持续参与后续排序。可关闭自动选路并手动指定优先线路。
 - **完整播放体验**：播放 / 暂停、上一首 / 下一首、进度拖动、随机、列表循环 / 单曲循环、队列管理、后台音频、锁屏控制与 Now Playing。
 - **原生硬解播放**：音频播放直接使用 AVFoundation / AVPlayer 原生链路，由系统按设备硬件能力解码 MP3、AAC、FLAC 等格式，不引入软件解码器或 JavaScript 播放器。
+- **应用内更新**：启动或回到前台时查询 GitHub 最新 Release；检测到新版本会自动弹出顶部悬浮卡片，可直接下载最新 IPA，下载完成后自动打开系统分享菜单，交给签名工具安装。
 - **歌词**：LRC 时间轴解析、逐行高亮、点击歌词跳转、翻译歌词展示（音源提供时）。
 - **音乐库**：收藏、歌单、最近播放、离线下载、本地音乐导入。本地音乐从「文件」App 选择音频，复制到应用文档目录后离线播放。
 - **下载**：把线上歌曲下载为本地文件；之后播放同一首歌时优先使用离线文件。
 - **外观**：系统 / 浅色 / 深色；六套主题色；自动跟随系统；设置与元数据本地持久化。
-- **隐私**：无账号、无广告、无第三方 SDK、无数据上报；网络请求只发往你配置的音源。
+- **隐私**：无账号、无广告、无第三方 SDK、无数据上报；网络请求只发往你配置的音源与公开的 GitHub Releases 更新接口。
 
 ## 界面结构
 
@@ -65,14 +66,14 @@ git push origin main
 先等 `iOS CI Build` 通过，再推版本标签：
 
 ```bash
-git tag v1.0.0
-git push origin v1.0.0
+git tag v1.1.0
+git push origin v1.1.0
 ```
 
 工作流会在 GitHub 上完成：
 
-1. 用 Runner 自带的 Xcode 归档 `RoyMMusic.xcodeproj`（`MARKETING_VERSION` 取自标签，例如 `v1.0.0` → `1.0.0`）。
-2. 将设备版 `.app` 打包为 `RoyM-Music-1.0.0-unsigned.ipa`。
+1. 用 Runner 自带的 Xcode 归档 `RoyMMusic.xcodeproj`（`MARKETING_VERSION` 取自标签，例如 `v1.1.0` → `1.1.0`）。
+2. 将设备版 `.app` 打包为 `RoyM-Music-1.1.0-unsigned.ipa`。
 3. 生成 SHA-256 校验文件。
 4. 在 GitHub Releases 中发布，并把 IPA 与校验文件作为附件。
 5. 每次构建同时上传 Actions Artifact，方便在 Release 之前下载测试。
@@ -118,6 +119,29 @@ git push origin v1.0.0
 5. 设置中可切换深浅色与主题色；音质、下载、重置等功能都在设置中。
 
 内置示例曲目、歌词和封面全部是本项目生成的无版权演示内容，来源与生成方式见 `RoyMMusic/Resources/Demo/ATTRIBUTION.md`。
+
+## 应用内更新
+
+从 **v1.1.0** 开始，应用会在启动时以及从后台回到前台时查询 GitHub 上的最新 Release（前台检查最多每 15 分钟一次）：
+
+1. 请求 `https://api.github.com/repos/roysion/RoyM-Music/releases/latest`；
+2. 忽略 Draft、Pre-release 以及没有 `.ipa` 附件的版本；
+3. 将最新 tag 与当前 `CFBundleShortVersionString` 做语义版本比较；
+4. 如果存在更新，在页面顶部弹出悬浮卡片。
+
+卡片操作：
+
+- **下载新版 IPA**：下载该 Release 中的未签名 IPA（优先选择文件名含 `unsigned` 的附件），校验文件头后自动打开系统分享菜单；可以在分享菜单中选择签名工具，由它重新签名并安装。
+- **稍后**：24 小时内不再提示同一个版本。
+- **⋮ → 查看更新说明**：打开 GitHub Release 页面。
+- **⋮ → 忽略此版本**：该版本不再自动提示，后续新版本仍会提示。
+
+限制：
+
+- 应用只能下载与分享 IPA，不能自行安装。iOS 不允许第三方 App 替换自身，未签名 IPA 仍需要你的 Apple ID 和签名工具重新签名。
+- App 被完全关闭时不会在后台弹窗；只会在下次启动或回到前台时检查。
+- 更新检查使用匿名 GitHub API，受匿名请求频率限制，应用内已做节流。
+- 更新检查代码从 v1.1.0 起才存在；更早的 v1.0.0 不会自动提示升级。
 
 ## 添加自己的音源
 
@@ -243,19 +267,22 @@ docs/             音源格式文档
 - 下载不展示百分比进度，只显示“下载中 / 已下载”。
 - 没有 iCloud 同步或跨设备同步。
 - 未实现洛雪的应用内歌单导入、Scheme URL、音源脚本更新提醒等外围功能。
+- 应用内更新只能检测、下载并分享 IPA，不能自行安装；需要自行重新签名。
+- App 完全退出后无法弹出更新提示，只能在下一次启动或回到前台时检查。
+- v1.0.0 还没有更新检查代码；该功能从 v1.1.0 开始生效。
 
 ## 验证状态
 
 本工程最初在 **Linux（无 Xcode）** 环境中编写，现已通过 GitHub Actions 在 macOS / Xcode 上实际编译：
 
-- 已通过 Swift 5.9 语法解析检查全部 45 个 Swift 文件；
+- 已通过 Swift 5.9 语法解析检查全部 49 个 Swift 文件；
 - 已对 Models / Core / Services 全部非界面层代码做类型检查（包括音源选路、搜索、下载、本地导入、`PlaybackController` 与 `AppModel`；SwiftUI / UIKit / Combine / AVFoundation / MediaPlayer 使用自建的最小桩模块）；
 - GitHub Actions 的 `iOS CI Build` 在 macOS arm64 Runner、Xcode 26.6、iOS Simulator 26.5 SDK 上，以 iOS 17.0 为部署目标完成完整 Debug 编译（包含全部 SwiftUI 视图）；
-- 已编译并运行独立的 Swift 逻辑测试，覆盖音源 JSON 解析与校验、请求模板与 URL 编码、LRC 解析、内置示例搜索、跨音源身份合并；
+- 已编译并运行独立的 Swift 逻辑测试，覆盖音源 JSON 解析与校验、请求模板与 URL 编码、LRC 解析、内置示例搜索、跨音源身份合并、更新版本比较与 GitHub Release 解析；
 - `project.pbxproj` 已生成并通过 `npm xcode` 解析器检查；
 - 参考音源服务的搜索、配置、歌词、封面、流媒体 Range 请求、两条线路均已用 `curl` 实测；
 - 音频时长、封面分辨率与 App Icon 透明度已用 ffmpeg / ImageMagick 检查；
-- **尚未在真机上运行验证，也没有做性能、后台播放或锁屏控制的真机测试。**
+- **尚未在真机上运行验证，也没有做性能、后台播放、锁屏控制、更新卡片、IPA 下载或分享菜单运行时的真机测试。**
 
 可在 [GitHub Actions](https://github.com/roysion/RoyM-Music/actions) 查看每次编译记录。如果本地 Xcode 出现与 CI 不同的编译或链接问题，请附上具体报错继续排查。
 
