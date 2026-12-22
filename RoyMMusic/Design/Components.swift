@@ -383,12 +383,16 @@ struct PlayingIndicator: View {
     let isPlaying: Bool
     @EnvironmentObject private var settings: SettingsStore
 
+    private var shouldAnimate: Bool {
+        isPlaying && !ProcessInfo.processInfo.arguments.contains("-uiTestsDisableAnimations")
+    }
+
     var body: some View {
-        TimelineView(.animation(minimumInterval: 0.16, paused: !isPlaying)) { context in
+        TimelineView(.animation(minimumInterval: 0.16, paused: !shouldAnimate)) { context in
             let time = context.date.timeIntervalSinceReferenceDate
             HStack(alignment: .bottom, spacing: 2.5) {
                 ForEach(0..<3, id: \.self) { index in
-                    let phase = isPlaying
+                    let phase = shouldAnimate
                         ? (sin(time * 4.2 + Double(index) * 1.35) + 1) / 2
                         : 0.25
                     Capsule()

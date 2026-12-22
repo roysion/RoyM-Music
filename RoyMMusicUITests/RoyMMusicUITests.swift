@@ -81,6 +81,14 @@ final class RoyMMusicUITests: XCTestCase {
             XCTAssertTrue(waitUntil(timeout: 5) { toggled.isEnabled }, "播放控制应保持可操作")
         }
 
+        // Leave playback paused so the player clock / Home playing indicator do
+        // not keep the app busy while the remaining assertions run.
+        let pause = app.buttons["暂停"].firstMatch
+        if pause.exists {
+            pause.tap()
+            _ = app.buttons["播放"].firstMatch.waitForExistence(timeout: 10)
+        }
+
         // EdgeSwipeBack is a UIScreenEdgePanGestureRecognizer on the left
         // screen edge; a fast drag from that edge must dismiss the player.
         let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.55))
