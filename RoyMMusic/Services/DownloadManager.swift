@@ -193,6 +193,57 @@ final class DownloadManager: ObservableObject {
         try await waitForCompletion(key)
     }
 
+    /// Downloads the requested remote tracks sequentially using the regular
+    /// `download(_:)` path. Already downloaded/downloading items are skipped.
+    /// Pausing a transfer leaves the batch waiting on that item, matching the
+    /// behaviour of the single-download API.
+    func downloadBatch(_ tracks: [Track]) async -> BatchDownloadResult {
+        var result = BatchDownloadResult()
+        var seen = Set<String>()
+
+        for track in tracks {
+            if Task.isCancelled {
+                result.isCancelled = true
+                break
+            }
+            guard seen.insert(track.identityKey).inserted else { continue }
+            guard track.kind == .remote else {
+                result.unsupported += 1
+                continue
+            }
+            if isDownloaded(track) {
+                result.skippedDownloaded += 1
+                continue
+            }
+            if isDownloading(track) {
+                result.skippedDownloading += 1
+                continue
+            }
+
+            do {
+                try await download(track)
+                result.completed.append(track)
+            } catch let error as DownloadError {
+                switch error {
+                case .alreadyDownloaded:
+                    result.skippedDownloaded += 1
+                case .alreadyDownloading:
+                    result.skippedDownloading += 1
+                case .notDownloadable:
+                    result.unsupported += 1
+                case .badResponse:
+                    result.failed.append("《\(track.title)》：\(error.localizedDescription)")
+                }
+            } catch is CancellationError {
+                result.isCancelled = true
+                break
+            } catch {
+                result.failed.append("《\(track.title)》：\(error.localizedDescription)")
+            }
+        }
+        return result
+    }
+
     /// Pause the transfer, saving URLSession resume data when the system provides
     /// it. The task is cancelled, so the current `download(_:)` call stays pending
     /// until the user resumes (or the caller task is cancelled).

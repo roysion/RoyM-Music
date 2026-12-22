@@ -98,12 +98,12 @@ enum LXFont {
     }
 
     static func caption(_ size: CGFloat = 12, weight: Font.Weight = .medium) -> Font {
-        .system(size: scaled(size, style: .caption), weight: weight)
+        .system(size: scaled(size, style: .caption1), weight: weight)
     }
 
     static func mono(_ size: CGFloat = 12) -> Font {
         .system(
-            size: scaled(size, style: .caption),
+            size: scaled(size, style: .caption1),
             weight: .regular,
             design: .monospaced
         )

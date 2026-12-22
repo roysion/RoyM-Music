@@ -546,7 +546,7 @@ struct LyricsPane: View {
 
     private func lyricsView(_ lyrics: ParsedLyrics) -> some View {
         let active = activeIndex
-        GeometryReader { outer in
+        return GeometryReader { outer in
             ZStack {
                 // A mask also clips hit testing, so the faded top/bottom of the
                 // scroll view gets this full-pane backstop underneath it. A
