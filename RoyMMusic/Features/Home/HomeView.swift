@@ -407,9 +407,15 @@ struct HomeView: View {
                             CapsuleTag(text: "今日精选", icon: "sparkles", tint: .white, filled: true)
                             Spacer()
                             if homeFeed.isLoading {
-                                ProgressView()
-                                    .tint(.white)
-                                    .scaleEffect(0.78)
+                                if ProcessInfo.processInfo.arguments.contains("-uiTestsDisableAnimations") {
+                                    Image(systemName: "sparkles")
+                                        .font(.system(size: 16, weight: .semibold))
+                                        .foregroundStyle(Color.white.opacity(0.7))
+                                } else {
+                                    ProgressView()
+                                        .tint(.white)
+                                        .scaleEffect(0.78)
+                                }
                             } else {
                                 Image(systemName: "waveform")
                                     .font(.system(size: 18, weight: .semibold))
@@ -677,8 +683,13 @@ struct HomeView: View {
 
             if isPreparingQueue {
                 HStack(spacing: 7) {
-                    ProgressView()
-                        .controlSize(.mini)
+                    if ProcessInfo.processInfo.arguments.contains("-uiTestsDisableAnimations") {
+                        Image(systemName: "sparkles")
+                            .font(.system(size: 11, weight: .semibold))
+                    } else {
+                        ProgressView()
+                            .controlSize(.mini)
+                    }
                     Text("正在准备完整歌单…")
                         .font(LXFont.caption(11))
                         .foregroundStyle(LXPalette.textTertiary)
@@ -766,8 +777,13 @@ struct HomeView: View {
 
             if homeFeed.isLoadingCategories {
                 HStack(spacing: 8) {
-                    ProgressView()
-                        .controlSize(.small)
+                    if ProcessInfo.processInfo.arguments.contains("-uiTestsDisableAnimations") {
+                        Image(systemName: "sparkles")
+                            .font(.system(size: 12, weight: .semibold))
+                    } else {
+                        ProgressView()
+                            .controlSize(.small)
+                    }
                     Text("正在加载更多分类推荐…")
                         .font(LXFont.caption(12))
                         .foregroundStyle(LXPalette.textSecondary)
