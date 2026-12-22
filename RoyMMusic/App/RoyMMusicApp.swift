@@ -1,8 +1,28 @@
 import SwiftUI
+import UIKit
+
+/// Receives the completion handler for background download session events.
+/// The download coordinator picks the handler up from the shared bridge and
+/// calls it after all persisted transfers/files have been processed.
+@MainActor
+final class AppDelegate: NSObject, UIApplicationDelegate {
+    func application(
+        _ application: UIApplication,
+        handleEventsForBackgroundURLSession identifier: String,
+        completionHandler: @escaping () -> Void
+    ) {
+        guard identifier == DownloadSessionConfig.backgroundIdentifier else {
+            completionHandler()
+            return
+        }
+        BackgroundDownloadEventBridge.shared.storeCompletionHandler(completionHandler)
+    }
+}
 
 @main
 @MainActor
 struct RoyMMusicApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var app = AppModel()
 
     var body: some Scene {

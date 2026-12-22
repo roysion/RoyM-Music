@@ -96,6 +96,12 @@ struct RootView: View {
                 .environmentObject(app.lyrics)
                 .preferredColorScheme(.dark)
         }
+        .fullScreenCover(isPresented: onboardingBinding) {
+            OnboardingView {
+                settings.settings.onboardingCompleted = true
+            }
+            .environmentObject(settings)
+        }
         .tint(settings.settings.accent.primary)
         .preferredColorScheme(settings.settings.appearance.colorScheme)
         .task {
@@ -117,6 +123,19 @@ struct RootView: View {
                 await registry.refreshHealth()
             }
         }
+    }
+
+    /// First-run onboarding is driven directly by the persisted flag so that
+    /// resetting all data (which sets `onboardingCompleted` back to false) shows
+    /// it again. Dismissing the cover also marks it complete.
+    private var onboardingBinding: Binding<Bool> {
+        Binding(
+            get: { !settings.settings.onboardingCompleted },
+            set: { isPresented in
+                guard !isPresented else { return }
+                settings.settings.onboardingCompleted = true
+            }
+        )
     }
 
     private var bottomDock: some View {

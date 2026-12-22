@@ -13,13 +13,114 @@ struct LXScriptItem: Identifiable {
     var state: LXScriptState = .idle
     var declarations: [LXPlatform: LXDeclaredSource] = [:]
     var lastPlaybackError: String?
+    /// Result of the most recent initialization in this process. Disk records
+    /// intentionally keep their existing shape; this is refreshed whenever a
+    /// script is initialized or initialized by an import.
+    var lastInitialization: LXScriptInitializationResult?
 
     var id: UUID { record.id }
+
+    var supportedPlatformSupports: [LXScriptPlatformSupport] {
+        LXPlatform.allCases.compactMap { platform in
+            guard let declaration = declarations[platform], declaration.supportsMusicURL else {
+                return nil
+            }
+            return LXScriptPlatformSupport(
+                platform: platform,
+                name: declaration.name,
+                qualities: declaration.qualities
+            )
+        }
+    }
+
+    var supportedPlatforms: [LXPlatform] {
+        supportedPlatformSupports.map { $0.platform }
+    }
+
+    var scriptByteCount: Int {
+        record.rawScript.utf8.count
+    }
+
+    var scriptSizeLabel: String {
+        Int64(scriptByteCount).lxByteCount
+    }
 }
 
 struct LXSourceSearchOutcome: Sendable {
     let candidates: [TrackCandidate]
     let failures: [SourceFailure]
+}
+
+struct LXScriptPlatformSupport: Identifiable, Hashable {
+    let platform: LXPlatform
+    let name: String?
+    let qualities: [AudioQuality]
+
+    var id: LXPlatform { platform }
+
+    var qualityLabel: String {
+        qualities.map { $0.shortLabel }.joined(separator: "/")
+    }
+}
+
+struct LXScriptInitializationResult: Equatable {
+    let date: Date
+    let succeeded: Bool
+    let message: String?
+}
+
+/// Everything the importer needs to show a confirmation step before a JS
+/// source is committed. Producing a preview validates the script and runs it
+/// in a throwaway runtime; nothing is saved or enabled until confirmation.
+struct LXScriptImportPreview: Identifiable {
+    let id = UUID()
+    let metadata: LXScriptMetadata
+    let scriptByteCount: Int
+    let sourceLabel: String
+    let sourceURL: String?
+    let rawScript: String
+    let platforms: [LXScriptPlatformSupport]
+    let warnings: [String]
+    let replacesExistingScript: Bool
+
+    var scriptSizeLabel: String {
+        Int64(scriptByteCount).lxByteCount
+    }
+
+    var platformSummary: String {
+        guard !platforms.isEmpty else { return "未声明可用平台" }
+        return platforms
+            .map { "\($0.platform.shortTitle)（\($0.qualityLabel)）" }
+            .joined(separator: "、")
+    }
+}
+
+struct LXScriptImportRequest: Identifiable {
+    let id = UUID()
+    let label: String
+    let text: String
+    let sourceURL: String?
+}
+
+struct LXScriptBatchImportSummary {
+    struct Entry: Identifiable {
+        let id = UUID()
+        let label: String
+        let name: String?
+        let version: String?
+        let succeeded: Bool
+        let message: String?
+    }
+
+    let entries: [Entry]
+
+    var succeededCount: Int {
+        entries.filter { $0.succeeded }.count
+    }
+
+    var failedCount: Int {
+        entries.count - succeededCount
+    }
 }
 
 enum LXImportError: LocalizedError {
@@ -61,7 +162,7 @@ final class LXSourceManager: ObservableObject {
     private var initTasks: [UUID: Task<Void, Never>] = [:]
     private var initTokens: [UUID: UUID] = [:]
 
-    private static let maxScriptBytes = 2_000_000
+    nonisolated static let maxScriptBytes = 2_000_000
 
     init() {
         if let records = DiskStore.load([LXScriptRecord].self, from: "lx-sources.json") {
@@ -211,10 +312,20 @@ final class LXSourceManager: ObservableObject {
             case .success(let declarations):
                 self.items[currentIndex].declarations = declarations
                 self.items[currentIndex].state = .ready
+                self.items[currentIndex].lastInitialization = LXScriptInitializationResult(
+                    date: Date(),
+                    succeeded: true,
+                    message: nil
+                )
             case .failure(let error):
                 self.runtimes.removeValue(forKey: id)?.dispose()
                 self.items[currentIndex].declarations = [:]
                 self.items[currentIndex].state = .failed(error.localizedDescription)
+                self.items[currentIndex].lastInitialization = LXScriptInitializationResult(
+                    date: Date(),
+                    succeeded: false,
+                    message: error.localizedDescription
+                )
             }
         }
         initTasks[id] = task
@@ -234,6 +345,25 @@ final class LXSourceManager: ObservableObject {
     // MARK: - Import
 
     func importScript(from url: URL) async throws -> LXScriptRecord {
+        let text = try await downloadScript(from: url)
+        return try await importScript(text: text, sourceURL: url.absoluteString)
+    }
+
+    /// Downloads and validates a remote script without committing it, so the
+    /// UI can preview metadata and platform declarations before confirmation.
+    func previewScript(from url: URL) async throws -> LXScriptImportPreview {
+        let text = try await downloadScript(from: url)
+        let label = url.lastPathComponent.isEmpty
+            ? (url.host ?? url.absoluteString)
+            : url.lastPathComponent
+        return try await previewScript(
+            text: text,
+            sourceLabel: label,
+            sourceURL: url.absoluteString
+        )
+    }
+
+    private func downloadScript(from url: URL) async throws -> String {
         guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else {
             throw LXImportError.invalidURL
         }
@@ -260,25 +390,12 @@ final class LXSourceManager: ObservableObject {
         guard let text = String(data: data, encoding: .utf8) else {
             throw LXImportError.invalidText
         }
-        return try await importScript(text: text, sourceURL: url.absoluteString)
+        return text
     }
 
     func importScript(text: String, sourceURL: String? = nil) async throws -> LXScriptRecord {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else {
-            throw LXImportError.emptyScript
-        }
-        guard text.utf8.count <= Self.maxScriptBytes else {
-            throw LXImportError.tooLarge
-        }
-        if trimmed.hasPrefix("{") || trimmed.hasPrefix("["),
-           let data = trimmed.data(using: .utf8),
-           (try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])) != nil {
-            throw LXImportError.looksLikeJSON
-        }
-        guard let metadata = Self.parseMetadata(from: text) else {
-            throw LXImportError.missingMetadata
-        }
+        let validated = try Self.validateScript(text)
+        let metadata = validated.metadata
 
         var record = LXScriptRecord(
             metadata: metadata,
@@ -296,6 +413,11 @@ final class LXSourceManager: ObservableObject {
             throw error
         }
 
+        let initialization = LXScriptInitializationResult(
+            date: Date(),
+            succeeded: true,
+            message: nil
+        )
         if let existingIndex = items.firstIndex(where: { $0.record.metadata.name == metadata.name }) {
             let existingID = items[existingIndex].id
             discardRuntime(for: existingID)
@@ -307,13 +429,15 @@ final class LXSourceManager: ObservableObject {
             items[existingIndex].state = .ready
             items[existingIndex].declarations = declarations
             items[existingIndex].lastPlaybackError = nil
+            items[existingIndex].lastInitialization = initialization
         } else {
             runtimes[record.id] = runtime
             items.append(
                 LXScriptItem(
                     record: record,
                     state: .ready,
-                    declarations: declarations
+                    declarations: declarations,
+                    lastInitialization: initialization
                 )
             )
         }
@@ -321,7 +445,153 @@ final class LXSourceManager: ObservableObject {
         return record
     }
 
-    private static func parseMetadata(from script: String) -> LXScriptMetadata? {
+    /// Validates, initializes and describes a script without persisting it.
+    /// The caller must explicitly confirm (for example by calling
+    /// `importScript(text:sourceURL:)`) before the source is enabled.
+    func previewScript(
+        text: String,
+        sourceLabel: String,
+        sourceURL: String? = nil,
+        fileName: String? = nil
+    ) async throws -> LXScriptImportPreview {
+        let validated = try Self.validateScript(text)
+        let metadata = validated.metadata
+        var warnings: [String] = []
+
+        if !validated.hadVersion {
+            warnings.append("脚本未声明 @version，将使用默认版本 1.0.0。")
+        }
+        if let fileName {
+            let lowercased = fileName.lowercased()
+            if !lowercased.hasSuffix(".js") {
+                warnings.append("所选文件「\(fileName)」的扩展名不是 .js，请确认它是洛雪 JS 自定义源脚本。")
+            }
+        }
+        if validated.byteCount > (Self.maxScriptBytes * 3) / 4 {
+            warnings.append("脚本大小接近 2 MB 上限，过大可能影响初始化速度。")
+        }
+        if items.contains(where: { $0.record.metadata.name == metadata.name }) {
+            warnings.append(
+                "已存在同名脚本「\(metadata.name)」；确认导入会替换原脚本，并保留原有启用状态与导入时间。"
+            )
+        }
+
+        let record = LXScriptRecord(
+            metadata: metadata,
+            rawScript: text,
+            enabled: true,
+            addedAt: Date(),
+            sourceURL: sourceURL
+        )
+        let runtime = LXScriptRuntime(record: record)
+        let declarations: [LXPlatform: LXDeclaredSource]
+        do {
+            declarations = try await runtime.initialize()
+        } catch {
+            runtime.dispose()
+            throw error
+        }
+        runtime.dispose()
+
+        let platforms = Self.platformSupports(from: declarations)
+        if platforms.isEmpty {
+            warnings.append("脚本没有声明可用的 musicUrl 平台，导入后无法解析播放地址。")
+        }
+
+        return LXScriptImportPreview(
+            metadata: metadata,
+            scriptByteCount: validated.byteCount,
+            sourceLabel: sourceLabel,
+            sourceURL: sourceURL,
+            rawScript: text,
+            platforms: platforms,
+            warnings: warnings,
+            replacesExistingScript: items.contains(where: { $0.record.metadata.name == metadata.name })
+        )
+    }
+
+    /// Imports the given scripts one after another. Every script goes through
+    /// the same validation and initialization as a manual import; failures do
+    /// not stop the remaining scripts.
+    func importScripts(_ requests: [LXScriptImportRequest]) async -> LXScriptBatchImportSummary {
+        var entries: [LXScriptBatchImportSummary.Entry] = []
+        for request in requests {
+            do {
+                let record = try await importScript(
+                    text: request.text,
+                    sourceURL: request.sourceURL
+                )
+                entries.append(
+                    LXScriptBatchImportSummary.Entry(
+                        label: request.label,
+                        name: record.metadata.name,
+                        version: record.metadata.version,
+                        succeeded: true,
+                        message: nil
+                    )
+                )
+            } catch {
+                entries.append(
+                    LXScriptBatchImportSummary.Entry(
+                        label: request.label,
+                        name: nil,
+                        version: nil,
+                        succeeded: false,
+                        message: error.localizedDescription
+                    )
+                )
+            }
+        }
+        return LXScriptBatchImportSummary(entries: entries)
+    }
+
+    private struct ValidatedScript {
+        let metadata: LXScriptMetadata
+        let hadVersion: Bool
+        let byteCount: Int
+    }
+
+    private static func validateScript(_ text: String) throws -> ValidatedScript {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            throw LXImportError.emptyScript
+        }
+        guard text.utf8.count <= Self.maxScriptBytes else {
+            throw LXImportError.tooLarge
+        }
+        if trimmed.hasPrefix("{") || trimmed.hasPrefix("["),
+           let data = trimmed.data(using: .utf8),
+           (try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])) != nil {
+            throw LXImportError.looksLikeJSON
+        }
+        guard let analysis = Self.metadataAnalysis(from: text) else {
+            throw LXImportError.missingMetadata
+        }
+        return ValidatedScript(
+            metadata: analysis.metadata,
+            hadVersion: analysis.hadVersion,
+            byteCount: text.utf8.count
+        )
+    }
+
+    private static func platformSupports(
+        from declarations: [LXPlatform: LXDeclaredSource]
+    ) -> [LXScriptPlatformSupport] {
+        LXPlatform.allCases.compactMap { platform in
+            guard let declaration = declarations[platform], declaration.supportsMusicURL else {
+                return nil
+            }
+            return LXScriptPlatformSupport(
+                platform: platform,
+                name: declaration.name,
+                qualities: declaration.qualities
+            )
+        }
+    }
+
+    private static func metadataAnalysis(
+        from script: String
+    ) -> (metadata: LXScriptMetadata, hadVersion: Bool)? {
         let metadataSource = script.hasPrefix("\u{FEFF}") ? String(script.dropFirst()) : script
         let lines = metadataSource.components(separatedBy: .newlines)
         var values: [String: String] = [:]
@@ -349,14 +619,16 @@ final class LXSourceManager: ObservableObject {
             }
         }
         guard let name = values["name"], !name.isEmpty else { return nil }
-        let version = values["version"].flatMap { $0.isEmpty ? nil : $0 } ?? "1.0.0"
-        return LXScriptMetadata(
+        let declaredVersion = values["version"].flatMap { $0.isEmpty ? nil : $0 }
+        let version = declaredVersion ?? "1.0.0"
+        let metadata = LXScriptMetadata(
             name: name,
             description: values["description"] ?? "",
             version: version,
             author: values["author"] ?? "",
             homepage: values["homepage"] ?? ""
         )
+        return (metadata, declaredVersion != nil)
     }
 
     private static func metadataValue(in comment: String, key: String) -> String? {

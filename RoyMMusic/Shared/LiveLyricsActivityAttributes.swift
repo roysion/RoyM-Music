@@ -28,6 +28,30 @@ struct LiveLyricsAttributes: ActivityAttributes, Sendable {
         /// Timestamp of the update. Not required for rendering today, but it
         /// gives the extension (and future stale handling) a wall-clock anchor.
         var updatedAt: Date
+        /// Optional encoded track artwork (PNG/JPEG). The widget extension
+        /// prefers this over its built-in RoyM default art when present; older
+        /// app builds simply omit it and the brand fallback is shown.
+        var artworkData: Data?
+
+        init(
+            trackTitle: String,
+            artist: String,
+            currentLine: String,
+            nextLine: String,
+            progress: Double? = nil,
+            isPlaying: Bool,
+            updatedAt: Date,
+            artworkData: Data? = nil
+        ) {
+            self.trackTitle = trackTitle
+            self.artist = artist
+            self.currentLine = currentLine
+            self.nextLine = nextLine
+            self.progress = progress
+            self.isPlaying = isPlaying
+            self.updatedAt = updatedAt
+            self.artworkData = artworkData
+        }
     }
 
     /// Fixed for the lifetime of one Live Activity. A new activity is started

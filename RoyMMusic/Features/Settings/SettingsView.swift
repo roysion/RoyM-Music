@@ -18,6 +18,7 @@ struct SettingsView: View {
     @State private var showWorkbench = false
     @State private var showSavePresetAlert = false
     @State private var presetName = ""
+    @State private var showOnboarding = false
 
     private var version: String {
         let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.7.0"
@@ -34,10 +35,12 @@ struct SettingsView: View {
                     topBar
                     banner
                     playbackSection
+                    gestureSection
                     appearanceSection
                     lyricsSection
                     audioSection
                     storageSection
+                    downloadsSection
                     dataSection
                     aboutSection
                     footer
@@ -54,6 +57,13 @@ struct SettingsView: View {
         }
         .sheet(isPresented: $showLegal) {
             UsageStatementView()
+        }
+        .fullScreenCover(isPresented: $showOnboarding) {
+            OnboardingView(isReview: true) {
+                settings.settings.onboardingCompleted = true
+                showOnboarding = false
+            }
+            .environmentObject(settings)
         }
         .confirmationDialog(
             "重置所有数据？",
@@ -194,6 +204,58 @@ struct SettingsView: View {
                         .labelsHidden()
                         .tint(settings.settings.accent.primary)
                         .accessibilityLabel("自动最优线路")
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 6)
+            .lxGlass(radius: 26)
+        }
+    }
+
+    // MARK: - Player gestures
+
+    private var gestureSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            sectionTitle("播放器手势")
+            VStack(spacing: 0) {
+                SettingRow(
+                    icon: "arrow.left",
+                    tint: Color(hex: "#F59E0B"),
+                    title: "边缘右滑返回",
+                    subtitle: "从屏幕左缘向右滑动，收起正在播放页"
+                ) {
+                    Toggle("", isOn: $settings.settings.playerEdgeSwipeBackEnabled)
+                        .labelsHidden()
+                        .tint(settings.settings.accent.primary)
+                        .accessibilityLabel("边缘右滑返回")
+                }
+
+                divider
+
+                SettingRow(
+                    icon: "arrow.up.arrow.down",
+                    tint: Color(hex: "#F59E0B"),
+                    title: "上下滑动切歌",
+                    subtitle: "在播放页纵向滑动，切换上一首或下一首"
+                ) {
+                    Toggle("", isOn: $settings.settings.playerVerticalSwipeEnabled)
+                        .labelsHidden()
+                        .tint(settings.settings.accent.primary)
+                        .accessibilityLabel("上下滑动切歌")
+                }
+
+                divider
+
+                SettingRow(
+                    icon: "chevron.down",
+                    tint: Color(hex: "#F59E0B"),
+                    title: "下滑收起播放器",
+                    subtitle: "在播放页向下拖动，收起完整播放器"
+                ) {
+                    Toggle("", isOn: $settings.settings.playerSwipeDownToDismissEnabled)
+                        .labelsHidden()
+                        .tint(settings.settings.accent.primary)
+                        .accessibilityLabel("下滑收起播放器")
                 }
             }
             .padding(.horizontal, 16)
@@ -973,6 +1035,65 @@ struct SettingsView: View {
         }
     }
 
+    // MARK: - Downloads
+
+    private var downloadsSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            sectionTitle("下载")
+            VStack(spacing: 0) {
+                SettingRow(
+                    icon: "arrow.down.to.line",
+                    tint: Color(hex: "#34D399"),
+                    title: "后台下载",
+                    subtitle: "离开应用后继续下载队列，返回时可接着查看进度"
+                ) {
+                    Toggle("", isOn: $settings.settings.backgroundDownloadsEnabled)
+                        .labelsHidden()
+                        .tint(settings.settings.accent.primary)
+                        .accessibilityLabel("后台下载")
+                }
+
+                divider
+
+                SettingRow(
+                    icon: "wifi",
+                    tint: Color(hex: "#34D399"),
+                    title: "仅 Wi-Fi 下载",
+                    subtitle: "使用蜂窝网络时暂停下载，避免消耗流量"
+                ) {
+                    Toggle("", isOn: $settings.settings.downloadsWiFiOnly)
+                        .labelsHidden()
+                        .tint(settings.settings.accent.primary)
+                        .accessibilityLabel("仅 Wi-Fi 下载")
+                }
+
+                divider
+
+                SettingRow(
+                    icon: "bell.badge.fill",
+                    tint: Color(hex: "#34D399"),
+                    title: "下载完成通知",
+                    subtitle: "离线下载完成后发送本地通知"
+                ) {
+                    Toggle("", isOn: $settings.settings.downloadNotificationsEnabled)
+                        .labelsHidden()
+                        .tint(settings.settings.accent.primary)
+                        .accessibilityLabel("下载完成通知")
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 6)
+            .lxGlass(radius: 26)
+
+            Text("后台下载与完成通知受系统授权与网络状态影响，修改后对新下载任务生效。")
+                .font(LXFont.caption(10.5))
+                .foregroundStyle(LXPalette.textTertiary)
+                .lineSpacing(2)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 4)
+        }
+    }
+
     // MARK: - Data
 
     private var dataSection: some View {
@@ -1009,6 +1130,25 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 10) {
             sectionTitle("关于")
             VStack(spacing: 0) {
+                Button {
+                    Haptic.light()
+                    showOnboarding = true
+                } label: {
+                    SettingRow(
+                        icon: "sparkles",
+                        tint: Color(hex: "#8B5CF6"),
+                        title: "重新查看新手引导",
+                        subtitle: "品牌介绍、音源隐私与播放手势速览"
+                    ) {
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(LXPalette.textTertiary)
+                    }
+                }
+                .buttonStyle(.plain)
+
+                divider
+
                 Button {
                     Haptic.light()
                     showGuide = true

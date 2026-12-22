@@ -1,6 +1,7 @@
 import ActivityKit
 import Foundation
 import SwiftUI
+import UIKit
 import WidgetKit
 
 /// Dark, glass-like palette matching the app's default "aurora" accent.
@@ -47,7 +48,7 @@ struct LiveLyricsWidget: Widget {
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    LiveLyricsNoteBadge(size: 30)
+                    LiveBrandBadge(artworkData: context.state.artworkData, size: 30)
                         .padding(.leading, 2)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
@@ -72,9 +73,7 @@ struct LiveLyricsWidget: Widget {
                     LiveLyricsExpandedLines(state: context.state)
                 }
             } compactLeading: {
-                Image(systemName: "music.note")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(LiveLyricsPalette.accentGradient)
+                LiveBrandGlyph(size: 15)
             } compactTrailing: {
                 Text(context.state.primaryLine)
                     .font(.system(size: 12, weight: .semibold, design: .rounded))
@@ -82,9 +81,7 @@ struct LiveLyricsWidget: Widget {
                     .lineLimit(1)
                     .truncationMode(.tail)
             } minimal: {
-                Image(systemName: "music.note")
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(LiveLyricsPalette.accentGradient)
+                LiveBrandGlyph(size: 17)
             }
             .keylineTint(LiveLyricsPalette.accentStart)
         }
@@ -99,7 +96,7 @@ struct LiveLyricsLockScreenView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 9) {
-                LiveLyricsNoteBadge(size: 26)
+                LiveArtworkMark(artworkData: state.artworkData, height: 26)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(state.trackTitle)
                         .font(.system(size: 13, weight: .semibold, design: .rounded))
@@ -173,20 +170,80 @@ struct LiveLyricsExpandedLines: View {
     }
 }
 
-/// Small glass-like circular music-note badge shared by the Lock Screen header
-/// and the expanded Dynamic Island.
-struct LiveLyricsNoteBadge: View {
+/// Lock Screen header art. Shows the track artwork when the app supplied an
+/// encoded thumbnail; otherwise falls back to the vector RoyM wordmark.
+struct LiveArtworkMark: View {
+    let artworkData: Data?
+    var height: CGFloat = 26
+
+    var body: some View {
+        Group {
+            if let artworkData, let image = UIImage(data: artworkData) {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: height, height: height)
+                    .clipShape(RoundedRectangle(cornerRadius: height * 0.26, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: height * 0.26, style: .continuous)
+                            .strokeBorder(Color.white.opacity(0.12), lineWidth: 0.5)
+                    }
+                    .accessibilityLabel("专辑封面")
+            } else {
+                RoyMBrandWordmark(glow: true)
+                    .frame(width: height * 2.85, height: height)
+                    .accessibilityLabel("RoyM音乐")
+            }
+        }
+    }
+}
+
+/// Compact brand tile for the expanded Dynamic Island and any tight slot.
+/// Falls back to a gradient tile with the vinyl-record glyph from the RoyM
+/// wordmark when no artwork is available.
+struct LiveBrandBadge: View {
+    let artworkData: Data?
+    var size: CGFloat = 30
+
+    var body: some View {
+        Group {
+            if let artworkData, let image = UIImage(data: artworkData) {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                ZStack {
+                    RoundedRectangle(cornerRadius: size * 0.30, style: .continuous)
+                        .fill(LiveLyricsPalette.accentGradient)
+                        .opacity(0.22)
+                    LiveBrandGlyph(size: size * 0.58)
+                }
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: size * 0.30, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: size * 0.30, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.12), lineWidth: 0.5)
+        }
+        .accessibilityLabel(artworkData == nil ? "RoyM音乐" : "专辑封面")
+    }
+}
+
+/// Gradient vinyl-record glyph derived from the "o" in the RoyM wordmark.
+struct LiveBrandGlyph: View {
     let size: CGFloat
 
     var body: some View {
-        Image(systemName: "music.note")
-            .font(.system(size: size * 0.46, weight: .bold))
-            .foregroundStyle(LiveLyricsPalette.accentGradient)
-            .frame(width: size, height: size)
-            .background(
-                Circle()
-                    .fill(Color.white.opacity(0.09))
-                    .overlay(Circle().strokeBorder(Color.white.opacity(0.10), lineWidth: 0.5))
-            )
+        ZStack {
+            Circle()
+                .strokeBorder(LiveLyricsPalette.accentGradient, lineWidth: max(1.4, size * 0.16))
+                .frame(width: size, height: size)
+            Circle()
+                .fill(LiveLyricsPalette.accentGradient)
+                .frame(width: size * 0.22, height: size * 0.22)
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
     }
 }

@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 import Foundation
 
 struct NowPlayingView: View {
@@ -17,7 +18,30 @@ struct NowPlayingView: View {
     @State private var showPlaylistPicker = false
     @State private var parsedLyrics: ParsedLyrics?
     @State private var isLoadingLyrics = false
-    @State private var verticalSwipeOffset: CGFloat = 0
+
+    // Center-card drag state (vertical track change).
+    @State private var centerDragAxis: CenterDragAxis?
+    @State private var cardDragOffset: CGFloat = 0
+    @State private var cardDragProgress: CGFloat = 0
+    @State private var cardDragDirection: PlayerCardDirection?
+    @State private var didCrossCardThreshold = false
+
+    // Whole-player swipe-back / swipe-down-to-dismiss state.
+    @State private var edgeDragOffset: CGFloat = 0
+    @State private var edgeDragProgress: CGFloat = 0
+    @State private var didCrossEdgeThreshold = false
+    @State private var topBarDragOffset: CGFloat = 0
+    @State private var topBarDragProgress: CGFloat = 0
+    @State private var didCrossTopBarThreshold = false
+    @State private var isDismissing = false
+    @State private var isEdgePanActive = false
+
+    // Direction-aware card transition. Defaults to `.next` so automatic
+    // advances (track end, crossfade, remote next) slide in the expected way.
+    @State private var cardTransitionDirection: PlayerCardDirection = .next
+    @State private var pendingCardDirection: PendingCardDirection?
+    @State private var lastObservedTrackID: String?
+    @State private var lastObservedIndex: Int?
 
     var body: some View {
         ZStack {
@@ -35,18 +59,30 @@ struct NowPlayingView: View {
                 unavailableView
             }
         }
+        .offset(x: edgeDragOffset, y: topBarDragOffset)
+        .scaleEffect(dismissScale)
+        .opacity(dismissOpacity)
         .preferredColorScheme(.dark)
         .background(
-            EdgeSwipeBack {
-                Haptic.light()
-                dismiss()
-            }
+            EdgeSwipeBack(
+                isEnabled: settings.settings.playerEdgeSwipeBackEnabled,
+                onChanged: { translation, progress in
+                    handleEdgePanChanged(translation: translation, progress: progress)
+                },
+                onEnded: { shouldDismiss in
+                    handleEdgePanEnded(shouldDismiss: shouldDismiss)
+                }
+            )
         )
         .task(id: lyricsTaskKey) {
             await loadLyricsIfNeeded()
         }
+        .onReceive(player.$currentTrack) { track in
+            updateCardDirection(for: track)
+        }
         .onChange(of: player.currentTrack?.id) { _, _ in
-            verticalSwipeOffset = 0
+            centerDragAxis = nil
+            resetCardDrag()
             parsedLyrics = nil
             isLoadingLyrics = true
         }
@@ -97,39 +133,8 @@ struct NowPlayingView: View {
         return VStack(spacing: 0) {
             topBar(track)
 
-            if showLyrics {
-                LyricsPane(
-                    lyrics: parsedLyrics,
-                    isLoading: isLoadingLyrics,
-                    showTranslation: settings.settings.showTranslation,
-                    onSeek: { time in
-                        player.seek(to: time)
-                    },
-                    onReturn: {
-                        dismissLyrics()
-                    }
-                )
-                .id("\(track.id)-\(showLyrics)")
-                .frame(height: lyricHeight)
-                .padding(.top, 6)
-
-                Spacer(minLength: 6)
-            } else {
-                VStack(spacing: 0) {
-                    Spacer(minLength: 4)
-
-                    artwork(track, size: artSize)
-
-                    Spacer(minLength: 12)
-
-                    titleSection(track)
-
-                    Spacer(minLength: 8)
-                }
-                .contentShape(Rectangle())
-                .simultaneousGesture(verticalSwipeGesture)
-                .offset(y: verticalSwipeOffset)
-            }
+            centerStage(track: track, artSize: artSize, lyricHeight: lyricHeight)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
 
             bottomControls(track)
         }
@@ -139,41 +144,491 @@ struct NowPlayingView: View {
         .frame(width: size.width, height: size.height, alignment: .top)
     }
 
-    private var verticalSwipeGesture: some Gesture {
-        DragGesture(minimumDistance: 28)
+    /// The only part of the player that moves for a track change. The top bar
+    /// and bottom controls stay put, so the transport row never bounces.
+    private func centerStage(track: Track, artSize: CGFloat, lyricHeight: CGFloat) -> some View {
+        ZStack(alignment: .top) {
+            if !showLyrics,
+               let peek = verticalPeekTrack,
+               cardDragProgress > 0.01 {
+                verticalPeekCard(peek, artSize: artSize)
+                    .scaleEffect(0.93)
+                    .offset(y: peekOffset)
+                    .opacity(Double(min(1, cardDragProgress * 1.6)))
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+            }
+
+            Group {
+                if showLyrics {
+                    lyricsStage(track: track, lyricHeight: lyricHeight)
+                } else {
+                    coverStage(track: track, artSize: artSize)
+                }
+            }
+            .id(track.id)
+            .transition(cardTransition)
+            .offset(y: cardDragOffset)
+            .scaleEffect(cardDragScale)
+            .opacity(cardDragOpacity)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .clipped()
+        .contentShape(Rectangle())
+        .simultaneousGesture(centerDragGesture)
+        .animation(reduceMotion ? nil : cardTransitionAnimation, value: track.id)
+    }
+
+    private func coverStage(track: Track, artSize: CGFloat) -> some View {
+        VStack(spacing: 0) {
+            Spacer(minLength: 4)
+
+            artwork(track, size: artSize)
+
+            Spacer(minLength: 12)
+
+            titleSection(track)
+
+            Spacer(minLength: 8)
+        }
+    }
+
+    private func lyricsStage(track: Track, lyricHeight: CGFloat) -> some View {
+        VStack(spacing: 0) {
+            LyricsPane(
+                lyrics: parsedLyrics,
+                isLoading: isLoadingLyrics,
+                showTranslation: settings.settings.showTranslation,
+                onSeek: { time in
+                    player.seek(to: time)
+                },
+                onReturn: {
+                    dismissLyrics()
+                }
+            )
+            .id("\(track.id)-\(showLyrics)")
+            .frame(height: lyricHeight)
+            .padding(.top, 6)
+
+            Spacer(minLength: 6)
+        }
+    }
+
+    private func verticalPeekCard(_ track: Track, artSize: CGFloat) -> some View {
+        ArtworkView(track: track, size: artSize, cornerRadius: 28, shadow: true)
+            .accessibilityHidden(true)
+    }
+
+    private var peekOffset: CGFloat {
+        guard let direction = cardDragDirection else { return 0 }
+        let distance = 18 + min(cardDragProgress, 1) * 12
+        return direction == .next ? distance : -distance
+    }
+
+    private var verticalPeekTrack: Track? {
+        guard let direction = cardDragDirection,
+              let index = player.currentIndex,
+              player.queue.indices.contains(index),
+              player.queue.count > 1 else {
+            return nil
+        }
+        let target = direction == .next ? index + 1 : index - 1
+        if player.queue.indices.contains(target) {
+            return player.queue[target]
+        }
+        guard player.repeatMode == .all else { return nil }
+        return direction == .next ? player.queue.first : player.queue.last
+    }
+
+    private var cardDragScale: CGFloat {
+        guard !reduceMotion else { return 1 }
+        return 1 - 0.05 * min(cardDragProgress, 1)
+    }
+
+    private var cardDragOpacity: CGFloat {
+        guard !reduceMotion else { return 1 }
+        return 1 - 0.28 * min(cardDragProgress, 1)
+    }
+
+    private var cardTransition: AnyTransition {
+        guard !reduceMotion else { return .opacity }
+        let incoming: Edge = cardTransitionDirection == .next ? .bottom : .top
+        let outgoing: Edge = cardTransitionDirection == .next ? .top : .bottom
+        return .asymmetric(
+            insertion: .move(edge: incoming)
+                .combined(with: .opacity)
+                .combined(with: .scale(scale: 0.94)),
+            removal: .move(edge: outgoing)
+                .combined(with: .opacity)
+                .combined(with: .scale(scale: 0.94))
+        )
+    }
+
+    private var cardTransitionAnimation: Animation {
+        .spring(response: 0.38, dampingFraction: 0.86)
+    }
+
+    private var dismissAmount: CGFloat {
+        max(edgeDragProgress, topBarDragProgress)
+    }
+
+    private var dismissScale: CGFloat {
+        guard !reduceMotion else { return 1 }
+        return 1 - 0.04 * min(dismissAmount, 1)
+    }
+
+    private var dismissOpacity: CGFloat {
+        guard !reduceMotion else { return 1 }
+        return 1 - 0.18 * min(dismissAmount, 1)
+    }
+
+    // MARK: - Gestures
+
+    private var centerDragGesture: some Gesture {
+        DragGesture(minimumDistance: PlayerGestureMetrics.minimumDragDistance)
             .onChanged { value in
-                let vertical = value.translation.height
-                let horizontal = value.translation.width
-                guard abs(vertical) > abs(horizontal) * 1.2 else { return }
-                verticalSwipeOffset = max(-28, min(28, vertical * 0.16))
+                handleCenterDragChanged(value)
             }
             .onEnded { value in
-                let vertical = value.translation.height
-                let horizontal = value.translation.width
-                if reduceMotion {
-                    verticalSwipeOffset = 0
-                } else {
-                    withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
-                        verticalSwipeOffset = 0
+                handleCenterDragEnded(value)
+            }
+    }
+
+    private func handleCenterDragChanged(_ value: DragGesture.Value) {
+        guard !isDismissing, !isEdgePanActive else { return }
+
+        if centerDragAxis == nil {
+            let translation = value.translation
+            let horizontal = abs(translation.width)
+            let vertical = abs(translation.height)
+            guard horizontal > 0 || vertical > 0 else { return }
+
+            let verticalAllowed = !showLyrics && settings.settings.playerVerticalSwipeEnabled
+            let horizontalAllowed = settings.settings.playerEdgeSwipeBackEnabled
+                && translation.width > 0
+
+            if vertical > horizontal * 1.2 {
+                guard verticalAllowed else { return }
+                centerDragAxis = .vertical
+            } else if horizontal > vertical * 1.2 {
+                guard horizontalAllowed else { return }
+                centerDragAxis = .horizontal
+            } else {
+                return
+            }
+        }
+
+        guard let axis = centerDragAxis else { return }
+
+        switch axis {
+        case .vertical:
+            guard !showLyrics, settings.settings.playerVerticalSwipeEnabled else {
+                resetCardDrag()
+                centerDragAxis = nil
+                return
+            }
+            let vertical = value.translation.height
+            cardDragOffset = max(
+                -PlayerGestureMetrics.maxCardDrag,
+                min(PlayerGestureMetrics.maxCardDrag, vertical)
+            )
+            cardDragProgress = min(1, abs(vertical) / PlayerGestureMetrics.verticalCommitDistance)
+            cardDragDirection = vertical < 0 ? .next : .previous
+            if cardDragProgress >= 1, !didCrossCardThreshold {
+                didCrossCardThreshold = true
+                Haptic.selection()
+            }
+
+        case .horizontal:
+            guard settings.settings.playerEdgeSwipeBackEnabled else {
+                resetEdgeDrag()
+                centerDragAxis = nil
+                return
+            }
+            let horizontal = max(0, value.translation.width)
+            edgeDragOffset = horizontal
+            edgeDragProgress = min(1, horizontal / PlayerGestureMetrics.horizontalCommitDistance)
+            if edgeDragProgress >= 1, !didCrossEdgeThreshold {
+                didCrossEdgeThreshold = true
+                Haptic.selection()
+            }
+        }
+    }
+
+    private func handleCenterDragEnded(_ value: DragGesture.Value) {
+        let axis = centerDragAxis
+        centerDragAxis = nil
+        defer {
+            didCrossCardThreshold = false
+            didCrossEdgeThreshold = false
+        }
+        guard !isDismissing else {
+            resetCardDrag()
+            resetEdgeDrag()
+            return
+        }
+
+        switch axis {
+        case .vertical:
+            let translation = value.translation
+            let vertical = translation.height
+            let horizontal = abs(translation.width)
+            let direction: PlayerCardDirection = vertical < 0 ? .next : .previous
+            let predicted = abs(value.predictedEndTranslation.height)
+            let isVertical = abs(vertical) >= horizontal * 1.15
+            let commit = !showLyrics
+                && settings.settings.playerVerticalSwipeEnabled
+                && isVertical
+                && (
+                    abs(vertical) >= PlayerGestureMetrics.verticalCommitDistance
+                    || (
+                        predicted >= PlayerGestureMetrics.verticalFlickDistance
+                        && abs(vertical) >= PlayerGestureMetrics.minimumCommitDistance
+                    )
+                )
+
+            if commit {
+                resetCardDrag()
+                Haptic.light()
+                requestCardTransition(direction) {
+                    if direction == .next {
+                        player.next()
+                    } else {
+                        player.previous()
                     }
                 }
-                if horizontal > 84,
-                   horizontal > abs(vertical) * 1.2,
-                   value.startLocation.x < 200 {
-                    Haptic.light()
-                    dismiss()
-                    return
-                }
-                guard abs(vertical) > 64, abs(vertical) > abs(horizontal) * 1.35 else {
-                    return
-                }
-                Haptic.light()
-                if vertical < 0 {
-                    player.next()
-                } else {
-                    player.previous()
+            } else if reduceMotion {
+                resetCardDrag()
+            } else {
+                withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+                    resetCardDrag()
                 }
             }
+
+        case .horizontal:
+            let translation = value.translation
+            let horizontal = max(0, translation.width)
+            let vertical = abs(translation.height)
+            let predicted = value.predictedEndTranslation.width
+            let commit = settings.settings.playerEdgeSwipeBackEnabled
+                && horizontal >= vertical * 1.15
+                && (
+                    horizontal >= PlayerGestureMetrics.horizontalCommitDistance
+                    || (
+                        predicted >= PlayerGestureMetrics.horizontalFlickDistance
+                        && horizontal >= PlayerGestureMetrics.minimumCommitDistance
+                    )
+                )
+            if commit {
+                finishDismissal(horizontal: true)
+            } else {
+                springBackEdgeDrag()
+            }
+
+        case .none:
+            resetCardDrag()
+            if !isEdgePanActive {
+                springBackEdgeDrag()
+            }
+        }
+    }
+
+    // MARK: - Swipe-back and swipe-down-to-dismiss
+
+    private func handleEdgePanChanged(translation: CGFloat, progress: CGFloat) {
+        guard settings.settings.playerEdgeSwipeBackEnabled, !isDismissing else { return }
+        isEdgePanActive = true
+        let offset = max(0, translation)
+        edgeDragOffset = offset
+        edgeDragProgress = min(1, max(0, progress))
+        if edgeDragProgress >= 1, !didCrossEdgeThreshold {
+            didCrossEdgeThreshold = true
+            Haptic.selection()
+        }
+    }
+
+    private func handleEdgePanEnded(shouldDismiss: Bool) {
+        isEdgePanActive = false
+        didCrossEdgeThreshold = false
+        guard !isDismissing else { return }
+        if shouldDismiss {
+            finishDismissal(horizontal: true)
+        } else {
+            springBackEdgeDrag()
+        }
+    }
+
+    private var swipeDownDismissGesture: some Gesture {
+        DragGesture(minimumDistance: 20)
+            .onChanged { value in
+                guard settings.settings.playerSwipeDownToDismissEnabled, !isDismissing else { return }
+                let translation = value.translation
+                guard translation.height > 0,
+                      translation.height > abs(translation.width) * 1.2 else {
+                    return
+                }
+                topBarDragOffset = translation.height
+                topBarDragProgress = min(
+                    1,
+                    translation.height / PlayerGestureMetrics.dismissVerticalCommitDistance
+                )
+                if topBarDragProgress >= 1, !didCrossTopBarThreshold {
+                    didCrossTopBarThreshold = true
+                    Haptic.selection()
+                }
+            }
+            .onEnded { value in
+                didCrossTopBarThreshold = false
+                guard settings.settings.playerSwipeDownToDismissEnabled, !isDismissing else { return }
+                let translation = value.translation
+                let predicted = value.predictedEndTranslation.height
+                let isVertical = translation.height > abs(translation.width) * 1.15
+                let commit = isVertical
+                    && translation.height > 0
+                    && (
+                        translation.height >= PlayerGestureMetrics.dismissVerticalCommitDistance
+                        || (
+                            predicted >= PlayerGestureMetrics.dismissVerticalFlickDistance
+                            && translation.height >= PlayerGestureMetrics.minimumCommitDistance
+                        )
+                    )
+                if commit {
+                    finishDismissal(horizontal: false)
+                } else if reduceMotion {
+                    resetTopBarDrag()
+                } else {
+                    withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+                        resetTopBarDrag()
+                    }
+                }
+            }
+    }
+
+    private func finishDismissal(horizontal: Bool) {
+        guard !isDismissing else { return }
+        isDismissing = true
+        centerDragAxis = nil
+        Haptic.light()
+        if reduceMotion {
+            dismiss()
+            return
+        }
+        withAnimation(.easeIn(duration: 0.2)) {
+            if horizontal {
+                edgeDragOffset = 900
+                edgeDragProgress = 1
+            } else {
+                topBarDragOffset = 900
+                topBarDragProgress = 1
+            }
+        } completion: { _ in
+            dismiss()
+        }
+    }
+
+    private func springBackEdgeDrag() {
+        if reduceMotion {
+            resetEdgeDrag()
+        } else {
+            withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+                resetEdgeDrag()
+            }
+        }
+    }
+
+    private func resetEdgeDrag() {
+        edgeDragOffset = 0
+        edgeDragProgress = 0
+        didCrossEdgeThreshold = false
+    }
+
+    private func resetTopBarDrag() {
+        topBarDragOffset = 0
+        topBarDragProgress = 0
+        didCrossTopBarThreshold = false
+    }
+
+    private func resetCardDrag() {
+        cardDragOffset = 0
+        cardDragProgress = 0
+        cardDragDirection = nil
+        didCrossCardThreshold = false
+    }
+
+    // MARK: - Track transition direction
+
+    /// Requests a direction for the next card change. Any UI-initiated
+    /// previous/next goes through here so the transition knows which way to
+    /// slide even when the queue wraps or the track changes asynchronously.
+    private func requestCardTransition(_ direction: PlayerCardDirection, action: () -> Void) {
+        let trackID = player.currentTrack?.id
+        pendingCardDirection = PendingCardDirection(direction: direction, issuedAt: Date())
+        cardTransitionDirection = direction
+        action()
+        if player.currentTrack?.id == trackID {
+            // No track change happened (e.g. "previous" restarted the current
+            // song because it was more than three seconds in). Clear the
+            // pending direction so the next automatic advance defaults to next.
+            pendingCardDirection = nil
+            cardTransitionDirection = .next
+        }
+    }
+
+    private func goToNextTrack() {
+        requestCardTransition(.next) {
+            player.next()
+        }
+    }
+
+    private func goToPreviousTrack() {
+        requestCardTransition(.previous) {
+            player.previous()
+        }
+    }
+
+    private func updateCardDirection(for track: Track?) {
+        guard let track else {
+            lastObservedTrackID = nil
+            lastObservedIndex = nil
+            return
+        }
+        let newIndex = player.currentIndex
+        guard track.id != lastObservedTrackID else {
+            lastObservedIndex = newIndex
+            return
+        }
+        let now = Date()
+        let pending = pendingCardDirection.flatMap {
+            now.timeIntervalSince($0.issuedAt) <= PlayerGestureMetrics.pendingDirectionLifetime
+                ? $0.direction
+                : nil
+        }
+
+        let resolved: PlayerCardDirection
+        if let pending {
+            resolved = pending
+        } else if let oldIndex = lastObservedIndex,
+                  let newIndex,
+                  oldIndex != newIndex {
+            if newIndex > oldIndex {
+                resolved = .next
+            } else if oldIndex == player.queue.count - 1,
+                      newIndex == 0,
+                      player.repeatMode == .all {
+                // Automatic wrap-around at the end of the queue.
+                resolved = .next
+            } else {
+                resolved = .previous
+            }
+        } else {
+            // Automatic advance, crossfade, or an in-place source change.
+            resolved = .next
+        }
+
+        lastObservedTrackID = track.id
+        lastObservedIndex = newIndex
+        pendingCardDirection = nil
+        cardTransitionDirection = resolved
     }
 
     // MARK: - Top bar
@@ -188,7 +643,7 @@ struct NowPlayingView: View {
             }
             .buttonStyle(PressableButtonStyle())
             .accessibilityLabel("收起播放器")
-            .accessibilityHint("轻点收起，或从左向右滑动返回")
+            .accessibilityHint("轻点收起，或在顶部向下轻扫关闭，或从左向右轻扫返回")
 
             Spacer(minLength: 4)
 
@@ -222,6 +677,8 @@ struct NowPlayingView: View {
             .accessibilityLabel("更多操作")
         }
         .frame(height: 40)
+        .contentShape(Rectangle())
+        .simultaneousGesture(swipeDownDismissGesture)
     }
 
     private func topBarIcon(_ systemName: String) -> some View {
@@ -398,10 +855,16 @@ struct NowPlayingView: View {
                 toggleLyrics()
             }
             .accessibilityLabel("歌词")
-            .accessibilityHint("轻点打开全屏歌词")
+            .accessibilityHint("轻点打开全屏歌词，向上轻扫下一首，向下轻扫上一首，向右轻扫返回")
             .accessibilityAddTraits(.isButton)
             .accessibilityAction {
                 toggleLyrics()
+            }
+            .accessibilityAction(named: Text("下一首")) {
+                goToNextTrack()
+            }
+            .accessibilityAction(named: Text("上一首")) {
+                goToPreviousTrack()
             }
             .animation(
                 reduceMotion ? nil : .easeInOut(duration: 0.2),
@@ -624,7 +1087,7 @@ struct NowPlayingView: View {
                 isActive: false,
                 accessibilityLabel: "上一首"
             ) {
-                player.previous()
+                goToPreviousTrack()
             }
             .frame(maxWidth: .infinity)
 
@@ -636,7 +1099,7 @@ struct NowPlayingView: View {
                 isActive: false,
                 accessibilityLabel: "下一首"
             ) {
-                player.next()
+                goToNextTrack()
             }
             .frame(maxWidth: .infinity)
 
@@ -846,6 +1309,40 @@ struct NowPlayingView: View {
         parsedLyrics = result
         isLoadingLyrics = false
     }
+}
+
+// MARK: - Card transition helpers
+
+/// Direction of the next track change. `.next` is also the default for
+/// automatic advances (track end, crossfade, remote next).
+private enum PlayerCardDirection: Equatable {
+    case next
+    case previous
+}
+
+private struct PendingCardDirection {
+    let direction: PlayerCardDirection
+    let issuedAt: Date
+}
+
+/// The center card only follows one axis per gesture so a diagonal swipe
+/// cannot simultaneously move and dismiss the card.
+private enum CenterDragAxis: Equatable {
+    case vertical
+    case horizontal
+}
+
+private enum PlayerGestureMetrics {
+    static let minimumDragDistance: CGFloat = 24
+    static let minimumCommitDistance: CGFloat = 28
+    static let verticalCommitDistance: CGFloat = 88
+    static let horizontalCommitDistance: CGFloat = 88
+    static let verticalFlickDistance: CGFloat = 160
+    static let horizontalFlickDistance: CGFloat = 160
+    static let dismissVerticalCommitDistance: CGFloat = 96
+    static let dismissVerticalFlickDistance: CGFloat = 180
+    static let maxCardDrag: CGFloat = 320
+    static let pendingDirectionLifetime: TimeInterval = 1.5
 }
 
 private struct PlayerProgressSection: View {

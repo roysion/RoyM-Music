@@ -16,6 +16,10 @@ struct AddLXSourceView: View {
     @State private var validationError: String?
     @State private var isImporting = false
     @State private var showFileImporter = false
+    @State private var pendingPreview: LXScriptImportPreview?
+    @State private var batchEntries: [BatchFilePreview] = []
+    @State private var batchResultRows: [BatchImportRow] = []
+    @State private var batchProgressText: String?
 
     enum ImportMode: String, CaseIterable, Identifiable {
         case url
@@ -51,6 +55,10 @@ struct AddLXSourceView: View {
 
                         modeContent
 
+                        if let pendingPreview {
+                            importPreviewCard(pendingPreview)
+                        }
+
                         if let validationError {
                             errorBanner(validationError)
                         }
@@ -83,6 +91,16 @@ struct AddLXSourceView: View {
             }
             .onChange(of: mode) { _, _ in
                 validationError = nil
+                pendingPreview = nil
+                batchEntries = []
+                batchResultRows = []
+                batchProgressText = nil
+            }
+            .onChange(of: scriptText) { _, _ in
+                pendingPreview = nil
+            }
+            .onChange(of: remoteURL) { _, _ in
+                pendingPreview = nil
             }
             .fileImporter(
                 isPresented: $showFileImporter,
@@ -92,7 +110,7 @@ struct AddLXSourceView: View {
                 // document picker's files greyed out and the confirm button
                 // disabled. We validate UTF-8 and size after selection.
                 allowedContentTypes: [.data],
-                allowsMultipleSelection: false
+                allowsMultipleSelection: true
             ) { result in
                 handleFileSelection(result)
             }
@@ -111,7 +129,7 @@ struct AddLXSourceView: View {
                 Text("导入洛雪 JS 自定义源")
                     .font(LXFont.body(16, weight: .semibold))
                     .foregroundStyle(LXPalette.textPrimary)
-                Text("兼容洛雪音乐自定义源协议，目前使用脚本的 musicUrl 动作解析播放地址。导入时会立即初始化并检查支持的平台。")
+                Text("兼容洛雪音乐自定义源协议，目前使用脚本的 musicUrl 动作解析播放地址。预览时会初始化脚本并检查支持的平台，确认后才会导入。")
                     .font(LXFont.caption(12))
                     .foregroundStyle(LXPalette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -155,7 +173,7 @@ struct AddLXSourceView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .submitLabel(.go)
-                    .onSubmit { importFromURL() }
+                    .onSubmit { previewFromURL() }
                     .disabled(isImporting)
 
                 Button {
@@ -183,16 +201,17 @@ struct AddLXSourceView: View {
             }
 
             if isImporting {
-                importingBanner(text: "正在下载并初始化脚本…")
+                importingBanner(text: "正在下载并检查脚本…")
             } else {
-                PrimaryButton(title: "下载并导入", icon: "arrow.down.circle", expand: true) {
-                    importFromURL()
+                PrimaryButton(title: "下载并预览", icon: "arrow.down.circle", expand: true) {
+                    previewFromURL()
                 }
                 .disabled(remoteURL.lxTrimmed.isEmpty)
                 .opacity(remoteURL.lxTrimmed.isEmpty ? 0.45 : 1)
+                .accessibilityLabel("下载并预览 JS 音源")
             }
 
-            Text("导入前会校验脚本元数据与平台声明；不兼容的 JSON 音源请返回上一页，使用「添加 JSON 音源」。")
+            Text("预览时会校验脚本元数据与平台声明并显示详情，确认后才会导入；不兼容的 JSON 音源请返回上一页，使用「添加 JSON 音源」。")
                 .font(LXFont.caption(11))
                 .foregroundStyle(LXPalette.textTertiary)
                 .lineSpacing(2)
@@ -262,16 +281,37 @@ struct AddLXSourceView: View {
             if isImporting {
                 importingBanner(text: "正在校验并初始化脚本…")
             } else {
-                PrimaryButton(title: "导入并启用", icon: "checkmark.circle", expand: true) {
-                    importFromPaste()
+                PrimaryButton(title: "预览脚本", icon: "magnifyingglass", expand: true) {
+                    previewFromPaste()
                 }
                 .disabled(scriptText.lxTrimmed.isEmpty)
                 .opacity(scriptText.lxTrimmed.isEmpty ? 0.45 : 1)
+                .accessibilityLabel("预览 JS 音源脚本")
             }
         }
     }
 
+    @ViewBuilder
     private var fileImportContent: some View {
+        if isImporting {
+            VStack(spacing: 12) {
+                importingBanner(text: batchProgressText ?? "正在检查或导入脚本…")
+                Text("请保持此页面打开，完成或失败的文件都会在结果中列出。")
+                    .font(LXFont.caption(11))
+                    .foregroundStyle(LXPalette.textTertiary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        } else if !batchEntries.isEmpty {
+            batchPreviewSection
+        } else if !batchResultRows.isEmpty {
+            batchSummarySection
+        } else {
+            filePickerContent
+        }
+    }
+
+    private var filePickerContent: some View {
         VStack(spacing: 12) {
             Button {
                 Haptic.light()
@@ -292,12 +332,13 @@ struct AddLXSourceView: View {
                         .font(LXFont.body(15, weight: .semibold))
                         .foregroundStyle(LXPalette.textPrimary)
 
-                    Text("从「文件」App 选择 .js、.txt 或其他纯文本脚本，读取后会切换到「粘贴脚本」模式，确认内容后再导入。")
+                    Text("从「文件」App 选择 .js、.txt 或其他纯文本脚本。选择单个文件会切换到「粘贴脚本」模式供检查；选择多个文件会逐个预览并批量导入。")
                         .font(LXFont.caption(12))
                         .foregroundStyle(LXPalette.textSecondary)
                         .multilineTextAlignment(.center)
                         .lineSpacing(3)
                         .padding(.horizontal, 14)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 34)
@@ -305,12 +346,281 @@ struct AddLXSourceView: View {
             }
             .buttonStyle(PressableButtonStyle(scale: 0.99))
             .disabled(isImporting)
+            .accessibilityLabel("选择 JS 脚本文件，可多选")
+            .accessibilityHint("选择一个文件会进入粘贴模式检查；选择多个文件会逐个预览并批量导入。")
 
             Text("也可以复制脚本内容后，使用「粘贴脚本」模式。")
                 .font(LXFont.caption(11))
                 .foregroundStyle(LXPalette.textTertiary)
                 .multilineTextAlignment(.center)
         }
+    }
+
+    // MARK: - Import preview
+
+    private func importPreviewCard(_ preview: LXScriptImportPreview) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                Image(systemName: "doc.text.magnifyingglass")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(LXPalette.warning)
+                Text("导入预览")
+                    .font(LXFont.body(15, weight: .semibold))
+                    .foregroundStyle(LXPalette.textPrimary)
+                Spacer(minLength: 4)
+                Text("确认后才会启用")
+                    .font(LXFont.caption(10))
+                    .foregroundStyle(LXPalette.textTertiary)
+            }
+
+            previewDetails(preview)
+
+            HStack(spacing: 10) {
+                smallAction("取消", icon: "xmark") {
+                    pendingPreview = nil
+                    validationError = nil
+                }
+                .accessibilityLabel("取消导入预览")
+
+                PrimaryButton(title: "确认导入并启用", icon: "checkmark.circle", expand: true) {
+                    confirmPreview(preview)
+                }
+                .disabled(isImporting)
+                .opacity(isImporting ? 0.45 : 1)
+                .accessibilityLabel("确认导入并启用 JS 音源 \(preview.metadata.name)")
+            }
+        }
+        .padding(16)
+        .lxGlass(radius: 24)
+    }
+
+    @ViewBuilder
+    private func previewDetails(_ preview: LXScriptImportPreview) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(preview.metadata.name)
+                .font(LXFont.body(17, weight: .semibold))
+                .foregroundStyle(LXPalette.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Text("v\(preview.metadata.version) · \(preview.metadata.author.isEmpty ? "未知作者" : preview.metadata.author)")
+                .font(LXFont.caption(12, weight: .semibold))
+                .foregroundStyle(LXPalette.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if !preview.metadata.description.isEmpty {
+                Text(preview.metadata.description)
+                    .font(LXFont.caption(12))
+                    .foregroundStyle(LXPalette.textSecondary)
+                    .lineSpacing(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            FlowLayout(spacing: 6, lineSpacing: 6) {
+                CapsuleTag(
+                    text: "脚本大小 \(preview.scriptSizeLabel)",
+                    icon: "internaldrive",
+                    tint: LXPalette.textSecondary
+                )
+                CapsuleTag(
+                    text: "\(preview.platforms.count) 个可用平台",
+                    icon: "square.stack.3d.up",
+                    tint: preview.platforms.isEmpty ? LXPalette.warning : LXPalette.textSecondary
+                )
+            }
+
+            Text("支持平台")
+                .font(LXFont.caption(10, weight: .semibold))
+                .foregroundStyle(LXPalette.textTertiary)
+
+            if preview.platforms.isEmpty {
+                Text("未声明可用平台")
+                    .font(LXFont.caption(11, weight: .semibold))
+                    .foregroundStyle(LXPalette.warning)
+            } else {
+                FlowLayout(spacing: 6, lineSpacing: 6) {
+                    ForEach(preview.platforms) { support in
+                        CapsuleTag(
+                            text: "\(support.platform.shortTitle) \(support.qualityLabel)",
+                            icon: support.platform.symbolName,
+                            tint: LXPalette.textSecondary
+                        )
+                    }
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("支持平台：\(preview.platformSummary)")
+            }
+
+            if !preview.sourceLabel.isEmpty {
+                HStack(alignment: .top, spacing: 5) {
+                    Image(systemName: "link")
+                        .font(.system(size: 10, weight: .semibold))
+                        .padding(.top, 1)
+                    Text("来源：\(preview.sourceLabel)")
+                        .font(LXFont.caption(10))
+                        .lineLimit(2)
+                        .truncationMode(.middle)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .foregroundStyle(LXPalette.textTertiary)
+            }
+
+            if !preview.warnings.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(Array(preview.warnings.enumerated()), id: \.offset) { _, warning in
+                        HStack(alignment: .top, spacing: 6) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .font(.system(size: 10, weight: .semibold))
+                                .padding(.top, 1)
+                            Text(warning)
+                                .font(LXFont.caption(11))
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .foregroundStyle(LXPalette.warning)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("注意事项：\(preview.warnings.joined(separator: "；"))")
+            }
+        }
+    }
+
+    // MARK: - Batch import
+
+    private var batchPreviewSection: some View {
+        let importableCount = batchEntries.filter { $0.preview != nil }.count
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                Image(systemName: "checklist")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(LXPalette.warning)
+                Text("批量导入预览")
+                    .font(LXFont.body(15, weight: .semibold))
+                    .foregroundStyle(LXPalette.textPrimary)
+                Spacer(minLength: 4)
+                Text("共 \(batchEntries.count) 个文件")
+                    .font(LXFont.caption(10))
+                    .foregroundStyle(LXPalette.textTertiary)
+            }
+
+            Text("已检查 \(batchEntries.count) 个文件，其中 \(importableCount) 个通过检查。确认后会逐个重新校验并导入；有问题的文件不会影响其他文件。")
+                .font(LXFont.caption(11))
+                .foregroundStyle(LXPalette.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .lineSpacing(2)
+
+            ForEach(batchEntries) { entry in
+                batchEntryCard(entry)
+            }
+
+            HStack(spacing: 10) {
+                smallAction("取消", icon: "xmark") {
+                    resetBatchPreview()
+                }
+                .accessibilityLabel("取消批量导入预览")
+
+                PrimaryButton(title: "确认导入 \(importableCount) 个", icon: "checkmark.circle", expand: true) {
+                    confirmBatchImport()
+                }
+                .disabled(importableCount == 0)
+                .opacity(importableCount == 0 ? 0.45 : 1)
+                .accessibilityLabel("确认导入 \(importableCount) 个 JS 音源")
+            }
+        }
+        .padding(16)
+        .lxGlass(radius: 24)
+    }
+
+    private func batchEntryCard(_ entry: BatchFilePreview) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 6) {
+                Image(systemName: entry.preview == nil ? "exclamationmark.triangle.fill" : "doc.text")
+                    .font(.system(size: 11, weight: .semibold))
+                    .padding(.top, 1)
+                    .foregroundStyle(entry.preview == nil ? LXPalette.danger : LXPalette.textSecondary)
+                Text(entry.fileName)
+                    .font(LXFont.caption(12, weight: .semibold))
+                    .foregroundStyle(LXPalette.textPrimary)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 4)
+                CapsuleTag(
+                    text: entry.preview == nil ? "不可导入" : "可导入",
+                    icon: entry.preview == nil ? "xmark.circle.fill" : "checkmark.circle.fill",
+                    tint: entry.preview == nil ? LXPalette.danger : LXPalette.success
+                )
+            }
+
+            if let preview = entry.preview {
+                previewDetails(preview)
+            } else {
+                Text(entry.errorMessage ?? "检查失败")
+                    .font(LXFont.caption(11))
+                    .foregroundStyle(LXPalette.danger)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(12)
+        .background {
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .fill(LXPalette.card.opacity(0.45))
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .strokeBorder(LXPalette.stroke, lineWidth: 0.7)
+        }
+    }
+
+    private var batchSummarySection: some View {
+        let successCount = batchResultRows.filter { $0.succeeded }.count
+        let failureCount = batchResultRows.count - successCount
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                Image(systemName: "checklist")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(LXPalette.warning)
+                Text("批量导入结果")
+                    .font(LXFont.body(15, weight: .semibold))
+                    .foregroundStyle(LXPalette.textPrimary)
+                Spacer(minLength: 4)
+            }
+
+            Text("成功 \(successCount) 个 · 失败 \(failureCount) 个")
+                .font(LXFont.caption(12, weight: .semibold))
+                .foregroundStyle(failureCount == 0 ? LXPalette.success : LXPalette.warning)
+                .fixedSize(horizontal: false, vertical: true)
+
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach(batchResultRows) { row in
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(systemName: row.succeeded ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                            .font(.system(size: 12, weight: .semibold))
+                            .padding(.top, 1)
+                            .foregroundStyle(row.succeeded ? LXPalette.success : LXPalette.danger)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(row.label)
+                                .font(LXFont.caption(12, weight: .semibold))
+                                .foregroundStyle(LXPalette.textPrimary)
+                                .lineLimit(2)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Text(row.detail)
+                                .font(LXFont.caption(11))
+                                .foregroundStyle(LXPalette.textSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel("\(row.label)：\(row.succeeded ? "成功" : "失败")，\(row.detail)")
+                }
+            }
+
+            PrimaryButton(title: "完成", icon: "checkmark", expand: true) {
+                finishBatchSummary()
+            }
+            .accessibilityLabel("完成批量导入")
+        }
+        .padding(16)
+        .lxGlass(radius: 24)
     }
 
     // MARK: - Shared controls
@@ -398,7 +708,7 @@ struct AddLXSourceView: View {
         Haptic.light()
     }
 
-    private func importFromURL() {
+    private func previewFromURL() {
         guard !isImporting else { return }
         let trimmed = remoteURL.lxTrimmed
         guard let url = URL(string: trimmed),
@@ -412,20 +722,20 @@ struct AddLXSourceView: View {
         Haptic.light()
         isImporting = true
         validationError = nil
+        pendingPreview = nil
         Task { @MainActor in
             defer { isImporting = false }
             do {
-                let record = try await lxSources.importScript(from: url)
-                Haptic.success()
-                app.showToast("已导入 JS 音源「\(record.metadata.name)」", icon: "curlybraces")
-                dismiss()
+                let preview = try await lxSources.previewScript(from: url)
+                pendingPreview = preview
+                Haptic.light()
             } catch {
                 validationError = error.localizedDescription
             }
         }
     }
 
-    private func importFromPaste() {
+    private func previewFromPaste() {
         guard !isImporting else { return }
         let text = scriptText
         guard !text.lxTrimmed.isEmpty else {
@@ -435,16 +745,244 @@ struct AddLXSourceView: View {
         Haptic.light()
         isImporting = true
         validationError = nil
+        pendingPreview = nil
         Task { @MainActor in
             defer { isImporting = false }
             do {
-                let record = try await lxSources.importScript(text: text)
+                let preview = try await lxSources.previewScript(
+                    text: text,
+                    sourceLabel: importedFileName ?? "粘贴的脚本",
+                    sourceURL: nil,
+                    fileName: importedFileName
+                )
+                pendingPreview = preview
+                Haptic.light()
+            } catch {
+                validationError = error.localizedDescription
+            }
+        }
+    }
+
+    private func confirmPreview(_ preview: LXScriptImportPreview) {
+        guard !isImporting else { return }
+        Haptic.light()
+        isImporting = true
+        validationError = nil
+        Task { @MainActor in
+            defer { isImporting = false }
+            do {
+                // Re-validate and initialize at confirmation time. A preview
+                // alone never writes the source or enables it.
+                let record = try await lxSources.importScript(
+                    text: preview.rawScript,
+                    sourceURL: preview.sourceURL
+                )
                 Haptic.success()
                 app.showToast("已导入 JS 音源「\(record.metadata.name)」", icon: "curlybraces")
                 dismiss()
             } catch {
+                pendingPreview = nil
                 validationError = error.localizedDescription
             }
+        }
+    }
+
+    private func readScriptFile(_ url: URL) throws -> String {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer {
+            if scoped { url.stopAccessingSecurityScopedResource() }
+        }
+        if let values = try? url.resourceValues(forKeys: [.fileSizeKey]),
+           let fileSize = values.fileSize,
+           fileSize > LXSourceManager.maxScriptBytes {
+            throw LXImportError.tooLarge
+        }
+        let data = try Data(contentsOf: url)
+        guard data.count <= LXSourceManager.maxScriptBytes else {
+            throw LXImportError.tooLarge
+        }
+        guard let text = String(data: data, encoding: .utf8) else {
+            throw LXImportError.invalidText
+        }
+        return text
+    }
+
+    private func loadSingleScriptFile(_ url: URL) {
+        do {
+            let text = try readScriptFile(url)
+            scriptText = text
+            importedFileName = url.lastPathComponent
+            mode = .paste
+            pendingPreview = nil
+            batchEntries = []
+            batchResultRows = []
+            validationError = nil
+            Haptic.light()
+        } catch {
+            validationError = "读取脚本失败：\(error.localizedDescription)"
+        }
+    }
+
+    private func analyzeBatch(_ drafts: [BatchFileDraft]) {
+        guard !isImporting else { return }
+        Haptic.light()
+        validationError = nil
+        pendingPreview = nil
+        batchEntries = []
+        batchResultRows = []
+        isImporting = true
+        Task { @MainActor in
+            defer {
+                isImporting = false
+                batchProgressText = nil
+            }
+            var collected: [BatchFilePreview] = []
+            for (index, draft) in drafts.enumerated() {
+                batchProgressText = "正在检查 \(index + 1)/\(drafts.count)：\(draft.fileName)"
+                if let text = draft.text {
+                    do {
+                        let preview = try await lxSources.previewScript(
+                            text: text,
+                            sourceLabel: draft.fileName,
+                            sourceURL: nil,
+                            fileName: draft.fileName
+                        )
+                        collected.append(
+                            BatchFilePreview(
+                                fileName: draft.fileName,
+                                preview: preview,
+                                errorMessage: nil
+                            )
+                        )
+                    } catch {
+                        collected.append(
+                            BatchFilePreview(
+                                fileName: draft.fileName,
+                                preview: nil,
+                                errorMessage: error.localizedDescription
+                            )
+                        )
+                    }
+                } else {
+                    collected.append(
+                        BatchFilePreview(
+                            fileName: draft.fileName,
+                            preview: nil,
+                            errorMessage: draft.readError ?? "读取脚本失败"
+                        )
+                    )
+                }
+                batchEntries = collected
+            }
+        }
+    }
+
+    private func confirmBatchImport() {
+        guard !isImporting else { return }
+        let entries = batchEntries
+        let requests = entries.compactMap { entry -> LXScriptImportRequest? in
+            guard let preview = entry.preview else { return nil }
+            return LXScriptImportRequest(
+                label: entry.fileName,
+                text: preview.rawScript,
+                sourceURL: preview.sourceURL
+            )
+        }
+        guard !requests.isEmpty else { return }
+        Haptic.light()
+        isImporting = true
+        validationError = nil
+        Task { @MainActor in
+            defer { isImporting = false }
+            let summary = await lxSources.importScripts(requests)
+            var rows: [BatchImportRow] = []
+            var importIndex = 0
+            for entry in entries {
+                if entry.preview != nil {
+                    if importIndex < summary.entries.count {
+                        let result = summary.entries[importIndex]
+                        if result.succeeded {
+                            rows.append(
+                                BatchImportRow(
+                                    label: entry.fileName,
+                                    succeeded: true,
+                                    detail: "已导入「\(result.name ?? entry.fileName)」v\(result.version ?? "")"
+                                )
+                            )
+                        } else {
+                            rows.append(
+                                BatchImportRow(
+                                    label: entry.fileName,
+                                    succeeded: false,
+                                    detail: result.message ?? "导入失败"
+                                )
+                            )
+                        }
+                    } else {
+                        rows.append(
+                            BatchImportRow(
+                                label: entry.fileName,
+                                succeeded: false,
+                                detail: "导入结果缺失"
+                            )
+                        )
+                    }
+                    importIndex += 1
+                } else {
+                    rows.append(
+                        BatchImportRow(
+                            label: entry.fileName,
+                            succeeded: false,
+                            detail: entry.errorMessage ?? "检查失败"
+                        )
+                    )
+                }
+            }
+            // Every previewable entry is represented in the summary, including
+            // preview failures that were never attempted.
+            if importIndex < summary.entries.count {
+                for result in summary.entries[importIndex...] {
+                    rows.append(
+                        BatchImportRow(
+                            label: result.label,
+                            succeeded: result.succeeded,
+                            detail: result.succeeded
+                                ? "已导入「\(result.name ?? result.label)」v\(result.version ?? "")"
+                                : (result.message ?? "导入失败")
+                        )
+                    )
+                }
+            }
+            batchEntries = []
+            batchResultRows = rows
+            let successCount = rows.filter { $0.succeeded }.count
+            let failureCount = rows.count - successCount
+            if failureCount == 0 {
+                Haptic.success()
+                app.showToast("已导入 \(successCount) 个 JS 音源", icon: "curlybraces")
+            } else {
+                Haptic.warning()
+                app.showToast(
+                    "批量导入完成：成功 \(successCount) 个，失败 \(failureCount) 个",
+                    icon: "exclamationmark.triangle"
+                )
+            }
+        }
+    }
+
+    private func resetBatchPreview() {
+        batchEntries = []
+        batchResultRows = []
+        batchProgressText = nil
+        validationError = nil
+    }
+
+    private func finishBatchSummary() {
+        let allSucceeded = !batchResultRows.isEmpty && batchResultRows.allSatisfy { $0.succeeded }
+        batchResultRows = []
+        batchEntries = []
+        if allSucceeded {
+            dismiss()
         }
     }
 
@@ -454,27 +992,48 @@ struct AddLXSourceView: View {
             if (error as NSError).code == NSUserCancelledError { return }
             validationError = "无法选择文件：\(error.localizedDescription)"
         case .success(let urls):
-            guard let url = urls.first else { return }
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer {
-                if scoped { url.stopAccessingSecurityScopedResource() }
-            }
-            do {
-                let data = try Data(contentsOf: url)
-                guard data.count <= 2_000_000 else {
-                    throw LXImportError.tooLarge
+            guard !urls.isEmpty else { return }
+            validationError = nil
+            if urls.count == 1 {
+                loadSingleScriptFile(urls[0])
+            } else {
+                let drafts = urls.map { url -> BatchFileDraft in
+                    do {
+                        return BatchFileDraft(
+                            fileName: url.lastPathComponent,
+                            text: try readScriptFile(url),
+                            readError: nil
+                        )
+                    } catch {
+                        return BatchFileDraft(
+                            fileName: url.lastPathComponent,
+                            text: nil,
+                            readError: "读取脚本失败：\(error.localizedDescription)"
+                        )
+                    }
                 }
-                guard let text = String(data: data, encoding: .utf8) else {
-                    throw LXImportError.invalidText
-                }
-                scriptText = text
-                importedFileName = url.lastPathComponent
-                mode = .paste
-                validationError = nil
-                Haptic.light()
-            } catch {
-                validationError = "读取脚本失败：\(error.localizedDescription)"
+                analyzeBatch(drafts)
             }
         }
     }
+}
+
+private struct BatchFileDraft {
+    let fileName: String
+    let text: String?
+    let readError: String?
+}
+
+private struct BatchFilePreview: Identifiable {
+    let id = UUID()
+    let fileName: String
+    let preview: LXScriptImportPreview?
+    let errorMessage: String?
+}
+
+private struct BatchImportRow: Identifiable {
+    let id = UUID()
+    let label: String
+    let succeeded: Bool
+    let detail: String
 }

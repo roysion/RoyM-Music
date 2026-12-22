@@ -1775,6 +1775,9 @@ struct BatchDownloadView: View {
         if result.unsupported > 0 {
             parts.append("本地/示例 \(result.unsupported) 首")
         }
+        if result.queuedForWiFi > 0 {
+            parts.append("等待 Wi-Fi \(result.queuedForWiFi) 首")
+        }
         if !result.failed.isEmpty {
             parts.append("失败 \(result.failed.count) 首")
         }

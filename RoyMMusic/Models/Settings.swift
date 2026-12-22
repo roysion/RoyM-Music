@@ -118,6 +118,17 @@ struct AppSettings: Codable, Equatable, Sendable {
     var crossfadeEnabled: Bool = false
     var crossfadeSeconds: Double = 4
     var lockscreenLyricsEnabled: Bool = true
+    /// Player gesture switches (edge swipe back, vertical track swipes and
+    /// swipe-down to dismiss).
+    var playerEdgeSwipeBackEnabled: Bool = true
+    var playerVerticalSwipeEnabled: Bool = true
+    var playerSwipeDownToDismissEnabled: Bool = true
+    /// Background downloads, Wi-Fi-only policy and completion notifications.
+    var backgroundDownloadsEnabled: Bool = true
+    var downloadsWiFiOnly: Bool = false
+    var downloadNotificationsEnabled: Bool = true
+    /// First-run onboarding (shown once; reset-all-data can show it again).
+    var onboardingCompleted: Bool = false
 
     init() {}
 
@@ -142,6 +153,13 @@ struct AppSettings: Codable, Equatable, Sendable {
         case crossfadeEnabled
         case crossfadeSeconds
         case lockscreenLyricsEnabled
+        case playerEdgeSwipeBackEnabled
+        case playerVerticalSwipeEnabled
+        case playerSwipeDownToDismissEnabled
+        case backgroundDownloadsEnabled
+        case downloadsWiFiOnly
+        case downloadNotificationsEnabled
+        case onboardingCompleted
     }
 
     init(from decoder: Decoder) throws {
@@ -183,6 +201,34 @@ struct AppSettings: Codable, Equatable, Sendable {
         crossfadeEnabled = try container.decodeIfPresent(Bool.self, forKey: .crossfadeEnabled) ?? false
         crossfadeSeconds = try container.decodeIfPresent(Double.self, forKey: .crossfadeSeconds) ?? 4
         lockscreenLyricsEnabled = try container.decodeIfPresent(Bool.self, forKey: .lockscreenLyricsEnabled) ?? true
+        playerEdgeSwipeBackEnabled = try container.decodeIfPresent(
+            Bool.self,
+            forKey: .playerEdgeSwipeBackEnabled
+        ) ?? true
+        playerVerticalSwipeEnabled = try container.decodeIfPresent(
+            Bool.self,
+            forKey: .playerVerticalSwipeEnabled
+        ) ?? true
+        playerSwipeDownToDismissEnabled = try container.decodeIfPresent(
+            Bool.self,
+            forKey: .playerSwipeDownToDismissEnabled
+        ) ?? true
+        backgroundDownloadsEnabled = try container.decodeIfPresent(
+            Bool.self,
+            forKey: .backgroundDownloadsEnabled
+        ) ?? true
+        downloadsWiFiOnly = try container.decodeIfPresent(
+            Bool.self,
+            forKey: .downloadsWiFiOnly
+        ) ?? false
+        downloadNotificationsEnabled = try container.decodeIfPresent(
+            Bool.self,
+            forKey: .downloadNotificationsEnabled
+        ) ?? true
+        onboardingCompleted = try container.decodeIfPresent(
+            Bool.self,
+            forKey: .onboardingCompleted
+        ) ?? false
     }
 
     func encode(to encoder: Encoder) throws {
@@ -207,5 +253,12 @@ struct AppSettings: Codable, Equatable, Sendable {
         try container.encode(crossfadeEnabled, forKey: .crossfadeEnabled)
         try container.encode(crossfadeSeconds, forKey: .crossfadeSeconds)
         try container.encode(lockscreenLyricsEnabled, forKey: .lockscreenLyricsEnabled)
+        try container.encode(playerEdgeSwipeBackEnabled, forKey: .playerEdgeSwipeBackEnabled)
+        try container.encode(playerVerticalSwipeEnabled, forKey: .playerVerticalSwipeEnabled)
+        try container.encode(playerSwipeDownToDismissEnabled, forKey: .playerSwipeDownToDismissEnabled)
+        try container.encode(backgroundDownloadsEnabled, forKey: .backgroundDownloadsEnabled)
+        try container.encode(downloadsWiFiOnly, forKey: .downloadsWiFiOnly)
+        try container.encode(downloadNotificationsEnabled, forKey: .downloadNotificationsEnabled)
+        try container.encode(onboardingCompleted, forKey: .onboardingCompleted)
     }
 }

@@ -19,7 +19,7 @@ struct LXSourcesView: View {
                         EmptyStateView(
                             icon: "curlybraces",
                             title: "还没有 JS 音源",
-                            message: "导入兼容洛雪协议的 .js 自定义源，应用会用内置的五平台搜索提供歌曲，再由脚本解析播放地址。",
+                            message: "导入兼容洛雪协议的 .js 自定义源，应用会用内置的五平台搜索提供歌曲，再由脚本解析播放地址。支持一次选择多个文件批量导入。",
                             actionTitle: "导入 JS 音源",
                             action: { showImport = true }
                         )
@@ -141,13 +141,36 @@ private struct LXScriptCard: View {
     let isLast: Bool
     let onDelete: () -> Void
 
-    private var declarations: [LXDeclaredSource] {
-        LXPlatform.allCases.compactMap { platform in
-            guard let declaration = item.declarations[platform], declaration.supportsMusicURL else {
-                return nil
-            }
-            return declaration
+    private var platforms: [LXScriptPlatformSupport] {
+        item.supportedPlatformSupports
+    }
+
+    private var platformsHint: String {
+        if case .failed = item.state {
+            return "初始化失败，未能读取支持的平台"
         }
+        if item.state == .initializing {
+            return "正在读取支持的平台…"
+        }
+        if !item.record.enabled {
+            return "启用后显示支持的平台"
+        }
+        return "尚未初始化，暂未读取支持的平台"
+    }
+
+    private var lastInitializationText: String? {
+        guard let result = item.lastInitialization else { return nil }
+        let outcome = result.succeeded ? "成功" : "失败"
+        let time = result.date.formatted(date: .abbreviated, time: .shortened)
+        return "上次初始化\(outcome) · \(time)"
+    }
+
+    private var lastInitializationColor: Color {
+        item.lastInitialization?.succeeded == true ? LXPalette.textTertiary : LXPalette.warning
+    }
+
+    private var importDateText: String {
+        item.record.addedAt.formatted(date: .abbreviated, time: .omitted)
     }
 
     private var status: (label: String, icon: String, tint: Color) {
@@ -217,6 +240,18 @@ private struct LXScriptCard: View {
                                 .scaleEffect(0.65)
                         }
                     }
+
+                    if let lastInitializationText {
+                        Text(lastInitializationText)
+                            .font(LXFont.caption(10))
+                            .foregroundStyle(lastInitializationColor)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    Text("\(item.scriptSizeLabel) · 导入于 \(importDateText)")
+                        .font(LXFont.caption(10))
+                        .foregroundStyle(LXPalette.textTertiary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
 
                 Spacer(minLength: 4)
@@ -239,7 +274,11 @@ private struct LXScriptCard: View {
                     .labelsHidden()
                     .tint(settings.settings.accent.primary)
                     .scaleEffect(0.85)
-                    .accessibilityLabel(item.record.enabled ? "停用 JS 音源" : "启用 JS 音源")
+                    .accessibilityLabel(
+                        item.record.enabled
+                            ? "停用 JS 音源 \(item.record.metadata.name)"
+                            : "启用 JS 音源 \(item.record.metadata.name)"
+                    )
 
                     Menu {
                         Button {
@@ -290,16 +329,48 @@ private struct LXScriptCard: View {
                     .lineSpacing(2)
             }
 
-            if !declarations.isEmpty {
-                FlowLayout(spacing: 6, lineSpacing: 6) {
-                    ForEach(declarations, id: \.platform) { declaration in
-                        CapsuleTag(
-                            text: "\(declaration.platform.shortTitle) \(declaration.qualities.map { $0.shortLabel }.joined(separator: "/"))",
-                            tint: LXPalette.textSecondary
-                        )
+            VStack(alignment: .leading, spacing: 6) {
+                Text("支持平台")
+                    .font(LXFont.caption(10, weight: .semibold))
+                    .foregroundStyle(LXPalette.textTertiary)
+
+                if platforms.isEmpty {
+                    Text(platformsHint)
+                        .font(LXFont.caption(11))
+                        .foregroundStyle(LXPalette.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    FlowLayout(spacing: 6, lineSpacing: 6) {
+                        ForEach(platforms) { support in
+                            CapsuleTag(
+                                text: "\(support.platform.shortTitle) \(support.qualityLabel)",
+                                icon: support.platform.symbolName,
+                                tint: LXPalette.textSecondary
+                            )
+                        }
                     }
+                    .opacity(item.record.enabled ? 1 : 0.6)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(
+                        "支持平台：" + platforms
+                            .map { "\($0.platform.title)（\($0.qualities.map { $0.shortLabel }.joined(separator: "/"))）" }
+                            .joined(separator: "、")
+                    )
                 }
-                .opacity(item.record.enabled ? 1 : 0.6)
+            }
+
+            if let sourceURL = item.record.sourceURL, !sourceURL.isEmpty {
+                HStack(alignment: .top, spacing: 5) {
+                    Image(systemName: "link")
+                        .font(.system(size: 10, weight: .semibold))
+                        .padding(.top, 1)
+                    Text("来源：\(sourceURL)")
+                        .font(LXFont.caption(10))
+                        .lineLimit(2)
+                        .truncationMode(.middle)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .foregroundStyle(LXPalette.textTertiary)
             }
 
             if let playbackError = item.lastPlaybackError, item.state == .ready, item.record.enabled {

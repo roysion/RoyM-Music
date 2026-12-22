@@ -14,6 +14,16 @@ struct HomeFeedSection: Identifiable {
     let style: HomeFeedSectionStyle
 }
 
+/// One automatic home shelf. Categories are searched through the same enabled
+/// sources as the daily feed, but their tracks live outside `playbackTracks` so
+/// Today's Picks and 为你推荐 keep their daily pool.
+private struct HomeCategory {
+    let id: String
+    let title: String
+    let query: String
+    let subtitle: String
+}
+
 /// Builds the home discovery feed from the sources the user actually has
 /// enabled. The feed uses the same search and resolution pipeline as the
 /// Search tab, so imported JSON and LX sources show up automatically.
@@ -27,12 +37,23 @@ final class HomeFeedStore: ObservableObject {
     @Published private(set) var lastUpdated: Date?
     @Published private(set) var isDemoFallback = false
     @Published private(set) var dailyThemeTitle: String = "今日精选"
+    /// Automatic category shelves. These are intentionally separate from
+    /// `sections` so they never leak into `playbackTracks`.
+    @Published private(set) var categoryShelves: [HomeFeedSection] = []
+    @Published private(set) var isLoadingCategories = false
+    /// Base recommendation reasons ("今日热门" / "新发现") keyed by song
+    /// identity. HomeView layers personal reasons on top of these.
+    @Published private(set) var recommendationReasons: [String: String] = [:]
 
     private let demo = DemoLibrary.shared
     private let refreshInterval: TimeInterval = 15 * 60
     private var lastSignature: String?
     private var lastDayKey: String?
     private var generation = 0
+    private var categoryTask: Task<Void, Never>?
+    private let categoryConcurrency = 3
+    private let categoryLimitPerSource = 4
+    private let categoryShelfLimit = 8
 
     private struct DailyTheme {
         let title: String
@@ -94,6 +115,30 @@ final class HomeFeedStore: ObservableObject {
         )
     ]
 
+    /// The 11 categories requested for automatic shelves. 轻音乐 is handled as
+    /// the first category only when the daily shelf is not already titled
+    /// 轻音乐, so it is never duplicated.
+    private static let categoryShelfDefinitions: [HomeCategory] = [
+        HomeCategory(id: "dj", title: "DJ", query: "DJ", subtitle: "节奏律动"),
+        HomeCategory(id: "car", title: "车载", query: "车载", subtitle: "路上听的动感旋律"),
+        HomeCategory(id: "slowshake", title: "慢摇", query: "慢摇", subtitle: "轻缓律动"),
+        HomeCategory(id: "cantonese", title: "粤语", query: "粤语", subtitle: "港乐经典"),
+        HomeCategory(id: "guofeng", title: "国风", query: "国风", subtitle: "东方韵味"),
+        HomeCategory(id: "western", title: "欧美", query: "欧美", subtitle: "欧美流行"),
+        HomeCategory(id: "healing", title: "治愈", query: "治愈", subtitle: "舒缓心情"),
+        HomeCategory(id: "nostalgia", title: "怀旧", query: "怀旧", subtitle: "旧时光的旋律"),
+        HomeCategory(id: "kids", title: "儿歌", query: "儿歌", subtitle: "童声童趣"),
+        HomeCategory(id: "travel", title: "旅行", query: "旅行", subtitle: "出发时的心情"),
+        HomeCategory(id: "romantic", title: "浪漫", query: "浪漫", subtitle: "甜蜜时刻")
+    ]
+
+    private static let lightMusicCategory = HomeCategory(
+        id: "light",
+        title: "轻音乐",
+        query: "轻音乐",
+        subtitle: "放松一下耳朵"
+    )
+
     private enum DefaultsKey {
         static let heroDay = "roym.home.heroDay"
         static let heroKey = "roym.home.heroKey"
@@ -129,6 +174,11 @@ final class HomeFeedStore: ObservableObject {
     func refresh(registry: SourceRegistry) async {
         generation += 1
         let token = generation
+        categoryTask?.cancel()
+        categoryTask = nil
+        categoryShelves = []
+        isLoadingCategories = false
+        recommendationReasons = [:]
         let signature = registry.homeSourceSignature
         let dayKey = currentDayKey()
         let theme = currentTheme()
@@ -257,13 +307,31 @@ final class HomeFeedStore: ObservableObject {
         isDemoFallback = false
         errorMessage = nil
         dailyThemeTitle = theme.title
+        var reasons: [String: String] = [:]
+        for track in feedTracks where reasons[track.identityKey] == nil {
+            reasons[track.identityKey] = "今日热门"
+        }
+        for track in shelfTracks {
+            reasons[track.identityKey] = "新发现"
+        }
+        recommendationReasons = reasons
         lastSignature = signature
         lastDayKey = dayKey
         lastUpdated = Date()
+
+        // The hero and daily sections are already published at this point; the
+        // category shelves load in the background and fill in progressively.
+        scheduleCategoryShelves(
+            registry: registry,
+            token: token,
+            includeLightMusic: !(sections.contains { $0.title == Self.lightMusicCategory.title })
+        )
     }
 
     func reset() {
         generation += 1
+        categoryTask?.cancel()
+        categoryTask = nil
         hero = nil
         heroSourceName = nil
         sections = []
@@ -274,9 +342,125 @@ final class HomeFeedStore: ObservableObject {
         lastSignature = nil
         lastDayKey = nil
         dailyThemeTitle = "今日精选"
+        categoryShelves = []
+        isLoadingCategories = false
+        recommendationReasons = [:]
         UserDefaults.standard.removeObject(forKey: DefaultsKey.heroDay)
         UserDefaults.standard.removeObject(forKey: DefaultsKey.heroKey)
         UserDefaults.standard.removeObject(forKey: DefaultsKey.heroHistory)
+    }
+
+    /// Waits for the current background category fetch. Available for callers
+    /// and tests that need deterministic completion; the hero never waits on it.
+    func awaitCategoryShelves() async {
+        guard let task = categoryTask else { return }
+        await task.value
+    }
+
+    // MARK: - Category shelves
+
+    private func resolvedCategories(includeLightMusic: Bool) -> [HomeCategory] {
+        if !includeLightMusic {
+            return Self.categoryShelfDefinitions
+        }
+        return [Self.lightMusicCategory] + Self.categoryShelfDefinitions
+    }
+
+    private func scheduleCategoryShelves(
+        registry: SourceRegistry,
+        token: Int,
+        includeLightMusic: Bool
+    ) {
+        guard registry.onlineSourceCount > 0 else { return }
+        let categories = resolvedCategories(includeLightMusic: includeLightMusic)
+        isLoadingCategories = true
+        categoryTask = Task { [weak self] in
+            guard let self else { return }
+            await self.loadCategoryShelves(categories, registry: registry, token: token)
+        }
+    }
+
+    /// Searches categories in small chunks so the home page can render each
+    /// chunk as soon as it arrives. Failures and empty categories are skipped,
+    /// and cancellation (new refresh / reset) is observed between chunks.
+    private func loadCategoryShelves(
+        _ categories: [HomeCategory],
+        registry: SourceRegistry,
+        token: Int
+    ) async {
+        defer {
+            if token == generation {
+                isLoadingCategories = false
+                categoryTask = nil
+            }
+        }
+        guard !Task.isCancelled, token == generation else { return }
+
+        var usedKeys: Set<String> = []
+        var shelves: [HomeFeedSection] = []
+        var offset = 0
+        let limitPerSource = categoryLimitPerSource
+        while offset < categories.count {
+            guard !Task.isCancelled, token == generation else { return }
+            let end = min(offset + categoryConcurrency, categories.count)
+            let chunk = Array(categories[offset..<end])
+
+            let outcomes = await withTaskGroup(
+                of: (Int, [Track]).self,
+                returning: [(Int, [Track])].self
+            ) { group in
+                for (position, category) in chunk.enumerated() {
+                    group.addTask { [registry, limitPerSource] in
+                        guard !Task.isCancelled else { return (position, []) }
+                        let outcome = await registry.searchAll(
+                            query: category.query,
+                            limitPerSource: limitPerSource,
+                            includeDemo: false
+                        )
+                        return (position, outcome.tracks)
+                    }
+                }
+                var collected: [(Int, [Track])] = []
+                for await outcome in group {
+                    collected.append(outcome)
+                }
+                return collected
+            }
+            guard !Task.isCancelled, token == generation else { return }
+
+            for (position, tracks) in outcomes.sorted(by: { $0.0 < $1.0 }) {
+                guard position < chunk.count else { continue }
+                let category = chunk[position]
+                let picked = uniqueCategoryTracks(tracks, excluding: usedKeys)
+                guard !picked.isEmpty else { continue }
+                usedKeys.formUnion(picked.map(\.identityKey))
+                shelves.append(
+                    HomeFeedSection(
+                        id: "home-category-\(category.id)",
+                        title: category.title,
+                        subtitle: "自动推荐 · \(category.subtitle)",
+                        tracks: picked,
+                        style: .shelf
+                    )
+                )
+            }
+            categoryShelves = shelves
+            offset = end
+        }
+        if !Task.isCancelled, token == generation {
+            categoryShelves = shelves
+        }
+    }
+
+    private func uniqueCategoryTracks(_ tracks: [Track], excluding used: Set<String>) -> [Track] {
+        var seen = used
+        var result: [Track] = []
+        for track in tracks where track.kind == .remote {
+            guard seen.insert(track.identityKey).inserted else { continue }
+            result.append(track)
+            if result.count >= categoryShelfLimit { break }
+        }
+        return result
     }
 
     private func applyDemoFallback(error: String?) {
@@ -293,6 +477,13 @@ final class HomeFeedStore: ObservableObject {
         ]
         isDemoFallback = true
         errorMessage = error
+        categoryShelves = []
+        isLoadingCategories = false
+        var reasons: [String: String] = [:]
+        for track in demo.recommended where reasons[track.identityKey] == nil {
+            reasons[track.identityKey] = "今日热门"
+        }
+        recommendationReasons = reasons
     }
 
     private func applyEmpty() {
@@ -301,6 +492,9 @@ final class HomeFeedStore: ObservableObject {
         sections = []
         isDemoFallback = false
         errorMessage = nil
+        categoryShelves = []
+        isLoadingCategories = false
+        recommendationReasons = [:]
     }
 
     private func uniqueRemote(_ tracks: [Track]) -> [Track] {

@@ -13,10 +13,25 @@ enum SharePresentationError: LocalizedError {
 }
 
 enum SharePresenter {
+    /// Presents the system share sheet for an exported audio file. Keeps the
+    /// existing "分享 / 导出" behavior unchanged.
+    @MainActor
+    static func present(fileURL: URL) throws {
+        try present(items: [fileURL])
+    }
+
+    /// Presents the system share sheet for a rendered share card image.
+    @MainActor
+    static func present(image: UIImage) throws {
+        try present(items: [image])
+    }
+
     /// Presents the system share sheet from the top-most view controller so it
     /// also works while a SwiftUI sheet or the full-screen player is visible.
     @MainActor
-    static func present(fileURL: URL) throws {
+    static func present(items: [Any]) throws {
+        guard !items.isEmpty else { return }
+
         let allScenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         let activeScenes = allScenes.filter { $0.activationState == .foregroundActive }
         let windows = (activeScenes.isEmpty ? allScenes : activeScenes).flatMap { $0.windows }
@@ -34,7 +49,7 @@ enum SharePresenter {
         }
 
         let controller = UIActivityViewController(
-            activityItems: [fileURL],
+            activityItems: items,
             applicationActivities: nil
         )
         if let popover = controller.popoverPresentationController {

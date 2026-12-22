@@ -217,7 +217,7 @@ struct SourcesView: View {
                     Text("导入 JS 音源")
                         .font(LXFont.caption(12, weight: .semibold))
                     Spacer(minLength: 4)
-                    Text("链接 / 粘贴 / 文件")
+                    Text("链接 / 粘贴 / 文件 · 支持批量")
                         .font(LXFont.caption(11))
                         .foregroundStyle(LXPalette.textTertiary)
                 }
@@ -242,16 +242,19 @@ struct SourcesView: View {
             return "\(lxSources.scriptCount) 个脚本 · 已全部停用"
         }
         let available = lxSources.availablePlatforms.count
+        let failedCount = lxSources.items.filter {
+            if case .failed = $0.state { return true }
+            return false
+        }.count
         if available == 0,
            lxSources.items.contains(where: { $0.state == .initializing }) {
             return "正在初始化脚本…"
         }
-        if available == 0,
-           lxSources.items.contains(where: {
-               if case .failed = $0.state { return true }
-               return false
-           }) {
-            return "\(lxSources.scriptCount) 个脚本 · 需要检查"
+        if available == 0, failedCount > 0 {
+            return "\(lxSources.scriptCount) 个脚本 · \(failedCount) 个初始化失败"
+        }
+        if failedCount > 0 {
+            return "\(lxSources.scriptCount) 个脚本 · \(available) 个平台可用 · \(failedCount) 个初始化失败"
         }
         return "\(lxSources.scriptCount) 个脚本 · \(available) 个平台可用"
     }

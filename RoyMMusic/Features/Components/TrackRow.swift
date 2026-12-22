@@ -177,6 +177,22 @@ struct TrackMenuItems: View {
             .disabled(downloads.isDownloaded(track) || downloads.isDownloading(track))
         }
 
+        Button {
+            Haptic.light()
+            Task { @MainActor in
+                do {
+                    try await ShareCardPresenter.share(track: track)
+                } catch {
+                    app.showToast(
+                        error.localizedDescription,
+                        icon: "exclamationmark.triangle.fill"
+                    )
+                }
+            }
+        } label: {
+            Label("分享卡片", systemImage: "photo.on.rectangle.angled")
+        }
+
         if let shareURL {
             Button {
                 do {

@@ -296,15 +296,37 @@ struct EmptyStateView: View {
             ZStack {
                 Circle()
                     .fill(settings.settings.accent.gradient)
-                    .opacity(0.18)
+                    .opacity(0.22)
+                    .frame(width: 96, height: 96)
+                    .blur(radius: 14)
+                Circle()
+                    .fill(.ultraThinMaterial)
                     .frame(width: 84, height: 84)
                 Circle()
-                    .strokeBorder(settings.settings.accent.primary.opacity(0.25), lineWidth: 1)
+                    .strokeBorder(settings.settings.accent.primary.opacity(0.28), lineWidth: 1)
                     .frame(width: 84, height: 84)
                 Image(systemName: icon)
                     .font(.system(size: 30, weight: .semibold))
                     .foregroundStyle(settings.settings.accent.primary)
+
+                // Small RoyM brand tile at the icon disc's lower-right, so
+                // every empty state carries the app identity without replacing
+                // the contextual SF Symbol.
+                Image("BrandMark")
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFit()
+                    .frame(width: 32, height: 32)
+                    .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .strokeBorder(Color.white.opacity(0.16), lineWidth: 0.8)
+                    }
+                    .shadow(color: Color.black.opacity(0.28), radius: 6, x: 0, y: 3)
+                    .offset(x: 31, y: 31)
             }
+            .frame(width: 108, height: 108)
+            .accessibilityHidden(true)
 
             VStack(spacing: 6) {
                 Text(title)

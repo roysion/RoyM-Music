@@ -13,6 +13,10 @@ struct HomeView: View {
     @State private var showCharts = false
     @State private var carouselIndex = 0
     @State private var recommendationOffset = 0
+    /// The song that was playing when the current For You batch was selected.
+    /// Keeping it out of newly selected batches avoids recommending the song
+    /// that is already sounding.
+    @State private var recommendationExcludedKey: String?
 
     var body: some View {
         NavigationStack {
@@ -35,6 +39,14 @@ struct HomeView: View {
 
                     ForEach(homeFeed.sections) { section in
                         feedSection(section)
+                    }
+
+                    if let taste = personalShelfSection {
+                        shelfSection(taste, queue: taste.tracks)
+                    }
+
+                    if homeFeed.isLoadingCategories || !homeFeed.categoryShelves.isEmpty {
+                        categoryRecommendationSection
                     }
 
                     quickActions
@@ -63,6 +75,11 @@ struct HomeView: View {
             }
             .task(id: registry.homeSourceSignature) {
                 await homeFeed.refreshIfNeeded(registry: registry)
+            }
+            .onAppear {
+                if recommendationExcludedKey == nil {
+                    recommendationExcludedKey = player.currentTrack?.identityKey
+                }
             }
             .onChange(of: app.selectedTab) { _, newValue in
                 guard newValue == .home else { return }
@@ -468,6 +485,7 @@ struct HomeView: View {
     private func resetHomePaging() {
         carouselIndex = 0
         recommendationOffset = 0
+        recommendationExcludedKey = player.currentTrack?.identityKey
     }
 
     private func playHero(_ track: Track) {
@@ -610,12 +628,15 @@ struct HomeView: View {
             if section.id == "home-demo" {
                 recommendationModule(section)
             } else {
-                shelfSection(section)
+                shelfSection(section, queue: homeFeed.playbackTracks)
             }
         }
     }
 
-    private func shelfSection(_ section: HomeFeedSection) -> some View {
+    /// Renders a horizontal shelf. `queue` is the playback context for its
+    /// cards: daily shelves keep the daily pool while category and taste
+    /// shelves play with their own section tracks.
+    private func shelfSection(_ section: HomeFeedSection, queue: [Track]) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             SectionHeader(title: section.title, subtitle: section.subtitle)
                 .padding(.horizontal, 20)
@@ -624,7 +645,7 @@ struct HomeView: View {
                 HStack(alignment: .top, spacing: 14) {
                     ForEach(section.tracks) { track in
                         Button {
-                            playTrack(track)
+                            playTrack(track, in: queue)
                         } label: {
                             shelfCard(track)
                         }
@@ -637,31 +658,129 @@ struct HomeView: View {
         }
     }
 
+    // MARK: - Personal and category shelves
+
+    /// A shelf based on local listening history / favorites. It is rendered
+    /// outside `homeFeed.sections` so it never changes the daily queue.
+    private var personalShelfSection: HomeFeedSection? {
+        guard !library.history.isEmpty || !library.favorites.isEmpty else { return nil }
+        let tracks = personalShelfTracks
+        guard !tracks.isEmpty else { return nil }
+        return HomeFeedSection(
+            id: "home-personal",
+            title: "根据最近常听",
+            subtitle: personalShelfSubtitle,
+            tracks: tracks,
+            style: .shelf
+        )
+    }
+
+    private var personalShelfSubtitle: String {
+        if !library.history.isEmpty, !library.favorites.isEmpty {
+            return "根据最近播放与收藏口味"
+        }
+        if !library.history.isEmpty {
+            return "根据最近常听的口味"
+        }
+        return "根据你的收藏口味"
+    }
+
+    private var personalShelfTracks: [Track] {
+        let profile = HomeTasteProfile(history: library.history, favorites: library.favorites)
+        guard !profile.isEmpty else { return [] }
+        var seen: Set<String> = []
+        var result: [Track] = []
+        func append(_ track: Track) {
+            guard result.count < 10, seen.insert(track.identityKey).inserted else { return }
+            result.append(track)
+        }
+
+        // Feed songs that match the listener's artists or exact tracks first.
+        // `recommendationPool` is already ordered by affinity.
+        for track in recommendationPool where profile.affinity(for: track) > 0 {
+            append(track)
+            if result.count >= 10 { break }
+        }
+        // Backfill with local taste so the shelf still exists when today's
+        // daily search has no overlap with what the listener knows.
+        for track in library.history + library.favorites where result.count < 10 {
+            append(track)
+        }
+        return result
+    }
+
+    private var categoryRecommendationSection: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            SectionHeader(
+                title: "分类推荐",
+                subtitle: "按分类自动发现更多好歌"
+            )
+            .padding(.horizontal, 20)
+
+            if homeFeed.isLoadingCategories {
+                HStack(spacing: 8) {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text("正在加载更多分类推荐…")
+                        .font(LXFont.caption(12))
+                        .foregroundStyle(LXPalette.textSecondary)
+                }
+                .padding(.horizontal, 20)
+                .accessibilityElement(children: .combine)
+            }
+
+            ForEach(homeFeed.categoryShelves) { section in
+                shelfSection(section, queue: section.tracks)
+            }
+        }
+    }
+
+    private static func reasonSymbol(_ reason: String) -> String {
+        switch reason {
+        case "收藏过": return "heart.fill"
+        case "最近常听": return "clock.arrow.circlepath"
+        case "新发现": return "sparkles"
+        default: return "flame.fill"
+        }
+    }
+
     // MARK: - Recommendation module
 
     private static let recommendationBatchSize = 5
 
-    /// Everything in the feed queue except the daily hero. The store appends
-    /// the hot "为你推荐" feed section before the 新歌 shelf, so the hot picks
-    /// lead the pool and the module's first batch keeps its for-you identity.
-    /// 换一批 then rotates through the rest of the non-hero queue.
-    private var recommendationOrder: [Track] {
-        guard let heroKey = homeFeed.hero?.identityKey else {
-            return homeFeed.playbackTracks
-        }
-        return homeFeed.playbackTracks.filter { $0.identityKey != heroKey }
+    /// The For You pool is the daily queue minus the daily hero and the five
+    /// Today's Picks carousel tracks, so the same song cannot appear in both
+    /// places at once. Matches from listening history and favorites are ranked
+    /// first; the rest keeps the store's daily order.
+    private var recommendationPool: [Track] {
+        let carouselKeys = Set(carouselTracks.map(\.identityKey))
+        let base = homeFeed.playbackTracks.filter { !carouselKeys.contains($0.identityKey) }
+        return HomeRecommendationRanking.ordered(
+            base,
+            history: library.history,
+            favorites: library.favorites
+        )
     }
 
     private var recommendationBatch: [Track] {
-        let order = recommendationOrder
-        guard !order.isEmpty else { return [] }
-        let count = min(Self.recommendationBatchSize, order.count)
-        let start = recommendationOffset % order.count
-        return (0..<count).map { order[(start + $0) % order.count] }
+        HomeRecommendationPlanner.batch(
+            in: recommendationPool,
+            startingAt: recommendationOffset,
+            batchSize: Self.recommendationBatchSize,
+            excluding: recommendationExcludedKey
+        )
     }
 
     private var canRotateRecommendations: Bool {
-        recommendationOrder.count > Self.recommendationBatchSize
+        let pool = recommendationPool
+        let currentKeys = Set(recommendationBatch.map(\.identityKey))
+        return HomeRecommendationPlanner.nextStart(
+            in: pool,
+            after: recommendationOffset,
+            batchSize: Self.recommendationBatchSize,
+            currentKeys: currentKeys,
+            excluding: player.currentTrack?.identityKey
+        ) != nil
     }
 
     private var recommendationBatchKey: String {
@@ -669,21 +788,56 @@ struct HomeView: View {
     }
 
     private func rotateRecommendations() {
-        guard canRotateRecommendations else { return }
+        let pool = recommendationPool
+        let oldBatch = HomeRecommendationPlanner.batch(
+            in: pool,
+            startingAt: recommendationOffset,
+            batchSize: Self.recommendationBatchSize,
+            excluding: recommendationExcludedKey
+        )
+        let oldKeys = Set(oldBatch.map(\.identityKey))
+        let playingKey = player.currentTrack?.identityKey
+        guard let nextStart = HomeRecommendationPlanner.nextStart(
+            in: pool,
+            after: recommendationOffset,
+            batchSize: Self.recommendationBatchSize,
+            currentKeys: oldKeys,
+            excluding: playingKey
+        ) else { return }
+        let newBatch = HomeRecommendationPlanner.batch(
+            in: pool,
+            startingAt: nextStart,
+            batchSize: Self.recommendationBatchSize,
+            excluding: playingKey
+        )
+        guard let first = newBatch.first else { return }
+
         Haptic.selection()
-        let next = recommendationOffset + Self.recommendationBatchSize
         if reduceMotion {
-            recommendationOffset = next
+            recommendationOffset = nextStart
+            recommendationExcludedKey = playingKey
         } else {
-            withAnimation(.easeInOut(duration: 0.22)) {
-                recommendationOffset = next
+            withAnimation(.easeInOut(duration: 0.24)) {
+                recommendationOffset = nextStart
+                recommendationExcludedKey = playingKey
             }
+        }
+
+        if let playingKey, oldKeys.contains(playingKey) {
+            // The old batch was playing. Rotate the UI *and* replace the queue
+            // right away so the previous song cannot keep sounding.
+            Haptic.medium()
+            player.play(first, in: newBatch)
+        } else {
+            // Unrelated music (or nothing) is playing: only rotate and confirm.
+            app.showToast("已换一批", icon: "arrow.triangle.2.circlepath")
         }
     }
 
     @ViewBuilder
     private func recommendationModule(_ section: HomeFeedSection) -> some View {
         let batch = recommendationBatch
+        let profile = HomeTasteProfile(history: library.history, favorites: library.favorites)
         VStack(alignment: .leading, spacing: 12) {
             recommendationHeader(section)
                 .padding(.horizontal, 20)
@@ -691,7 +845,13 @@ struct HomeView: View {
             if !batch.isEmpty {
                 VStack(spacing: 12) {
                     if let featured = batch.first {
-                        recommendationFeatureCard(featured)
+                        recommendationFeatureCard(
+                            featured,
+                            reason: profile.reason(
+                                for: featured,
+                                fallback: homeFeed.recommendationReasons[featured.identityKey] ?? "今日热门"
+                            )
+                        )
                     }
 
                     let compact = Array(batch.dropFirst())
@@ -704,7 +864,13 @@ struct HomeView: View {
                             spacing: 12
                         ) {
                             ForEach(compact) { track in
-                                recommendationCard(track)
+                                recommendationCard(
+                                    track,
+                                    reason: profile.reason(
+                                        for: track,
+                                        fallback: homeFeed.recommendationReasons[track.identityKey] ?? "今日热门"
+                                    )
+                                )
                             }
                         }
                     }
@@ -712,6 +878,12 @@ struct HomeView: View {
                 .padding(.horizontal, 20)
                 .id(recommendationBatchKey)
                 .transition(.opacity)
+            } else {
+                Text("今日热门已展示在上方轮播中，下拉刷新获取更多推荐")
+                    .font(LXFont.caption(12))
+                    .foregroundStyle(LXPalette.textTertiary)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 2)
             }
         }
     }
@@ -750,8 +922,8 @@ struct HomeView: View {
                             .font(LXFont.caption(12, weight: .semibold))
                     }
                     .foregroundStyle(settings.settings.accent.primary)
-                    .padding(.horizontal, 10)
-                    .frame(height: 30)
+                    .padding(.horizontal, 12)
+                    .frame(height: 36)
                     .background(Capsule().fill(settings.settings.accent.primary.opacity(0.12)))
                     .overlay {
                         Capsule().strokeBorder(
@@ -759,15 +931,20 @@ struct HomeView: View {
                             lineWidth: 0.8
                         )
                     }
+                    // Visual capsule stays compact, but the whole 44pt label is
+                    // a separate hit target in the header (never inside a card).
+                    .frame(minWidth: 80, minHeight: 44)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(PressableButtonStyle(scale: 0.96))
+                .zIndex(1)
                 .accessibilityLabel("换一批为你推荐")
-                .accessibilityHint("在本机推荐队列中换一组，不会重新加载音源")
+                .accessibilityHint("换一组推荐；若正在播放旧推荐，会立即切到新推荐的第一首")
             }
         }
     }
 
-    private func recommendationFeatureCard(_ track: Track) -> some View {
+    private func recommendationFeatureCard(_ track: Track, reason: String) -> some View {
         let isActive = player.currentTrack?.identityKey == track.identityKey
         return Button {
             playTrack(track)
@@ -815,6 +992,9 @@ struct HomeView: View {
 
                     Spacer(minLength: 0)
 
+                    RecommendationReasonTag(text: reason, icon: Self.reasonSymbol(reason))
+                        .padding(.bottom, 7)
+
                     Text(track.title)
                         .font(LXFont.display(26))
                         .foregroundStyle(.white)
@@ -837,11 +1017,11 @@ struct HomeView: View {
             .shadow(color: Color.black.opacity(0.20), radius: 18, x: 0, y: 10)
         }
         .buttonStyle(PressableButtonStyle(scale: 0.985))
-        .accessibilityLabel("为你推荐主打：\(track.title)，\(track.artist)，点击播放")
+        .accessibilityLabel("为你推荐主打：\(track.title)，\(track.artist)，推荐理由：\(reason)，点击播放")
         .accessibilityValue(isActive ? "正在播放" : "")
     }
 
-    private func recommendationCard(_ track: Track) -> some View {
+    private func recommendationCard(_ track: Track, reason: String) -> some View {
         let isActive = player.currentTrack?.identityKey == track.identityKey
         return Button {
             playTrack(track)
@@ -867,6 +1047,10 @@ struct HomeView: View {
                             }
                         }
                         .shadow(color: Color.black.opacity(0.2), radius: 6, x: 0, y: 3)
+                        .padding(8)
+                }
+                .overlay(alignment: .topLeading) {
+                    RecommendationReasonTag(text: reason, icon: Self.reasonSymbol(reason))
                         .padding(8)
                 }
 
@@ -902,7 +1086,7 @@ struct HomeView: View {
             }
         }
         .buttonStyle(PressableButtonStyle(scale: 0.975))
-        .accessibilityLabel("\(track.title)，\(track.artist)，点击播放")
+        .accessibilityLabel("\(track.title)，\(track.artist)，推荐理由：\(reason)，点击播放")
         .accessibilityValue(isActive ? "正在播放" : "")
     }
 
@@ -942,9 +1126,9 @@ struct HomeView: View {
         .frame(width: 152, alignment: .leading)
     }
 
-    private func playTrack(_ track: Track) {
+    private func playTrack(_ track: Track, in context: [Track]? = nil) {
         Haptic.light()
-        player.play(track, in: homeFeed.playbackTracks)
+        player.play(track, in: context ?? homeFeed.playbackTracks)
     }
 
     // MARK: - Quick library links
@@ -1164,6 +1348,184 @@ struct HomeView: View {
         }
         lines.append("所有线上音源均由你自行配置，请遵守当地法律与版权规定。")
         return lines.joined(separator: "\n")
+    }
+}
+
+/// A small "why this song" capsule used on For You cards.
+private struct RecommendationReasonTag: View {
+    let text: String
+    let icon: String
+
+    var body: some View {
+        HStack(spacing: 3) {
+            Image(systemName: icon)
+                .font(.system(size: 8, weight: .bold))
+            Text(text)
+                .font(LXFont.caption(9, weight: .bold))
+                .lineLimit(1)
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 7)
+        .padding(.vertical, 4)
+        .background(Capsule().fill(Color.black.opacity(0.42)))
+        .overlay {
+            Capsule().strokeBorder(Color.white.opacity(0.20), lineWidth: 0.6)
+        }
+        .accessibilityLabel("推荐理由：\(text)")
+    }
+}
+
+/// Local taste signals derived from listening history and favorites. Only
+/// identity keys and normalized artist names are kept, so scoring is cheap and
+/// deterministic for every render.
+private struct HomeTasteProfile {
+    private let historyRank: [String: Int]
+    private let favoriteKeys: Set<String>
+    private let historyArtists: Set<String>
+    private let favoriteArtists: Set<String>
+
+    init(history: [Track], favorites: [Track]) {
+        var rank: [String: Int] = [:]
+        var artists: Set<String> = []
+        for (index, track) in history.enumerated() {
+            if rank[track.identityKey] == nil { rank[track.identityKey] = index }
+            let artist = Self.normalizedArtist(track.artist)
+            if !artist.isEmpty { artists.insert(artist) }
+        }
+        var favArtists: Set<String> = []
+        for track in favorites {
+            let artist = Self.normalizedArtist(track.artist)
+            if !artist.isEmpty { favArtists.insert(artist) }
+        }
+        historyRank = rank
+        historyArtists = artists
+        favoriteKeys = Set(favorites.map(\.identityKey))
+        favoriteArtists = favArtists
+    }
+
+    var isEmpty: Bool {
+        historyRank.isEmpty && favoriteKeys.isEmpty
+    }
+
+    func affinity(for track: Track) -> Int {
+        var score = 0
+        let key = track.identityKey
+        if favoriteKeys.contains(key) { score += 100 }
+        if let index = historyRank[key] { score += 80 + max(0, 20 - index) }
+        let artist = Self.normalizedArtist(track.artist)
+        if !artist.isEmpty {
+            if favoriteArtists.contains(artist) { score += 35 }
+            if historyArtists.contains(artist) { score += 25 }
+        }
+        return score
+    }
+
+    func reason(for track: Track, fallback: String) -> String {
+        let artist = Self.normalizedArtist(track.artist)
+        if favoriteKeys.contains(track.identityKey)
+            || (!artist.isEmpty && favoriteArtists.contains(artist)) {
+            return "收藏过"
+        }
+        if historyRank[track.identityKey] != nil
+            || (!artist.isEmpty && historyArtists.contains(artist)) {
+            return "最近常听"
+        }
+        return fallback
+    }
+
+    private static func normalizedArtist(_ artist: String) -> String {
+        artist.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+}
+
+private enum HomeRecommendationRanking {
+    static func ordered(_ tracks: [Track], history: [Track], favorites: [Track]) -> [Track] {
+        let profile = HomeTasteProfile(history: history, favorites: favorites)
+        guard !profile.isEmpty else { return tracks }
+        return tracks.enumerated().sorted { lhs, rhs in
+            let left = profile.affinity(for: lhs.element)
+            let right = profile.affinity(for: rhs.element)
+            if left == right { return lhs.offset < rhs.offset }
+            return left > right
+        }.map(\.element)
+    }
+}
+
+/// Deterministic, network-free rotation for the For You batch. Rotation walks
+/// the sorted pool by one batch at a time, prefers a batch that does not
+/// overlap the visible one, and never picks the song that is currently playing.
+private enum HomeRecommendationPlanner {
+    static func batch(
+        in pool: [Track],
+        startingAt start: Int,
+        batchSize: Int,
+        excluding excludedKey: String?
+    ) -> [Track] {
+        let count = pool.count
+        guard count > 0, batchSize > 0 else { return [] }
+        let wanted = min(batchSize, count)
+        var result: [Track] = []
+        var index = ((start % count) + count) % count
+        var scanned = 0
+        while result.count < wanted, scanned < count {
+            let track = pool[index]
+            if track.identityKey != excludedKey {
+                result.append(track)
+            }
+            index += 1
+            if index >= count { index = 0 }
+            scanned += 1
+        }
+        return result
+    }
+
+    static func nextStart(
+        in pool: [Track],
+        after start: Int,
+        batchSize: Int,
+        currentKeys: Set<String>,
+        excluding excludedKey: String?
+    ) -> Int? {
+        let count = pool.count
+        guard count > batchSize, batchSize > 0 else { return nil }
+        let normalized = ((start % count) + count) % count
+        // Prefer the natural "next batch" offsets first, but consider every
+        // offset when looking for a fully disjoint batch.
+        let deltas = Array(batchSize...count) + Array(1..<batchSize)
+
+        func candidate(at delta: Int) -> Int {
+            let candidate = (normalized + delta) % count
+            return candidate
+        }
+
+        func keys(at candidate: Int) -> Set<String> {
+            Set(
+                batch(
+                    in: pool,
+                    startingAt: candidate,
+                    batchSize: batchSize,
+                    excluding: excludedKey
+                ).map(\.identityKey)
+            )
+        }
+
+        // First pass: the strongest guarantee, no overlap with the visible batch.
+        for delta in deltas {
+            let offset = candidate(at: delta)
+            let candidateKeys = keys(at: offset)
+            if !candidateKeys.isEmpty, candidateKeys.isDisjoint(with: currentKeys) {
+                return offset
+            }
+        }
+        // Second pass: any batch that is visibly different from the current one.
+        for delta in deltas {
+            let offset = candidate(at: delta)
+            let candidateKeys = keys(at: offset)
+            if !candidateKeys.isEmpty, candidateKeys != currentKeys {
+                return offset
+            }
+        }
+        return nil
     }
 }
 
