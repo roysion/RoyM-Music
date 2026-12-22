@@ -8,7 +8,6 @@ struct RootView: View {
     @EnvironmentObject private var registry: SourceRegistry
     @EnvironmentObject private var updates: UpdateManager
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
 
     var body: some View {
         ZStack {
@@ -106,10 +105,6 @@ struct RootView: View {
         }
         .tint(settings.settings.accent.primary)
         .preferredColorScheme(settings.settings.appearance.colorScheme)
-        .environment(
-            \.accessibilityReduceMotion,
-            systemReduceMotion || ProcessInfo.processInfo.arguments.contains("-uiTestsDisableAnimations")
-        )
         .task {
             await registry.refreshHealth()
         }
