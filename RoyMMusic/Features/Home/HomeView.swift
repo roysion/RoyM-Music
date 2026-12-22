@@ -1625,8 +1625,14 @@ private struct HomeHeroSkeleton: View {
             .frame(height: 356)
             .overlay {
                 VStack(spacing: 10) {
-                    ProgressView()
-                        .tint(LXPalette.textSecondary)
+                    if ProcessInfo.processInfo.arguments.contains("-uiTestsDisableAnimations") {
+                        Image(systemName: "sparkles")
+                            .font(.system(size: 20, weight: .semibold))
+                            .foregroundStyle(LXPalette.textSecondary)
+                    } else {
+                        ProgressView()
+                            .tint(LXPalette.textSecondary)
+                    }
                     Text("正在更新为你推荐…")
                         .font(LXFont.caption(11))
                         .foregroundStyle(LXPalette.textSecondary)
