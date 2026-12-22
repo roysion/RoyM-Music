@@ -74,7 +74,7 @@ GitHub: [roysion/RoyM-Music](https://github.com/roysion/RoyM-Music) · [Actions]
 | 工作流 | 文件 | 触发方式 | 产物 |
 | --- | --- | --- | --- |
 | iOS CI Build | `.github/workflows/ios-ci.yml` | 推送到 `main`、Pull Request、手动运行 | 模拟器 Debug 构建，用于验证代码可编译 |
-| iOS UI Tests | `.github/workflows/ios-ui-tests.yml` | 推送到 `main`、Pull Request、手动运行 | 在 iOS 模拟器上运行 XCUITest：标签导航、首页、播放器播放 / 暂停、左滑返回、搜索键盘收起 |
+| iOS UI Tests | `.github/workflows/ios-ui-tests.yml` | 推送到 `main`、Pull Request、手动运行 | 在 iOS 模拟器上运行首页 / 四标签导航 XCUITest smoke（测试 target 另含播放器与搜索键盘测试） |
 | Build Release IPA | `.github/workflows/release.yml` | 推送 `v*` 标签、手动运行 | 未签名 `.ipa`、`.sha256`，并自动创建 GitHub Release |
 | LX Search Smoke | `.github/workflows/lx-search-smoke.yml` | 手动运行 | 实际请求酷我、酷狗、QQ音乐、网易云音乐、咪咕音乐搜索接口 |
 | LX Import Smoke | `.github/workflows/lx-import-smoke.yml` | 手动运行 | 下载真实洛雪 JS 源、解析元数据、初始化并验证播放地址解析链路 |
@@ -306,7 +306,7 @@ Scripts/
   generate_xcodeproj.py   从文件树重新生成 Xcode 工程
   generate_demo_assets.py 演示内容生成脚本（如需重建）
 Tests/             macOS 冒烟测试：LX 运行时、平台搜索、真实音源导入、SourceRegistry、首页推荐数据、真实音源探测、LRCLIB 歌词、排行榜、播放偏好/队列快照与搜索筛选持久化
-RoyMMusicUITests/  模拟器 XCUITest：首页发现、标签导航、播放器播放/暂停、左滑返回与搜索键盘收起
+RoyMMusicUITests/  模拟器 XCUITest：首页发现、标签导航、播放器播放/暂停、左滑返回与搜索键盘收起（当前 CI 只运行首页/标签 smoke）
 server/           参考音源服务（Node.js，无依赖）
 examples/         示例音源配置
 docs/             音源格式文档与 Instruments 性能基线说明
@@ -361,7 +361,8 @@ docs/             音源格式文档与 Instruments 性能基线说明
 - 已通过 Swift 5.9 语法解析检查全部 83 个应用 Swift 文件（另含 2 个 Widget Extension Swift 文件）；
 - GitHub Actions 的 `iOS CI Build` 在 macOS 15 Intel Runner、Xcode 16.4、iOS Simulator 18.5 SDK 上，以 iOS 17.0 为部署目标完成完整 Debug 编译（包含全部 SwiftUI 视图、JavaScriptCore 运行时、CommonCrypto 加密辅助、五平台搜索适配与 WidgetKit Live Activity 扩展）；音频 Tap 的返回类型通过条件编译同时兼容 Xcode 15/16 与 Xcode 26 SDK；
 - v1.9.0 的 `iOS CI Build` 与 `Release IPA` 已通过；Release 工作流完成未签名 device archive、IPA 打包、扩展嵌入检查（`PlugIns/RoyMMusicWidgets.appex`）与发布；
-- v1.9.0 的 `Lyrics Smoke`、`Feature Logic Smoke`、`LX Registry Smoke`、`iOS CI Build` 与 `Release IPA` 全部通过；`Chart Smoke` 已在 v1.5.2 通过；`LX Registry Smoke` 在 v1.5.2 重跑通过（首次运行被 GitHub Actions 取消）；
+- v1.9.0 的 `Lyrics Smoke`、`Feature Logic Smoke`、`LX Registry Smoke`、`iOS UI Tests`（首页 / 标签 smoke）、`iOS CI Build` 与 `Release IPA` 全部通过；`Chart Smoke` 已在 v1.5.2 通过；
+- 运行 UI 测试时会通过 `-uiTestsDisableAnimations` 关闭 Aurora、轮播、加载指示器与播放指示器动画，以避免 XCUITest 等待应用 idle 超时；
 - `iOS CI Build` 还会运行 `Tests/LXRuntimeSmoke.swift`，在本地 JavaScriptCore 中验证 JS 桥接、Buffer / MD5、`lx.request` / `lx.on` / `lx.send`、定时器以及 `musicUrl` 解析路径；
 - 手动工作流 `LX Search Smoke` 已实际验证五个平台的搜索接口；`LX Import Smoke` 已用真实洛雪自定义源验证下载、元数据解析、初始化与五平台声明，并用测试脚本验证管理器搜索与播放地址解析；
 - 手动工作流 `LX Registry Smoke` 已用合成洛雪脚本验证 SourceRegistry 的搜索与播放解析、坏播放地址自动回退到下一个脚本、首页推荐从导入音源自动更新、示例音源的删除 / 恢复与持久化；
