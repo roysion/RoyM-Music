@@ -176,20 +176,14 @@ struct SearchBar: View {
             Capsule().strokeBorder(Color.white.opacity(0.18), lineWidth: 0.8)
         }
         .shadow(color: Color.black.opacity(0.07), radius: 14, x: 0, y: 8)
-        .onAppear {
-            guard autoFocus else { return }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
-                isFocused = true
-            }
-        }
-        .onChange(of: autoFocus) { _, shouldFocus in
-            if shouldFocus {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                    isFocused = true
-                }
-            } else {
+        .task(id: autoFocus) {
+            guard autoFocus else {
                 isFocused = false
+                return
             }
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            guard !Task.isCancelled else { return }
+            isFocused = true
         }
         .onChange(of: dismissFocus) { _, _ in
             isFocused = false
