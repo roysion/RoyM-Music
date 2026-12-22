@@ -10,10 +10,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: ios-ci-${{ github.ref }}
-  cancel-in-progress: false
-
 jobs:
   simulator-build:
     name: Build for iOS Simulator
