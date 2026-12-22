@@ -352,7 +352,7 @@ docs/             音源格式文档与 Instruments 性能基线说明
 本工程最初在 **Linux（无 Xcode）** 环境中编写，现已通过 GitHub Actions 在 macOS / Xcode 上实际编译：
 
 - 已通过 Swift 5.9 语法解析检查全部 79 个应用 Swift 文件（另含 2 个 Widget Extension Swift 文件）；
-- GitHub Actions 的 `iOS CI Build` 在 macOS 14 Runner、Xcode 15.4、iOS Simulator 17.5 SDK 上，以 iOS 17.0 为部署目标完成完整 Debug 编译（包含全部 SwiftUI 视图、JavaScriptCore 运行时、CommonCrypto 加密辅助、五平台搜索适配与 WidgetKit Live Activity 扩展）；音频 Tap 的返回类型通过条件编译同时兼容 Xcode 15/16 与 Xcode 26 SDK；
+- GitHub Actions 的 `iOS CI Build` 在 macOS 15 Runner、Xcode 16.4、iOS Simulator 18.5 SDK 上，以 iOS 17.0 为部署目标完成完整 Debug 编译（包含全部 SwiftUI 视图、JavaScriptCore 运行时、CommonCrypto 加密辅助、五平台搜索适配与 WidgetKit Live Activity 扩展）；音频 Tap 的返回类型通过条件编译同时兼容 Xcode 15/16 与 Xcode 26 SDK；
 - v1.7.0 的 `iOS CI Build` 与 `Release IPA` 已通过；Release 工作流完成未签名 device archive、IPA 打包、扩展嵌入检查（`PlugIns/RoyMMusicWidgets.appex`）与发布；
 - v1.7.0 的 `Lyrics Smoke`、`Feature Logic Smoke`、`iOS CI Build` 与 `Release IPA` 全部通过；`Chart Smoke` 已在 v1.5.2 通过；`LX Registry Smoke` 在 v1.5.2 重跑通过（首次运行被 GitHub Actions 取消）；
 - `iOS CI Build` 还会运行 `Tests/LXRuntimeSmoke.swift`，在本地 JavaScriptCore 中验证 JS 桥接、Buffer / MD5、`lx.request` / `lx.on` / `lx.send`、定时器以及 `musicUrl` 解析路径；
