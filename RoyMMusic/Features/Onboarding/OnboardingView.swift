@@ -12,7 +12,10 @@ struct OnboardingView: View {
     let isReview: Bool
     let onComplete: () -> Void
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    private var reduceMotion: Bool {
+        systemReduceMotion || ProcessInfo.processInfo.arguments.contains("-uiTestsDisableAnimations")
+    }
     @State private var page = 0
 
     private let pageCount = 3

@@ -112,7 +112,10 @@ enum LXFont {
 
 struct AuroraBackground: View {
     @EnvironmentObject private var settings: SettingsStore
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    private var reduceMotion: Bool {
+        systemReduceMotion || ProcessInfo.processInfo.arguments.contains("-uiTestsDisableAnimations")
+    }
     @State private var drift = false
 
     var body: some View {
@@ -198,6 +201,7 @@ struct PressableButtonStyle: ButtonStyle {
 
     private var reduceMotion: Bool {
         UIAccessibility.isReduceMotionEnabled
+            || ProcessInfo.processInfo.arguments.contains("-uiTestsDisableAnimations")
     }
 
     func makeBody(configuration: Configuration) -> some View {

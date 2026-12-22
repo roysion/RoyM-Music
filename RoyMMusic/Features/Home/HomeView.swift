@@ -9,7 +9,10 @@ struct HomeView: View {
     @EnvironmentObject private var downloads: DownloadManager
     @EnvironmentObject private var homeFeed: HomeFeedStore
     @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    private var reduceMotion: Bool {
+        systemReduceMotion || ProcessInfo.processInfo.arguments.contains("-uiTestsDisableAnimations")
+    }
     @State private var showCharts = false
     @State private var carouselIndex = 0
     @State private var recommendationOffset = 0
@@ -1610,7 +1613,10 @@ private enum HomeRecommendationPlanner {
 }
 
 private struct HomeHeroSkeleton: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    private var reduceMotion: Bool {
+        systemReduceMotion || ProcessInfo.processInfo.arguments.contains("-uiTestsDisableAnimations")
+    }
     @State private var pulse = false
 
     var body: some View {

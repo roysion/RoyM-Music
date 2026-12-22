@@ -1135,7 +1135,10 @@ private struct SavedSearchFiltersView: View {
 }
 
 private struct SearchSkeletonView: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    private var reduceMotion: Bool {
+        systemReduceMotion || ProcessInfo.processInfo.arguments.contains("-uiTestsDisableAnimations")
+    }
     @State private var pulse = false
 
     var body: some View {
