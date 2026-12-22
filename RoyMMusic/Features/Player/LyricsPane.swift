@@ -231,39 +231,93 @@ struct LyricsPreview: View {
     }
 
     private func previewContent(_ lyrics: ParsedLyrics) -> some View {
-        let index = previewIndex(in: lyrics)
-        let current = lyrics.lines[index]
-        let next = index + 1 < lyrics.lines.count ? lyrics.lines[index + 1] : nil
+        let active = previewIndex(in: lyrics)
+        let firstIndex: Int
+        let secondIndex: Int?
+        let activeIsSecond: Bool
+        if active % 2 == 0 {
+            firstIndex = active
+            secondIndex = active + 1 < lyrics.lines.count ? active + 1 : nil
+            activeIsSecond = false
+        } else {
+            firstIndex = max(0, active - 1)
+            secondIndex = active
+            activeIsSecond = true
+        }
 
-        return VStack(alignment: .leading, spacing: 6) {
-            currentLine(current, index: index, lyrics: lyrics)
+        return VStack(spacing: 7) {
+            previewLine(
+                lyrics.lines[firstIndex],
+                index: firstIndex,
+                isActive: !activeIsSecond,
+                alignment: .leading,
+                lyrics: lyrics
+            )
 
-            if let next {
-                Text(next.text)
-                    .font(LXFont.title(15, weight: .semibold))
-                    .foregroundStyle(Color.white.opacity(0.30))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+            if let secondIndex {
+                previewLine(
+                    lyrics.lines[secondIndex],
+                    index: secondIndex,
+                    isActive: activeIsSecond,
+                    alignment: .trailing,
+                    lyrics: lyrics
+                )
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
+        .padding(.horizontal, 14)
+        .padding(.top, 18)
+        .padding(.bottom, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .lxGlass(radius: 20, shadow: false)
+        .background {
+            LinearGradient(
+                colors: [
+                    Color.black.opacity(0),
+                    Color.black.opacity(0.52),
+                    Color.black.opacity(0.82)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        }
+        .accessibilityElement(children: .combine)
     }
 
     @ViewBuilder
-    private func currentLine(_ line: LyricsLine, index: Int, lyrics: ParsedLyrics) -> some View {
+    private func previewLine(
+        _ line: LyricsLine,
+        index: Int,
+        isActive: Bool,
+        alignment: Alignment,
+        lyrics: ParsedLyrics
+    ) -> some View {
+        if isActive {
+            activeLine(line, index: index, alignment: alignment, lyrics: lyrics)
+        } else {
+            Text(line.text)
+                .font(LXFont.title(17, weight: .semibold))
+                .foregroundStyle(Color.white.opacity(0.36))
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .frame(maxWidth: .infinity, alignment: alignment)
+                .shadow(color: Color.black.opacity(0.4), radius: 3, x: 0, y: 1)
+        }
+    }
+
+    @ViewBuilder
+    private func activeLine(
+        _ line: LyricsLine,
+        index: Int,
+        alignment: Alignment,
+        lyrics: ParsedLyrics
+    ) -> some View {
         let font = LXFont.title(19, weight: .bold)
         if lyrics.isSynced, line.hasWordTiming {
-            // Word-synced lines highlight word by word. The current word uses
-            // the accent so progress is still visible in the compact preview.
             highlightedWordsText(line, index: index, lyrics: lyrics)
                 .font(font)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: alignment)
+                .shadow(color: Color.black.opacity(0.45), radius: 4, x: 0, y: 1)
         } else if lyrics.isSynced {
             KaraokeText(
                 text: line.text,
@@ -279,14 +333,16 @@ struct LyricsPreview: View {
                 lineLimit: 1,
                 minimumScaleFactor: 0.7
             )
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: alignment)
+            .shadow(color: Color.black.opacity(0.45), radius: 4, x: 0, y: 1)
         } else {
             Text(line.text)
                 .font(font)
                 .foregroundStyle(Color.white.opacity(0.6))
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: alignment)
+                .shadow(color: Color.black.opacity(0.45), radius: 4, x: 0, y: 1)
         }
     }
 

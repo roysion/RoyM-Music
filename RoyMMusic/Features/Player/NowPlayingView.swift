@@ -1,6 +1,5 @@
 import SwiftUI
 import Foundation
-import MediaPlayer
 
 struct NowPlayingView: View {
     @Environment(\.dismiss) private var dismiss
@@ -41,13 +40,16 @@ struct NowPlayingView: View {
             await loadLyricsIfNeeded()
         }
         .onAppear {
-            player.setVisualizerVisible(scenePhase == .active)
+            player.setVisualizerVisible(!showLyrics && scenePhase == .active)
         }
         .onDisappear {
             player.setVisualizerVisible(false)
         }
+        .onChange(of: showLyrics) { _, inLyrics in
+            player.setVisualizerVisible(!inLyrics && scenePhase == .active)
+        }
         .onChange(of: scenePhase) { _, phase in
-            player.setVisualizerVisible(phase == .active)
+            player.setVisualizerVisible(!showLyrics && phase == .active)
         }
         .onChange(of: player.currentTrack?.id) { _, _ in
             verticalSwipeOffset = 0
@@ -93,11 +95,9 @@ struct NowPlayingView: View {
     // MARK: - Layout
 
     private func playerLayout(track: Track, size: CGSize) -> some View {
-        let bottomReserve: CGFloat = 244
+        let bottomReserve: CGFloat = 196
         let centerBudget = max(190, size.height - 40 - bottomReserve - 28)
-        let previewVisible = showsLyricsPreview
-        let previewBudget: CGFloat = previewVisible ? 78 : 0
-        let artSize = min(size.width - 48, max(140, centerBudget - 118 - previewBudget))
+        let artSize = min(size.width - 48, max(140, centerBudget - 118))
         let lyricHeight = max(190, centerBudget - 6)
 
         return VStack(spacing: 0) {
@@ -126,15 +126,7 @@ struct NowPlayingView: View {
 
                     artwork(track, size: artSize)
 
-                    if previewVisible {
-                        Spacer(minLength: 10)
-
-                        lyricsPreview
-
-                        Spacer(minLength: 10)
-                    } else {
-                        Spacer(minLength: 12)
-                    }
+                    Spacer(minLength: 12)
 
                     titleSection(track)
 
@@ -374,6 +366,23 @@ struct NowPlayingView: View {
 
     private func artwork(_ track: Track, size: CGFloat) -> some View {
         ArtworkView(track: track, size: size, cornerRadius: 28)
+            .overlay(alignment: .top) {
+                if settings.settings.visualizerEnabled {
+                    CoverSpectrumOverlay()
+                        .frame(height: size * 0.48)
+                        .allowsHitTesting(false)
+                        .transition(.opacity)
+                }
+            }
+            .overlay(alignment: .bottom) {
+                if showsLyricsPreview {
+                    LyricsPreview(lyrics: parsedLyrics)
+                        .allowsHitTesting(false)
+                        .transition(.opacity)
+                }
+            }
+            .frame(width: size, height: size)
+            .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
             .onTapGesture {
                 toggleLyrics()
@@ -384,20 +393,7 @@ struct NowPlayingView: View {
             .accessibilityAction {
                 toggleLyrics()
             }
-    }
-
-    private var lyricsPreview: some View {
-        LyricsPreview(lyrics: parsedLyrics)
-        .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .onTapGesture {
-            toggleLyrics()
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityHint("轻点打开全屏歌词")
-        .accessibilityAddTraits(.isButton)
-        .accessibilityAction {
-            toggleLyrics()
-        }
+            .animation(.easeInOut(duration: 0.2), value: showsLyricsPreview)
     }
 
     private func titleSection(_ track: Track) -> some View {
@@ -420,7 +416,7 @@ struct NowPlayingView: View {
 
     @ViewBuilder
     private func chipsRow(_ track: Track) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 6) {
             if player.errorMessage != nil {
                 CapsuleTag(
                     text: "播放失败 · 点击播放键重试",
@@ -429,24 +425,96 @@ struct NowPlayingView: View {
                     filled: true
                 )
             } else if let source = player.activeSourceName {
-                CapsuleTag(
+                let candidates = track.allCandidates
+                let sourceTag = CapsuleTag(
                     text: shortSourceName(source),
                     icon: registry.autoRoute ? "bolt.fill" : "dot.radiowaves.left.and.right",
                     tint: .white,
                     filled: true
                 )
-
-                if let quality = player.activeQuality {
-                    CapsuleTag(text: quality.shortLabel, icon: "waveform", tint: .white, filled: false)
+                if candidates.count > 1 {
+                    Menu {
+                        ForEach(candidates) { candidate in
+                            Button {
+                                player.switchCurrentSource(to: candidate)
+                                Haptic.selection()
+                            } label: {
+                                let isCurrent = track.primaryCandidate?.id == candidate.id
+                                if isCurrent {
+                                    Label(
+                                        registry.displayName(for: candidate.sourceID),
+                                        systemImage: "checkmark"
+                                    )
+                                } else {
+                                    Text(registry.displayName(for: candidate.sourceID))
+                                }
+                            }
+                        }
+                    } label: {
+                        chipMenuLabel { sourceTag }
+                    }
+                } else {
+                    sourceTag
                 }
 
-                if settings.settings.audioEffect != .off {
-                    CapsuleTag(
-                        text: settings.settings.audioEffect.title,
+                if let quality = player.activeQuality {
+                    let qualities = availableQualities(for: track)
+                    let qualityTag = CapsuleTag(
+                        text: quality.shortLabel,
                         icon: "waveform",
                         tint: .white,
                         filled: false
                     )
+                    if qualities.count > 1 {
+                        Menu {
+                            ForEach(qualities, id: \.self) { option in
+                                Button {
+                                    player.switchCurrentQuality(to: option)
+                                    Haptic.selection()
+                                } label: {
+                                    if player.activeQuality == option {
+                                        Label(
+                                            "\(option.title) · \(option.shortLabel)",
+                                            systemImage: "checkmark"
+                                        )
+                                    } else {
+                                        Text("\(option.title) · \(option.shortLabel)")
+                                    }
+                                }
+                            }
+                        } label: {
+                            chipMenuLabel { qualityTag }
+                        }
+                    } else {
+                        qualityTag
+                    }
+                }
+
+                let effectTitle = settings.settings.audioEffect == .off
+                    ? "原声"
+                    : settings.settings.audioEffect.title
+                Menu {
+                    ForEach(AudioEffectPreset.allCases) { preset in
+                        Button {
+                            settings.settings.audioEffect = preset
+                            Haptic.selection()
+                        } label: {
+                            if settings.settings.audioEffect == preset {
+                                Label(preset.title, systemImage: "checkmark")
+                            } else {
+                                Text(preset.title)
+                            }
+                        }
+                    }
+                } label: {
+                    chipMenuLabel {
+                        CapsuleTag(
+                            text: effectTitle,
+                            icon: "waveform",
+                            tint: .white,
+                            filled: false
+                        )
+                    }
                 }
             } else {
                 HStack(spacing: 6) {
@@ -463,6 +531,29 @@ struct NowPlayingView: View {
         .lineLimit(1)
     }
 
+    private func availableQualities(for track: Track) -> [AudioQuality] {
+        var qualities = Set(track.qualities)
+        for candidate in track.allCandidates {
+            qualities.formUnion(candidate.qualities)
+        }
+        if qualities.isEmpty, let active = player.activeQuality {
+            qualities.insert(active)
+        }
+        return qualities.sorted(by: >)
+    }
+
+    private func chipMenuLabel<Content: View>(
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        HStack(spacing: 3) {
+            content()
+            Image(systemName: "chevron.down")
+                .font(.system(size: 8, weight: .bold))
+                .foregroundStyle(Color.white.opacity(0.50))
+        }
+        .contentShape(Rectangle())
+    }
+
     private func shortSourceName(_ value: String) -> String {
         value.count > 16 ? String(value.prefix(15)) + "…" : value
     }
@@ -471,30 +562,10 @@ struct NowPlayingView: View {
 
     private func bottomControls(_ track: Track) -> some View {
         VStack(spacing: 10) {
-            if settings.settings.visualizerEnabled {
-                NowPlayingVisualizer()
-                    .frame(height: 12)
-                    .accessibilityHidden(true)
-            }
             PlayerProgressSection()
-            volumeSection
             transportRow
             utilityRow(track)
         }
-    }
-
-    private var volumeSection: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "speaker.wave.2.fill")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Color.white.opacity(0.48))
-                .frame(width: 18)
-            SystemVolumeSlider()
-                .frame(height: 18)
-        }
-        .frame(height: 18)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("音量")
     }
 
     private var transportRow: some View {
@@ -777,20 +848,6 @@ private struct PlayerProgressSection: View {
     }
 }
 
-private struct SystemVolumeSlider: UIViewRepresentable {
-    func makeUIView(context: Context) -> MPVolumeView {
-        let view = MPVolumeView(frame: .zero)
-        view.showsRouteButton = false
-        view.showsVolumeSlider = true
-        view.tintColor = UIColor.white.withAlphaComponent(0.88)
-        view.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        return view
-    }
-
-    func updateUIView(_ uiView: MPVolumeView, context: Context) {}
-}
-
 private struct PlayerBackdrop: View, Equatable {
     let track: Track
     let accent: AccentTheme
@@ -840,29 +897,111 @@ private struct PlayerBackdrop: View, Equatable {
     }
 }
 
-private struct NowPlayingVisualizer: View {
+private struct CoverSpectrumOverlay: View {
     @EnvironmentObject private var visualizer: PlaybackVisualizerStore
     @EnvironmentObject private var settings: SettingsStore
 
     var body: some View {
-        HStack(alignment: .bottom, spacing: 3) {
-            ForEach(Array(visualizer.levels.enumerated()), id: \.offset) { _, level in
-                Capsule()
-                    .fill(
-                        LinearGradient(
-                            colors: [
-                                settings.settings.accent.primary.opacity(0.95),
-                                settings.settings.accent.primary.opacity(0.35)
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
+        Canvas { context, size in
+            let levels = visualizer.levels
+            guard !levels.isEmpty else { return }
+            let barCount = levels.count * 2
+            let horizontalPadding: CGFloat = 20
+            let gap = max(1.5, size.width * 0.006)
+            let availableWidth = size.width - horizontalPadding * 2
+            let barWidth = max(
+                1.5,
+                (availableWidth - gap * CGFloat(barCount - 1)) / CGFloat(barCount)
+            )
+            let baseline = size.height * 0.80
+            let maxHeight = size.height * 0.44
+            let accent = settings.settings.accent
+
+            context.fill(
+                Path(CGRect(origin: .zero, size: size)),
+                with: .linearGradient(
+                    Gradient(colors: [
+                        Color.black.opacity(0.34),
+                        Color.black.opacity(0.08),
+                        .clear
+                    ]),
+                    startPoint: .zero,
+                    endPoint: CGPoint(x: 0, y: size.height)
+                )
+            )
+            context.fill(
+                Path(
+                    CGRect(
+                        x: horizontalPadding,
+                        y: baseline - 0.5,
+                        width: availableWidth,
+                        height: 1
                     )
-                    .frame(maxWidth: .infinity)
-                    .frame(height: max(2, min(16, 16 * level)))
+                ),
+                with: .color(.white.opacity(0.18))
+            )
+
+            for index in 0..<barCount {
+                let band = index < levels.count ? index : (barCount - 1 - index)
+                let level = CGFloat(levels[min(max(band, 0), levels.count - 1)])
+                let height = max(3, (0.10 + level * 0.90) * maxHeight)
+                let x = horizontalPadding + CGFloat(index) * (barWidth + gap)
+                let rect = CGRect(
+                    x: x,
+                    y: baseline - height,
+                    width: barWidth,
+                    height: height
+                )
+                let path = Path(
+                    roundedRect: rect,
+                    cornerRadius: barWidth * 0.5
+                )
+                context.blendMode = .screen
+                context.fill(
+                    Path(
+                        roundedRect: rect.insetBy(dx: -1.2, dy: -1.2),
+                        cornerRadius: barWidth
+                    ),
+                    with: .color(accent.primary.opacity(0.14))
+                )
+                context.blendMode = .normal
+                context.fill(
+                    path,
+                    with: .linearGradient(
+                        Gradient(colors: [
+                            Color.white.opacity(0.82),
+                            accent.primary.opacity(0.95),
+                            accent.secondary.opacity(0.55)
+                        ]),
+                        startPoint: CGPoint(x: 0, y: rect.minY),
+                        endPoint: CGPoint(x: 0, y: rect.maxY)
+                    )
+                )
+
+                let reflectionHeight = height * 0.38
+                let reflectionRect = CGRect(
+                    x: x,
+                    y: baseline,
+                    width: barWidth,
+                    height: reflectionHeight
+                )
+                context.fill(
+                    Path(
+                        roundedRect: reflectionRect,
+                        cornerRadius: barWidth * 0.5
+                    ),
+                    with: .linearGradient(
+                        Gradient(colors: [
+                            accent.primary.opacity(0.28),
+                            .clear
+                        ]),
+                        startPoint: CGPoint(x: 0, y: baseline),
+                        endPoint: CGPoint(x: 0, y: baseline + reflectionHeight)
+                    )
+                )
             }
         }
-        .frame(maxWidth: .infinity, alignment: .center)
-        .animation(.easeOut(duration: 0.10), value: visualizer.levels)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }

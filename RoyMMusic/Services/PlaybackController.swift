@@ -64,6 +64,16 @@ private struct PreloadedTrack {
     var isReady: Bool
 }
 
+/// A resolved and fully prepared upcoming queue item. Up to three are kept so
+/// manual and automatic next/previous transitions do not have to wait for
+/// network resolution, stream validation and audio-tap setup.
+private struct PrefetchedTrack {
+    let track: Track
+    let resolved: ResolvedPlayback
+    let item: AVPlayerItem
+    let dspContext: AudioDSPContext?
+}
+
 @MainActor
 final class PlaybackController: ObservableObject {
     @Published private(set) var currentTrack: Track?
@@ -130,6 +140,14 @@ final class PlaybackController: ObservableObject {
     private var preloadTask: Task<Void, Never>?
     private var preloadToken = UUID()
     private var failedPreloadIndex: Int?
+
+    // Prepared upcoming items: the next three queue tracks.
+    private var prefetchedTracks: [String: PrefetchedTrack] = [:]
+    private var prefetchTask: Task<Void, Never>?
+    private var prefetchToken = UUID()
+    private var prefetchUpcomingIDs: [String] = []
+    private let prefetchLookahead = 3
+    private var lastAudioSettings: AppSettings?
 
     // Overlapping crossfade state: both players are audible while these are set.
     private var isCrossfading = false
@@ -273,6 +291,15 @@ final class PlaybackController: ObservableObject {
     }
 
     private func applySettings(_ newSettings: AppSettings) {
+        let previous = lastAudioSettings
+        let audioChanged = previous == nil
+            || previous?.preferredQuality != newSettings.preferredQuality
+            || previous?.audioEffect != newSettings.audioEffect
+            || previous?.audioEffectIntensity != newSettings.audioEffectIntensity
+            || previous?.normalizationEnabled != newSettings.normalizationEnabled
+            || previous?.visualizerEnabled != newSettings.visualizerEnabled
+        lastAudioSettings = newSettings
+
         currentDSPContext?.update(
             preset: newSettings.audioEffect,
             normalizationEnabled: newSettings.normalizationEnabled,
@@ -293,6 +320,11 @@ final class PlaybackController: ObservableObject {
             cancelCrossfade(restoreVolume: true)
         } else {
             prepareNextTrackForCrossfadeIfNeeded()
+        }
+
+        if audioChanged {
+            invalidatePrefetchCache()
+            prefetchUpcomingTracks()
         }
     }
 
@@ -387,6 +419,7 @@ final class PlaybackController: ObservableObject {
         }
         guard !unique.isEmpty else { return }
 
+        invalidatePrefetchCache()
         prepareForUserInitiatedTrackChange()
         let requested = unique.first { $0.identityKey == track.identityKey } ?? track
         originalQueue = unique
@@ -517,6 +550,8 @@ final class PlaybackController: ObservableObject {
                 originalQueue.append(track)
             }
         }
+        invalidatePrefetchCache()
+        prefetchUpcomingTracks()
     }
 
     /// Reorders the active queue while preserving the playing track. Shuffle
@@ -535,6 +570,8 @@ final class PlaybackController: ObservableObject {
                 $0.identityKey == currentIdentity
             }
         }
+        invalidatePrefetchCache()
+        prefetchUpcomingTracks()
     }
 
     func enqueue(_ track: Track) {
@@ -548,6 +585,8 @@ final class PlaybackController: ObservableObject {
         if !originalQueue.contains(where: { $0.identityKey == track.identityKey }) {
             originalQueue.append(track)
         }
+        invalidatePrefetchCache()
+        prefetchUpcomingTracks()
     }
 
     func removeFromQueue(at index: Int) {
@@ -558,6 +597,8 @@ final class PlaybackController: ObservableObject {
             currentIndex = current - 1
         }
         originalQueue.removeAll { $0.identityKey == removed.identityKey }
+        invalidatePrefetchCache()
+        prefetchUpcomingTracks()
     }
 
     func clearUpcoming() {
@@ -566,9 +607,12 @@ final class PlaybackController: ObservableObject {
         queue = Array(queue.prefix(current + 1))
         let kept = Set(queue.map { $0.identityKey })
         originalQueue.removeAll { !kept.contains($0.identityKey) }
+        invalidatePrefetchCache()
+        prefetchUpcomingTracks()
     }
 
     func toggleShuffle() {
+        invalidatePrefetchCache()
         cancelCrossfade(restoreVolume: true)
         isShuffled.toggle()
         guard let current = currentTrack else {
@@ -591,11 +635,43 @@ final class PlaybackController: ObservableObject {
                 currentIndex = 0
             }
         }
+        prefetchUpcomingTracks()
     }
 
     func cycleRepeatMode() {
         cancelCrossfade(restoreVolume: true)
         repeatMode = repeatMode.next
+        invalidatePrefetchCache()
+        prefetchUpcomingTracks()
+    }
+
+    /// Re-resolves the current remote track at another available quality.
+    func switchCurrentQuality(to quality: AudioQuality) {
+        guard let track = currentTrack, track.kind == .remote else { return }
+        invalidatePrefetchCache()
+        loadAndPlay(track, preferredQuality: quality)
+    }
+
+    /// Makes one of the current track's alternate source candidates primary,
+    /// preserving the queue position and the remaining candidates.
+    func switchCurrentSource(to candidate: TrackCandidate) {
+        guard let track = currentTrack, track.kind == .remote else { return }
+        let candidates = track.allCandidates
+        guard candidates.contains(where: { $0.id == candidate.id }) else { return }
+        guard track.primaryCandidate?.id != candidate.id else { return }
+
+        var updated = Track.from(candidate: candidate)
+        updated.alternates = candidates.filter { $0.id != candidate.id }
+        if let index = currentIndex, queue.indices.contains(index) {
+            queue[index] = updated
+        }
+        if let originalIndex = originalQueue.firstIndex(
+            where: { $0.identityKey == updated.identityKey }
+        ) {
+            originalQueue[originalIndex] = updated
+        }
+        invalidatePrefetchCache()
+        loadAndPlay(updated)
     }
 
     /// True whenever a sleep timer (minute or end-of-track) is armed.
@@ -675,6 +751,7 @@ final class PlaybackController: ObservableObject {
     }
 
     func stop() {
+        invalidatePrefetchCache()
         loadTask?.cancel()
         loadTask = nil
         loadToken = UUID()
@@ -716,7 +793,11 @@ final class PlaybackController: ObservableObject {
         loadAndPlay(queue[index])
     }
 
-    private func loadAndPlay(_ track: Track, allowingAudioProcessing: Bool = true) {
+    private func loadAndPlay(
+        _ track: Track,
+        allowingAudioProcessing: Bool = true,
+        preferredQuality: AudioQuality? = nil
+    ) {
         cancelCrossfade(restoreVolume: true)
         if activeFadePurpose == .sleepTimerMinutes || activeFadePurpose == .sleepTimerEndOfTrack {
             cancelSleepTimer()
@@ -726,6 +807,14 @@ final class PlaybackController: ObservableObject {
         loadToken = token
         currentLoadAllowsAudioProcessing = allowingAudioProcessing
         failedPreloadIndex = nil
+        var cachedTrack: PrefetchedTrack?
+        if preferredQuality == nil,
+           allowingAudioProcessing,
+           let cached = prefetchedTracks[track.id],
+           cached.item.status != .failed {
+            cachedTrack = cached
+        }
+        prefetchedTracks.removeValue(forKey: track.id)
 
         isLoading = true
         isPlaying = false
@@ -748,16 +837,24 @@ final class PlaybackController: ObservableObject {
         loadTask = Task { @MainActor [weak self] in
             guard let self else { return }
             do {
-                let resolved = try await self.resolver.resolve(
-                    track: track,
-                    preferredQuality: self.settings.settings.preferredQuality
-                )
-                try Task.checkCancellation()
-                guard self.loadToken == token else { return }
-                let prepared = await self.makePlayerItem(
-                    for: resolved,
-                    allowingAudioProcessing: allowingAudioProcessing
-                )
+                let resolved: ResolvedPlayback
+                let prepared: (item: AVPlayerItem, context: AudioDSPContext?)
+                if let cachedTrack {
+                    resolved = cachedTrack.resolved
+                    prepared = (cachedTrack.item, cachedTrack.dspContext)
+                } else {
+                    resolved = try await self.resolver.resolve(
+                        track: track,
+                        preferredQuality: preferredQuality
+                            ?? self.settings.settings.preferredQuality
+                    )
+                    try Task.checkCancellation()
+                    guard self.loadToken == token else { return }
+                    prepared = await self.makePlayerItem(
+                        for: resolved,
+                        allowingAudioProcessing: allowingAudioProcessing
+                    )
+                }
                 try Task.checkCancellation()
                 guard self.loadToken == token else { return }
                 self.beginPlayback(
@@ -862,6 +959,7 @@ final class PlaybackController: ObservableObject {
         loadArtwork(for: track)
         updateNowPlayingInfo()
         syncVisualizerTimer()
+        prefetchUpcomingTracks()
     }
 
     private func observe(item: AVPlayerItem) {
@@ -1200,6 +1298,102 @@ final class PlaybackController: ObservableObject {
         return true
     }
 
+    /// Drops all prepared lookahead items. Used when the queue, source,
+    /// quality or audio settings change.
+    private func invalidatePrefetchCache() {
+        prefetchTask?.cancel()
+        prefetchTask = nil
+        prefetchToken = UUID()
+        prefetchUpcomingIDs = []
+        prefetchedTracks.removeAll()
+    }
+
+    /// Keeps the next three queue items resolved, validated and prepared. The
+    /// cache is pruned whenever the upcoming set changes, so it never grows
+    /// beyond the configured lookahead.
+    private func prefetchUpcomingTracks() {
+        guard let index = currentIndex,
+              queue.indices.contains(index) else {
+            invalidatePrefetchCache()
+            return
+        }
+
+        var upcoming: [Track] = []
+        var cursor = index
+        for _ in 0..<prefetchLookahead {
+            guard let next = automaticNextIndex(after: cursor),
+                  queue.indices.contains(next),
+                  next != index,
+                  !upcoming.contains(where: { $0.id == queue[next].id }) else {
+                break
+            }
+            upcoming.append(queue[next])
+            cursor = next
+        }
+
+        let ids = upcoming.map(\.id)
+        prefetchedTracks = prefetchedTracks.filter { ids.contains($0.key) }
+        prefetchUpcomingIDs = ids
+        prefetchTask?.cancel()
+        prefetchTask = nil
+        prefetchToken = UUID()
+
+        let missing = upcoming.filter { prefetchedTracks[$0.id] == nil }
+        guard !missing.isEmpty else { return }
+
+        let token = prefetchToken
+        prefetchTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            for track in missing {
+                if Task.isCancelled || self.prefetchToken != token { break }
+                do {
+                    let resolved = try await self.resolver.resolve(
+                        track: track,
+                        preferredQuality: self.settings.settings.preferredQuality
+                    )
+                    try Task.checkCancellation()
+                    guard self.prefetchToken == token,
+                          self.prefetchUpcomingIDs.contains(track.id) else {
+                        break
+                    }
+                    let prepared = await self.makePlayerItem(
+                        for: resolved,
+                        allowingAudioProcessing: true
+                    )
+                    try Task.checkCancellation()
+                    guard self.prefetchToken == token,
+                          self.prefetchUpcomingIDs.contains(track.id) else {
+                        break
+                    }
+                    if let context = prepared.context {
+                        let current = self.settings.settings
+                        context.update(
+                            preset: current.audioEffect,
+                            normalizationEnabled: current.normalizationEnabled,
+                            visualizerEnabled: current.visualizerEnabled,
+                            intensity: Float(current.audioEffectIntensity)
+                        )
+                    }
+                    self.prefetchedTracks[track.id] = PrefetchedTrack(
+                        track: track,
+                        resolved: resolved,
+                        item: prepared.item,
+                        dspContext: prepared.context
+                    )
+                } catch is CancellationError {
+                    break
+                } catch {
+                    // A failed lookahead item is resolved normally when it is
+                    // actually selected.
+                    continue
+                }
+            }
+            if self.prefetchToken == token {
+                self.prefetchTask = nil
+            }
+        }
+    }
+
     /// Resolves and loads the next queue item into `standbyPlayer`, so the
     /// overlapping crossfade can begin without waiting for network/asset setup.
     private func prepareNextTrackForCrossfadeIfNeeded() {
@@ -1475,6 +1669,7 @@ final class PlaybackController: ObservableObject {
         loadArtwork(for: incoming.track)
         updateNowPlayingInfo()
         syncVisualizerTimer()
+        prefetchUpcomingTracks()
         prepareNextTrackForCrossfadeIfNeeded()
         return true
     }
