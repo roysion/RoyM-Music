@@ -904,7 +904,14 @@ enum AudioTapFactory {
             unprepare: roymAudioTapUnprepare,
             process: roymAudioTapProcess
         )
+        // Xcode 26 / iOS 26 SDK changed how the CF audio-tap output is
+        // imported (MTAudioProcessingTap? instead of Unmanaged<...>?). Keep
+        // both the current and older Xcode 15/16 SDKs compiling.
+        #if compiler(>=6.2)
         var tap: MTAudioProcessingTap?
+        #else
+        var tap: Unmanaged<MTAudioProcessingTap>?
+        #endif
         let status = MTAudioProcessingTapCreate(
             kCFAllocatorDefault,
             &callbacks,
@@ -918,6 +925,10 @@ enum AudioTapFactory {
             }
             return nil
         }
+        #if compiler(>=6.2)
         return tap
+        #else
+        return tap?.takeRetainedValue()
+        #endif
     }
 }
