@@ -10,6 +10,7 @@ enum DownloadError: LocalizedError {
     case alreadyDownloading
     case badResponse
     case wifiRequired
+    case lowPower
 
     var errorDescription: String? {
         switch self {
@@ -23,6 +24,8 @@ enum DownloadError: LocalizedError {
             return "服务器没有返回有效的音频文件。"
         case .wifiRequired:
             return "已开启仅 Wi-Fi 下载，正在等待 Wi-Fi 连接，连接后会自动继续。"
+        case .lowPower:
+            return "已开启「低电量暂停下载」，低电量模式期间不会开始新下载，退出低电量模式后会自动继续。"
         }
     }
 }
@@ -37,6 +40,7 @@ struct BatchDownloadResult: Sendable {
     var skippedDownloading: Int = 0
     var unsupported: Int = 0
     var queuedForWiFi: Int = 0
+    var queuedForLowPower: Int = 0
     var isCancelled: Bool = false
 }
 
@@ -44,6 +48,40 @@ enum DownloadTransferState: String, Codable, Sendable {
     case downloading
     case paused
     case failed
+}
+
+/// Why a queued transfer is on hold instead of running. Persisted together
+/// with the transfer record so queued Wi-Fi and Low Power Mode downloads can
+/// be recognized after a relaunch without depending only on the UI message.
+enum TransferHoldReason: String, Codable, Sendable {
+    case wifi
+    case lowPower
+
+    var message: String {
+        switch self {
+        case .wifi:
+            return "已开启「仅 Wi-Fi 下载」，正在等待 Wi-Fi 连接，连接后会自动继续。"
+        case .lowPower:
+            return "已开启「低电量暂停下载」，低电量模式期间不会开始新下载，退出低电量模式后会自动继续。"
+        }
+    }
+
+    var downloadError: DownloadError {
+        switch self {
+        case .wifi: return .wifiRequired
+        case .lowPower: return .lowPower
+        }
+    }
+}
+
+extension DownloadError {
+    var holdReason: TransferHoldReason? {
+        switch self {
+        case .wifiRequired: return .wifi
+        case .lowPower: return .lowPower
+        default: return nil
+        }
+    }
 }
 
 /// A in-progress/paused/failed download shown in the download manager. Completed
@@ -56,6 +94,8 @@ struct DownloadTransfer: Identifiable, Sendable {
     var expectedBytes: Int64?
     var quality: AudioQuality?
     var message: String?
+    /// Set while the transfer waits for Wi-Fi or for Low Power Mode to end.
+    var holdReason: TransferHoldReason?
     var hasResumeData: Bool = false
     var updatedAt: Date = Date()
 
@@ -87,7 +127,8 @@ final class DownloadManager: ObservableObject {
     private var networkPathInitialized = false
     private var isWiFiPathAvailable = false
     private var queuedForWiFiIDs: Set<String> = []
-    /// Observes settings changes that affect queueing (Wi-Fi only downloads).
+    private var queuedForLowPowerIDs: Set<String> = []
+    /// Observes settings and system state changes that affect queueing.
     private var cancellables = Set<AnyCancellable>()
     /// Task descriptions whose callbacks must be ignored (for example stale
     /// background tasks cancelled while restoring persisted records). Task
@@ -108,14 +149,55 @@ final class DownloadManager: ObservableObject {
     private var finalizingIDs: Set<String> = []
     private var waiters: [String: [Waiter]] = [:]
     private var lastProgressPersist: [String: Date] = [:]
+    /// Persistent batch queues keyed by batch id, plus the live result/waiter
+    /// for a batch started in this process. Pending batch items are stored in
+    /// order so they can be resumed after suspension or a relaunch.
+    private var batchRecords: [UUID: BatchRecord] = [:]
+    private var batchRuns: [UUID: BatchRun] = [:]
 
     private static let resumeRecordsFile = "download-resume.json"
-    private static let waitingForWiFiMessage = "已开启「仅 Wi-Fi 下载」，正在等待 Wi-Fi 连接，连接后会自动继续。"
+    private static let batchRecordsFile = "download-batches.json"
+    private static let waitingForWiFiMessage = TransferHoldReason.wifi.message
+    private static let waitingForLowPowerMessage = TransferHoldReason.lowPower.message
     private static let taskDescriptionPrefix = "roym-download:"
 
     private struct Waiter {
         let id: UUID
         let continuation: CheckedContinuation<Void, Error>
+    }
+
+    private struct BatchItemRecord: Codable {
+        var track: Track
+        /// True once the item has been handed to the transfer layer. The
+        /// transfer record itself tracks its state (downloading/paused/failed).
+        var isRunning: Bool = false
+    }
+
+    private struct BatchRecord: Codable {
+        var id: UUID
+        var createdAt: Date
+        var items: [BatchItemRecord]
+    }
+
+    @MainActor
+    private final class BatchRun {
+        var result: BatchDownloadResult
+        var continuation: CheckedContinuation<BatchDownloadResult, Never>?
+        var isFinished = false
+
+        init(result: BatchDownloadResult) {
+            self.result = result
+        }
+    }
+
+    private enum BatchItemOutcome {
+        case completed(Track)
+        case skippedDownloaded
+        case skippedDownloading
+        case unsupported
+        case queuedForWiFi
+        case queuedForLowPower
+        case failed(String)
     }
 
     /// Everything needed to offer a paused download again after a relaunch.
@@ -128,6 +210,7 @@ final class DownloadManager: ObservableObject {
         var expectedBytes: Int64?
         var quality: AudioQuality?
         var message: String?
+        var holdReason: TransferHoldReason? = nil
         var updatedAt: Date = Date()
     }
 
@@ -156,6 +239,7 @@ final class DownloadManager: ObservableObject {
             items = saved
         }
         loadResumeRecords()
+        loadBatchRecords()
 
         transferDelegate.onProgress = { [weak self] taskIdentifier, taskDescription, _, totalWritten, expected in
             Task { @MainActor [weak self] in
@@ -186,7 +270,7 @@ final class DownloadManager: ObservableObject {
         }
         transferDelegate.onFailure = { [weak self, weak transferDelegate] taskIdentifier, taskDescription, error, resumeData in
             Task { @MainActor [weak self] in
-                self?.handleTaskFailure(
+                await self?.handleTaskFailure(
                     taskIdentifier: taskIdentifier,
                     taskDescription: taskDescription,
                     error: error,
@@ -197,10 +281,13 @@ final class DownloadManager: ObservableObject {
         }
         transferDelegate.onBackgroundEventsFinished = { [weak self] in
             Task { @MainActor [weak self] in
-                guard self != nil else {
+                guard let self else {
                     BackgroundDownloadEventBridge.shared.eventsDidFinish(appInBackground: true)
                     return
                 }
+                // A background wake is also a chance to notice that Low Power
+                // Mode / Wi-Fi now allow queued downloads to continue.
+                self.resumeQueuedTransfersIfPossible()
                 let appInBackground = UIApplication.shared.applicationState == .background
                 BackgroundDownloadEventBridge.shared.eventsDidFinish(appInBackground: appInBackground)
             }
@@ -236,6 +323,30 @@ final class DownloadManager: ObservableObject {
             .sink { [weak self] _ in
                 Task { @MainActor [weak self] in
                     self?.settingsDidChange()
+                }
+            }
+            .store(in: &cancellables)
+
+        NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)
+            .sink { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.lowPowerModeDidChange()
+                }
+            }
+            .store(in: &cancellables)
+
+        NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)
+            .sink { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.applicationDidEnterBackground()
+                }
+            }
+            .store(in: &cancellables)
+
+        NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)
+            .sink { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.applicationDidBecomeActive()
                 }
             }
             .store(in: &cancellables)
@@ -292,59 +403,351 @@ final class DownloadManager: ObservableObject {
         try await waitForCompletion(key)
     }
 
-    /// Downloads the requested remote tracks sequentially using the regular
-    /// `download(_:)` path. Already downloaded/downloading items are skipped.
-    /// Pausing a transfer leaves the batch waiting on that item, matching the
-    /// behaviour of the single-download API.
+    /// Downloads the requested remote tracks as a durable batch. The pending
+    /// order is persisted so the queue survives suspension and relaunches and
+    /// continues automatically. While the app is in the background one extra
+    /// item may be queued in the background URLSession as lookahead; in the
+    /// foreground items still run one at a time. Already downloaded/downloading
+    /// items are skipped when their turn comes. Pausing a transfer leaves the
+    /// batch waiting on that item, matching the single-download API.
     func downloadBatch(_ tracks: [Track]) async -> BatchDownloadResult {
         var result = BatchDownloadResult()
         var seen = Set<String>()
+        var queued: [Track] = []
+
+        if Task.isCancelled {
+            result.isCancelled = true
+            return result
+        }
 
         for track in tracks {
             if Task.isCancelled {
                 result.isCancelled = true
-                break
+                return result
             }
             guard seen.insert(track.identityKey).inserted else { continue }
             guard track.kind == .remote else {
                 result.unsupported += 1
                 continue
             }
+            queued.append(track)
+        }
+        guard !queued.isEmpty else { return result }
+
+        let id = UUID()
+        let record = BatchRecord(
+            id: id,
+            createdAt: Date(),
+            items: queued.map { BatchItemRecord(track: $0) }
+        )
+        batchRecords[id] = record
+        persistBatches()
+        let run = BatchRun(result: result)
+        batchRuns[id] = run
+
+        return await withTaskCancellationHandler(operation: {
+            await withCheckedContinuation { (continuation: CheckedContinuation<BatchDownloadResult, Never>) in
+                guard !run.isFinished else {
+                    continuation.resume(returning: run.result)
+                    return
+                }
+                run.continuation = continuation
+                kickBatchPump(id)
+            }
+        }, onCancel: {
+            Task { @MainActor [weak self] in
+                self?.cancelBatch(id)
+            }
+        })
+    }
+
+    // MARK: - Persistent batch queue
+
+    /// One extra item may be queued while the app is in the background so the
+    /// background URLSession keeps making progress if the system delays or
+    /// coalesces completion callbacks. Foreground batches stay sequential.
+    private var batchConcurrencyLimit: Int {
+        guard settings.settings.backgroundDownloadsEnabled,
+              backgroundSession != nil,
+              UIApplication.shared.applicationState == .background else {
+            return 1
+        }
+        return 2
+    }
+
+    private func kickBatchPump(_ id: UUID) {
+        guard batchRecords[id] != nil, batchRuns[id] != nil else { return }
+        Task { @MainActor [weak self] in
+            await self?.pumpBatch(id)
+        }
+    }
+
+    private func pumpAllBatches() {
+        let ids = batchRecords.keys.sorted { lhs, rhs in
+            (batchRecords[lhs]?.createdAt ?? .distantPast) <
+                (batchRecords[rhs]?.createdAt ?? .distantPast)
+        }
+        for id in ids {
+            kickBatchPump(id)
+        }
+    }
+
+    /// Starts pending batch items until the concurrency limit is reached. The
+    /// loop only awaits source resolution/URLSession enqueueing; actual
+    /// completion is delivered by the transfer callbacks, which pump again.
+    private func pumpBatch(_ id: UUID) async {
+        while true {
+            guard var record = batchRecords[id] else { return }
+            if record.items.isEmpty {
+                finishBatch(id)
+                return
+            }
+
+            let running = record.items.filter(\.isRunning)
+            if running.contains(where: { isBatchTransferOnHold($0.track) }) {
+                // A user-paused (or not yet reported failed) running item blocks
+                // advancing the queue. Failure callbacks detach their item and
+                // pump again.
+                return
+            }
+            if running.count >= batchConcurrencyLimit { return }
+
+            guard let index = record.items.firstIndex(where: { !$0.isRunning }) else {
+                return
+            }
+            let track = record.items[index].track
+
             if isDownloaded(track) {
-                result.skippedDownloaded += 1
+                record.items.remove(at: index)
+                batchRecords[id] = record
+                applyBatchOutcome(.skippedDownloaded, to: id)
+                persistBatches()
                 continue
             }
             if isDownloading(track) {
-                result.skippedDownloading += 1
+                record.items.remove(at: index)
+                batchRecords[id] = record
+                applyBatchOutcome(.skippedDownloading, to: id)
+                persistBatches()
                 continue
             }
 
+            record.items[index].isRunning = true
+            batchRecords[id] = record
+            persistBatches()
+
             do {
-                try await download(track)
-                result.completed.append(track)
-            } catch let error as DownloadError {
-                switch error {
-                case .alreadyDownloaded:
-                    result.skippedDownloaded += 1
-                case .alreadyDownloading:
-                    result.skippedDownloading += 1
-                case .notDownloadable:
-                    result.unsupported += 1
-                case .badResponse:
-                    result.failed.append("《\(track.title)》：\(error.localizedDescription)")
-                case .wifiRequired:
-                    // The transfer stays in the downloads list and resumes
-                    // automatically once Wi-Fi becomes available.
-                    result.queuedForWiFi += 1
+                try await beginDownload(track, allowResumeData: true)
+                guard batchRecords[id] != nil else {
+                    // The batch was cancelled/cleared while the source URL was
+                    // being resolved. Do not let the freshly created transfer
+                    // run outside a cancelled batch.
+                    pauseDownload(track)
+                    return
                 }
-            } catch is CancellationError {
-                result.isCancelled = true
-                break
             } catch {
-                result.failed.append("《\(track.title)》：\(error.localizedDescription)")
+                handleBatchStartFailure(id: id, track: track, error: error)
+                guard batchRecords[id] != nil else { return }
             }
         }
-        return result
+    }
+
+    private func isBatchTransferOnHold(_ track: Track) -> Bool {
+        guard let transfer = transfers.first(where: { $0.id == track.identityKey }) else {
+            return false
+        }
+        return transfer.state == .paused || transfer.state == .failed
+    }
+
+    private func handleBatchStartFailure(id: UUID, track: Track, error: Error) {
+        guard var record = batchRecords[id],
+              let index = record.items.firstIndex(where: {
+                  $0.isRunning && $0.track.identityKey == track.identityKey
+              }) else {
+            return
+        }
+        record.items.remove(at: index)
+        batchRecords[id] = record
+
+        let outcome: BatchItemOutcome
+        if let downloadError = error as? DownloadError {
+            switch downloadError {
+            case .alreadyDownloaded:
+                outcome = .skippedDownloaded
+            case .alreadyDownloading:
+                outcome = .skippedDownloading
+            case .notDownloadable:
+                outcome = .unsupported
+            case .wifiRequired:
+                // The transfer stays in the downloads list and resumes
+                // automatically once Wi-Fi becomes available again.
+                outcome = .queuedForWiFi
+            case .lowPower:
+                outcome = .queuedForLowPower
+            case .badResponse:
+                outcome = .failed("《\(track.title)》：\(downloadError.localizedDescription)")
+            }
+        } else if error is CancellationError {
+            outcome = .failed("《\(track.title)》：下载已取消。")
+        } else {
+            outcome = .failed("《\(track.title)》：\(error.localizedDescription)")
+        }
+        applyBatchOutcome(outcome, to: id)
+        persistBatches()
+    }
+
+    private func batchIDRunning(_ key: String) -> UUID? {
+        for (id, record) in batchRecords {
+            if record.items.contains(where: { $0.isRunning && $0.track.identityKey == key }) {
+                return id
+            }
+        }
+        return nil
+    }
+
+    /// Called after a URLSession transfer for a batch item saved its file. The
+    /// next pending item is started before the background event bridge releases
+    /// UIKit's completion handler, so the system can keep the queue moving while
+    /// the app is suspended.
+    private func batchTransferDidComplete(key: String, track: Track) async {
+        guard let id = batchIDRunning(key) else { return }
+        await endBatchItem(id: id, key: key, outcome: .completed(track))
+    }
+
+    /// Called after a batch item reached a permanent failure (after any
+    /// resume-data fallback). The failed transfer stays in the downloads list
+    /// for manual retry while the rest of the batch continues.
+    private func batchTransferDidFail(key: String, error: Error) async {
+        guard let id = batchIDRunning(key),
+              let track = batchRecords[id]?.items.first(where: {
+                  $0.isRunning && $0.track.identityKey == key
+              })?.track else {
+            return
+        }
+        await endBatchItem(
+            id: id,
+            key: key,
+            outcome: .failed("《\(track.title)》：\(error.localizedDescription)")
+        )
+    }
+
+    private func endBatchItem(id: UUID, key: String, outcome: BatchItemOutcome) async {
+        guard var record = batchRecords[id],
+              let index = record.items.firstIndex(where: {
+                  $0.isRunning && $0.track.identityKey == key
+              }) else {
+            return
+        }
+        record.items.remove(at: index)
+        batchRecords[id] = record
+        applyBatchOutcome(outcome, to: id)
+        persistBatches()
+        await pumpBatch(id)
+    }
+
+    private func applyBatchOutcome(_ outcome: BatchItemOutcome, to id: UUID) {
+        guard let run = batchRuns[id] else { return }
+        switch outcome {
+        case .completed(let track):
+            run.result.completed.append(track)
+        case .skippedDownloaded:
+            run.result.skippedDownloaded += 1
+        case .skippedDownloading:
+            run.result.skippedDownloading += 1
+        case .unsupported:
+            run.result.unsupported += 1
+        case .queuedForWiFi:
+            run.result.queuedForWiFi += 1
+        case .queuedForLowPower:
+            run.result.queuedForLowPower += 1
+        case .failed(let message):
+            run.result.failed.append(message)
+        }
+    }
+
+    private func finishBatch(_ id: UUID) {
+        guard let record = batchRecords[id], record.items.isEmpty else { return }
+        batchRecords.removeValue(forKey: id)
+        persistBatches()
+        guard let run = batchRuns[id] else { return }
+        completeBatchRun(id: id, result: run.result)
+    }
+
+    private func completeBatchRun(id: UUID, result: BatchDownloadResult) {
+        guard let run = batchRuns.removeValue(forKey: id), !run.isFinished else { return }
+        run.isFinished = true
+        run.result = result
+        let continuation = run.continuation
+        run.continuation = nil
+        continuation?.resume(returning: result)
+    }
+
+    /// Cancels the caller-facing batch and pauses any item that was already
+    /// started. Pending items are dropped, matching the old sequential loop:
+    /// cancelling the current item stopped the rest of the batch.
+    private func cancelBatch(_ id: UUID) {
+        guard let run = batchRuns[id], !run.isFinished else { return }
+        run.result.isCancelled = true
+        let record = batchRecords.removeValue(forKey: id)
+        persistBatches()
+        if let record {
+            for item in record.items where item.isRunning {
+                pauseDownload(item.track)
+            }
+        }
+        completeBatchRun(id: id, result: run.result)
+    }
+
+    private func cancelBatchContainingRunningItem(_ key: String) {
+        for id in Array(batchRecords.keys) {
+            guard let record = batchRecords[id] else { continue }
+            if record.items.contains(where: { $0.isRunning && $0.track.identityKey == key }) {
+                cancelBatch(id)
+            }
+        }
+    }
+
+    private func cancelAllBatches() {
+        for id in Array(batchRuns.keys) {
+            guard let run = batchRuns[id], !run.isFinished else { continue }
+            run.result.isCancelled = true
+            completeBatchRun(id: id, result: run.result)
+        }
+        batchRecords.removeAll()
+        persistBatches()
+    }
+
+    private func persistBatches() {
+        if batchRecords.isEmpty {
+            DiskStore.remove(Self.batchRecordsFile)
+        } else {
+            let ordered = batchRecords.values.sorted { $0.createdAt < $1.createdAt }
+            DiskStore.save(ordered, to: Self.batchRecordsFile)
+        }
+    }
+
+    private func loadBatchRecords() {
+        guard let records = DiskStore.load([BatchRecord].self, from: Self.batchRecordsFile) else {
+            return
+        }
+        var loadedRecords: [UUID: BatchRecord] = [:]
+        var loadedRuns: [UUID: BatchRun] = [:]
+        for record in records {
+            guard loadedRecords[record.id] == nil else { continue }
+            var seen = Set<String>()
+            var items: [BatchItemRecord] = []
+            for item in record.items where item.track.kind == .remote {
+                guard seen.insert(item.track.identityKey).inserted else { continue }
+                items.append(item)
+            }
+            guard !items.isEmpty else { continue }
+            var cleaned = record
+            cleaned.items = items
+            loadedRecords[record.id] = cleaned
+            loadedRuns[record.id] = BatchRun(result: BatchDownloadResult())
+        }
+        batchRecords = loadedRecords
+        batchRuns = loadedRuns
     }
 
     /// Pause the transfer, saving URLSession resume data when the system provides
@@ -366,6 +769,7 @@ final class DownloadManager: ObservableObject {
             activeIDs.remove(key)
             transfers[index].state = .paused
             transfers[index].progress = nil
+            transfers[index].holdReason = nil
             transfers[index].hasResumeData = resumeDataExists(for: key)
             transfers[index].message = transfers[index].hasResumeData
                 ? nil
@@ -422,8 +826,10 @@ final class DownloadManager: ObservableObject {
         usedResumeData.remove(key)
         finalizingIDs.remove(key)
         queuedForWiFiIDs.remove(key)
+        queuedForLowPowerIDs.remove(key)
         removeTransfer(key)
         removeResumeData(for: key)
+        cancelBatchContainingRunningItem(key)
         resolveWaiters(key, throwing: CancellationError())
         persistTransfers()
     }
@@ -577,6 +983,7 @@ final class DownloadManager: ObservableObject {
         clearAll()
         DiskStore.remove("downloads.json")
         DiskStore.remove(Self.resumeRecordsFile)
+        DiskStore.remove(Self.batchRecordsFile)
         for file in StorageMaintenance.regularFiles(in: resumeDirectory) {
             DiskStore.removeFile(at: file)
         }
@@ -590,11 +997,12 @@ final class DownloadManager: ObservableObject {
         guard !isDownloaded(track) else { throw DownloadError.alreadyDownloaded }
         guard !activeIDs.contains(key) else { return }
 
-        guard canStartNetworkTransfer else {
-            queueForWiFi(track)
-            throw DownloadError.wifiRequired
+        if let holdReason = currentHoldReason {
+            queueForHold(track, reason: holdReason)
+            throw holdReason.downloadError
         }
         queuedForWiFiIDs.remove(key)
+        queuedForLowPowerIDs.remove(key)
         if settings.settings.downloadNotificationsEnabled {
             DownloadNotificationPresenter.requestAuthorizationIfNeeded()
         }
@@ -604,6 +1012,7 @@ final class DownloadManager: ObservableObject {
             transfers[index].state = .downloading
             transfers[index].progress = nil
             transfers[index].message = nil
+            transfers[index].holdReason = nil
             transfers[index].hasResumeData = resumeDataExists(for: key)
             transfers[index].updatedAt = Date()
         } else {
@@ -621,11 +1030,12 @@ final class DownloadManager: ObservableObject {
         do {
             try await startFreshTask(for: track)
         } catch {
-            if let downloadError = error as? DownloadError, case .wifiRequired = downloadError {
-                // The network changed while the source URL was being resolved.
-                // Keep the transfer queued so it resumes when Wi-Fi returns.
-                queueForWiFi(track)
-                throw downloadError
+            if let holdReason = (error as? DownloadError)?.holdReason {
+                // The network or power state changed while the source URL was
+                // being resolved. Keep the transfer queued so it resumes when
+                // the blocking policy clears.
+                queueForHold(track, reason: holdReason)
+                throw error
             }
             activeIDs.remove(key)
             if error is CancellationError || Task.isCancelled {
@@ -654,7 +1064,7 @@ final class DownloadManager: ObservableObject {
             preferredQuality: settings.settings.preferredQuality
         )
         if Task.isCancelled { throw CancellationError() }
-        guard canStartNetworkTransfer else { throw DownloadError.wifiRequired }
+        if let holdReason = currentHoldReason { throw holdReason.downloadError }
 
         // The user may have paused, cancelled or finished this track while the
         // source URL was being resolved.
@@ -716,17 +1126,40 @@ final class DownloadManager: ObservableObject {
         return networkPathInitialized && isWiFiPathAvailable
     }
 
-    /// Puts a transfer on hold until Wi-Fi is available again. The persisted
-    /// record and any resume data are kept so it can continue later.
-    private func queueForWiFi(_ track: Track) {
+    private var lowPowerBlocksTransfers: Bool {
+        settings.settings.downloadsPauseInLowPowerMode
+            && ProcessInfo.processInfo.isLowPowerModeEnabled
+    }
+
+    /// The policy currently blocking new/renewed transfers, if any. Wi-Fi is
+    /// checked first so a transfer on cellular with Wi-Fi-only enabled reports
+    /// the network wait; once Wi-Fi is back the Low Power Mode hold takes over.
+    private var currentHoldReason: TransferHoldReason? {
+        if !canStartNetworkTransfer { return .wifi }
+        if lowPowerBlocksTransfers { return .lowPower }
+        return nil
+    }
+
+    /// Puts a transfer on hold until the blocking policy (Wi-Fi only or Low
+    /// Power Mode) clears. The persisted record, hold reason and any resume data
+    /// are kept so it can continue later.
+    private func queueForHold(_ track: Track, reason: TransferHoldReason) {
         let key = track.identityKey
         activeIDs.remove(key)
-        queuedForWiFiIDs.insert(key)
+        queuedForWiFiIDs.remove(key)
+        queuedForLowPowerIDs.remove(key)
+        switch reason {
+        case .wifi:
+            queuedForWiFiIDs.insert(key)
+        case .lowPower:
+            queuedForLowPowerIDs.insert(key)
+        }
         if let index = transfers.firstIndex(where: { $0.id == key }) {
             transfers[index].state = .paused
             transfers[index].progress = nil
             transfers[index].hasResumeData = resumeDataExists(for: key)
-            transfers[index].message = Self.waitingForWiFiMessage
+            transfers[index].message = reason.message
+            transfers[index].holdReason = reason
             transfers[index].updatedAt = Date()
         } else {
             transfers.insert(
@@ -734,15 +1167,16 @@ final class DownloadManager: ObservableObject {
                     track: track,
                     state: .paused,
                     progress: nil,
-                    message: Self.waitingForWiFiMessage
+                    message: reason.message,
+                    holdReason: reason
                 ),
                 at: 0
             )
         }
         // Any in-flight async caller (for example a batch download) should not
-        // stay suspended while the transfer waits for Wi-Fi; the transfer itself
-        // stays queued and resumes later.
-        resolveWaiters(key, throwing: DownloadError.wifiRequired)
+        // stay suspended while the transfer waits; the transfer itself stays
+        // queued and resumes later.
+        resolveWaiters(key, throwing: reason.downloadError)
         persistTransfers()
     }
 
@@ -753,41 +1187,130 @@ final class DownloadManager: ObservableObject {
     }
 
     private func settingsDidChange() {
-        // Turning Wi-Fi only off (or enabling background downloads) may make
-        // queued transfers eligible to start again.
+        // Turning Wi-Fi only / low-power pause off (or enabling background
+        // downloads) may make queued transfers eligible to start again.
         resumeQueuedTransfersIfPossible()
     }
 
+    private func lowPowerModeDidChange() {
+        // Queued downloads resume automatically when Low Power Mode ends (or
+        // when the user turns the pause setting off). Running transfers are not
+        // cancelled retroactively; the policy only gates new/resumed starts.
+        resumeQueuedTransfersIfPossible()
+    }
+
+    private func applicationDidEnterBackground() {
+        // Flush completions still buffered for foreground coalescing before the
+        // app can be suspended. Then fill the batch lookahead slot so the
+        // background URLSession has pending work to continue.
+        if !pendingNotificationTitles.isEmpty {
+            flushCompletionNotifications()
+        }
+        pumpAllBatches()
+    }
+
+    private func applicationDidBecomeActive() {
+        // Low Power Mode or Wi-Fi changes may not be delivered while the app is
+        // suspended, so re-evaluate queued holds on activation. Also continue
+        // any restored batch that is waiting to run now that the app is active.
+        resumeQueuedTransfersIfPossible()
+        if didFinalizeRestoredTransfers {
+            pumpAllBatches()
+        }
+    }
+
+    private func synchronizeQueuedHolds(_ keys: Set<String>, to reason: TransferHoldReason) {
+        var changed = false
+        for key in keys {
+            guard let index = transfers.firstIndex(where: { $0.id == key }),
+                  transfers[index].state == .paused else {
+                continue
+            }
+            if transfers[index].holdReason != reason {
+                transfers[index].holdReason = reason
+                transfers[index].message = reason.message
+                changed = true
+            }
+            switch reason {
+            case .wifi:
+                if queuedForLowPowerIDs.remove(key) != nil { changed = true }
+                if queuedForWiFiIDs.insert(key).inserted { changed = true }
+            case .lowPower:
+                if queuedForWiFiIDs.remove(key) != nil { changed = true }
+                if queuedForLowPowerIDs.insert(key).inserted { changed = true }
+            }
+        }
+        if changed {
+            persistTransfers()
+        }
+    }
+
     private func resumeQueuedTransfersIfPossible() {
-        guard canStartNetworkTransfer, !queuedForWiFiIDs.isEmpty else { return }
-        let queuedKeys = queuedForWiFiIDs
+        // Rebuild set membership from the transfer records. A wake from
+        // suspension can happen after a held key was removed for a start task
+        // that never got to run; its persisted holdReason is authoritative.
+        queuedForWiFiIDs = Set(transfers.filter {
+            $0.state == .paused && $0.holdReason == .wifi
+        }.map(\.id))
+        queuedForLowPowerIDs = Set(transfers.filter {
+            $0.state == .paused && $0.holdReason == .lowPower
+        }.map(\.id))
+
+        let heldKeys = queuedForWiFiIDs.union(queuedForLowPowerIDs)
+        guard !heldKeys.isEmpty else { return }
+
+        if let reason = currentHoldReason {
+            // Keep the visible reason/message in sync when the blocking policy
+            // changes (for example, Wi-Fi returned but Low Power Mode is on).
+            synchronizeQueuedHolds(heldKeys, to: reason)
+            return
+        }
+
+        let queuedKeys = heldKeys.sorted { lhs, rhs in
+            let lhsDate = transfers.first(where: { $0.id == lhs })?.updatedAt ?? .distantPast
+            let rhsDate = transfers.first(where: { $0.id == rhs })?.updatedAt ?? .distantPast
+            return lhsDate < rhsDate
+        }
         for key in queuedKeys {
             guard let transfer = transfers.first(where: { $0.id == key }) else {
                 queuedForWiFiIDs.remove(key)
+                queuedForLowPowerIDs.remove(key)
                 continue
             }
             guard !isDownloaded(transfer.track) else {
                 queuedForWiFiIDs.remove(key)
+                queuedForLowPowerIDs.remove(key)
                 continue
             }
-            if transfer.state == .downloading || activeIDs.contains(key) {
-                // Already running again.
+            if transfer.state == .downloading || activeIDs.contains(key) ||
+                transfer.state == .failed {
+                // Already running again (or manually failed); do not resurrect.
                 queuedForWiFiIDs.remove(key)
+                queuedForLowPowerIDs.remove(key)
                 continue
             }
             guard transfer.track.kind == .remote else {
                 queuedForWiFiIDs.remove(key)
+                queuedForLowPowerIDs.remove(key)
                 continue
             }
             queuedForWiFiIDs.remove(key)
-            let track = transfer.track
+            queuedForLowPowerIDs.remove(key)
             Task { @MainActor [weak self] in
                 guard let self else { return }
+                // A second resume trigger (for example activation plus a power
+                // notification) may have queued the same held item before this
+                // task ran. Only the first task should start it.
+                guard let current = self.transfers.first(where: { $0.id == key }),
+                      current.state == .paused,
+                      current.holdReason != nil else {
+                    return
+                }
                 do {
-                    try await self.beginDownload(track, allowResumeData: true)
+                    try await self.beginDownload(current.track, allowResumeData: true)
                 } catch {
-                    // If Wi-Fi dropped again, beginDownload re-queues the
-                    // transfer. Other errors are recorded on the transfer.
+                    // If a policy began blocking again, beginDownload re-queues
+                    // the transfer. Other errors are recorded on the transfer.
                 }
             }
         }
@@ -882,6 +1405,68 @@ final class DownloadManager: ObservableObject {
             transfers[index].updatedAt = Date()
         }
         persistTransfers()
+        reconcileRestoredBatches()
+    }
+
+    /// Reconciles persisted batch queues with the transfers/tasks that survived
+    /// a relaunch, then starts pending items when policy allows. A paused or
+    /// failed item left over from before the relaunch stays available in the
+    /// downloads list but no longer blocks the remaining queue.
+    private func reconcileRestoredBatches() {
+        for id in Array(batchRecords.keys) {
+            guard var record = batchRecords[id] else { continue }
+            var changed = false
+            var index = 0
+            while index < record.items.count {
+                let item = record.items[index]
+                let key = item.track.identityKey
+                if isDownloaded(item.track) {
+                    record.items.remove(at: index)
+                    applyBatchOutcome(.skippedDownloaded, to: id)
+                    changed = true
+                    continue
+                }
+                if item.isRunning {
+                    if let transfer = transfers.first(where: { $0.id == key }) {
+                        switch transfer.state {
+                        case .downloading:
+                            break
+                        case .paused:
+                            // User-paused or interrupted before relaunch: keep
+                            // the transfer for manual resume, but let the rest
+                            // of the queue continue.
+                            record.items.remove(at: index)
+                            changed = true
+                            continue
+                        case .failed:
+                            record.items.remove(at: index)
+                            applyBatchOutcome(
+                                .failed("《\(item.track.title)》：\(transfer.message ?? "下载失败")"),
+                                to: id
+                            )
+                            changed = true
+                            continue
+                        }
+                    } else {
+                        // The transfer/task did not survive; retry this item
+                        // when the queue is pumped again.
+                        record.items[index].isRunning = false
+                        changed = true
+                    }
+                }
+                index += 1
+            }
+            if record.items.isEmpty {
+                batchRecords.removeValue(forKey: id)
+                if let run = batchRuns[id] {
+                    completeBatchRun(id: id, result: run.result)
+                }
+            } else if changed {
+                batchRecords[id] = record
+            }
+        }
+        persistBatches()
+        pumpAllBatches()
     }
 
     /// Builds a task description that survives app launches and is unique per
@@ -923,6 +1508,7 @@ final class DownloadManager: ObservableObject {
                 expectedBytes: transfer.expectedBytes,
                 quality: transfer.quality,
                 message: transfer.message,
+                holdReason: transfer.holdReason,
                 updatedAt: transfer.updatedAt
             )
         }
@@ -947,10 +1533,25 @@ final class DownloadManager: ObservableObject {
                 continue
             }
             let hasData = resumeDataExists(for: key)
-            var state = record.state
+            let state = record.state
             var message = record.message
-            if state == .paused, !hasData, message == nil {
-                message = "没有可用的续传数据，继续时会重新下载。"
+            var holdReason = record.holdReason
+            if state == .paused {
+                if holdReason == nil, message == Self.waitingForWiFiMessage {
+                    // Older builds only persisted the Wi-Fi wait message.
+                    holdReason = .wifi
+                }
+                if holdReason == nil, message == Self.waitingForLowPowerMessage {
+                    holdReason = .lowPower
+                }
+                if let holdReason {
+                    message = holdReason.message
+                }
+                if !hasData, message == nil {
+                    message = "没有可用的续传数据，继续时会重新下载。"
+                }
+            } else {
+                holdReason = nil
             }
             restored.append(
                 DownloadTransfer(
@@ -961,6 +1562,7 @@ final class DownloadManager: ObservableObject {
                     expectedBytes: record.expectedBytes,
                     quality: record.quality,
                     message: message,
+                    holdReason: holdReason,
                     hasResumeData: hasData,
                     updatedAt: record.updatedAt
                 )
@@ -969,10 +1571,17 @@ final class DownloadManager: ObservableObject {
                 // May still be running in the background session. It is
                 // finalized once getAllTasks has been reconciled.
                 activeIDs.insert(key)
-            } else if state == .paused, message == Self.waitingForWiFiMessage {
-                // Preserve the Wi-Fi wait queue across app launches so these
-                // transfers continue automatically when Wi-Fi is available.
-                queuedForWiFiIDs.insert(key)
+            } else if state == .paused {
+                // Preserve the hold queue across app launches so these
+                // transfers continue automatically when the policy clears.
+                switch holdReason {
+                case .wifi:
+                    queuedForWiFiIDs.insert(key)
+                case .lowPower:
+                    queuedForLowPowerIDs.insert(key)
+                case nil:
+                    break
+                }
             }
         }
         transfers = restored.sorted { $0.updatedAt > $1.updatedAt }
@@ -1050,9 +1659,10 @@ final class DownloadManager: ObservableObject {
             DiskStore.removeFile(at: stagedURL)
             finalizingIDs.remove(key)
             if usedResumeData.contains(key) {
-                retryWithoutResumeData(key: key)
+                await retryWithoutResumeData(key: key)
             } else {
                 markFailed(key: key, error: DownloadError.badResponse, resumeData: nil)
+                await batchTransferDidFail(key: key, error: DownloadError.badResponse)
             }
             return
         }
@@ -1067,17 +1677,15 @@ final class DownloadManager: ObservableObject {
             DiskStore.removeFile(at: stagedURL)
             finalizingIDs.remove(key)
             if usedResumeData.contains(key) {
-                retryWithoutResumeData(key: key)
+                await retryWithoutResumeData(key: key)
             } else {
-                markFailed(
-                    key: key,
-                    error: NSError(
-                        domain: "RoyMMusic.Download",
-                        code: 2,
-                        userInfo: [NSLocalizedDescriptionKey: "无法保存下载的音频文件。"]
-                    ),
-                    resumeData: nil
+                let saveError = NSError(
+                    domain: "RoyMMusic.Download",
+                    code: 2,
+                    userInfo: [NSLocalizedDescriptionKey: "无法保存下载的音频文件。"]
                 )
+                markFailed(key: key, error: saveError, resumeData: nil)
+                await batchTransferDidFail(key: key, error: saveError)
             }
             return
         }
@@ -1133,6 +1741,10 @@ final class DownloadManager: ObservableObject {
         persistTransfers()
         resolveWaiters(key, throwing: nil)
         queueCompletionNotification(for: track)
+        // Advance the persistent batch before returning so the background event
+        // bridge does not release UIKit's completion handler until the next
+        // batch item has a chance to enter the background session.
+        await batchTransferDidComplete(key: key, track: track)
     }
 
     private func handleTaskFailure(
@@ -1140,7 +1752,7 @@ final class DownloadManager: ObservableObject {
         taskDescription: String?,
         error: Error,
         resumeData: Data?
-    ) {
+    ) async {
         if let taskDescription, ignoringTaskDescriptions.remove(taskDescription) != nil {
             taskKeys.removeValue(forKey: taskIdentifier)
             return
@@ -1166,12 +1778,13 @@ final class DownloadManager: ObservableObject {
         if usedResumeData.contains(key) {
             // Resume data can be rejected when a signed source URL expired. Drop
             // it and try exactly one fresh resolution instead of failing forever.
-            retryWithoutResumeData(key: key)
+            await retryWithoutResumeData(key: key)
             return
         }
 
         activeIDs.remove(key)
         markFailed(key: key, error: error, resumeData: resumeData)
+        await batchTransferDidFail(key: key, error: error)
     }
 
     private func completePause(key: String, resumeData: Data?) {
@@ -1195,6 +1808,7 @@ final class DownloadManager: ObservableObject {
             activeIDs.remove(key)
             transfers[index].state = .paused
             transfers[index].progress = nil
+            transfers[index].holdReason = nil
             transfers[index].hasResumeData = resumeDataExists(for: key)
             transfers[index].message = transfers[index].hasResumeData
                 ? nil
@@ -1204,13 +1818,16 @@ final class DownloadManager: ObservableObject {
         } else if resumeData != nil, transfers[index].state != .downloading {
             transfers[index].hasResumeData = resumeDataExists(for: key)
             transfers[index].message = nil
+            transfers[index].holdReason = nil
             persistTransfers()
         }
     }
 
     /// Discards resume data and starts again with a fresh source resolution. The
     /// transfer stays in the active set so the user-visible state remains smooth.
-    private func retryWithoutResumeData(key: String) {
+    /// Awaiting this keeps the background completion handler held until the
+    /// fresh task is enqueued (or the fallback is queued/failed).
+    private func retryWithoutResumeData(key: String) async {
         guard let index = transfers.firstIndex(where: { $0.id == key }) else {
             activeIDs.remove(key)
             return
@@ -1224,25 +1841,25 @@ final class DownloadManager: ObservableObject {
         transfers[index].expectedBytes = nil
         transfers[index].quality = nil
         transfers[index].message = nil
+        transfers[index].holdReason = nil
         transfers[index].hasResumeData = false
         transfers[index].updatedAt = Date()
         persistTransfers()
 
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            do {
-                try await self.startFreshTask(for: track)
-            } catch {
-                if let downloadError = error as? DownloadError, case .wifiRequired = downloadError {
-                    self.queueForWiFi(track)
+        do {
+            try await startFreshTask(for: track)
+        } catch {
+            if let holdReason = (error as? DownloadError)?.holdReason {
+                queueForHold(track, reason: holdReason)
+            } else {
+                activeIDs.remove(key)
+                if error is CancellationError || Task.isCancelled {
+                    removeTransfer(key)
+                    persistTransfers()
+                    cancelBatchContainingRunningItem(key)
                 } else {
-                    self.activeIDs.remove(key)
-                    if error is CancellationError || Task.isCancelled {
-                        self.removeTransfer(key)
-                        self.persistTransfers()
-                    } else {
-                        self.markFailed(key: key, error: error, resumeData: nil)
-                    }
+                    markFailed(key: key, error: error, resumeData: nil)
+                    await batchTransferDidFail(key: key, error: error)
                 }
             }
         }
@@ -1259,10 +1876,13 @@ final class DownloadManager: ObservableObject {
             transfers[index].state = .failed
             transfers[index].progress = nil
             transfers[index].message = error.localizedDescription
+            transfers[index].holdReason = nil
             transfers[index].hasResumeData = resumeDataExists(for: key)
             transfers[index].updatedAt = Date()
             persistTransfers()
         }
+        queuedForWiFiIDs.remove(key)
+        queuedForLowPowerIDs.remove(key)
         resolveWaiters(key, throwing: error)
     }
 
@@ -1357,6 +1977,7 @@ final class DownloadManager: ObservableObject {
             activeIDs.remove(key)
             transfers[index].state = .paused
             transfers[index].progress = nil
+            transfers[index].holdReason = nil
             transfers[index].hasResumeData = resumeDataExists(for: key)
             transfers[index].message = transfers[index].hasResumeData
                 ? nil
@@ -1385,6 +2006,7 @@ final class DownloadManager: ObservableObject {
         }
         lastProgressPersist[key] = nil
         queuedForWiFiIDs.remove(key)
+        queuedForLowPowerIDs.remove(key)
     }
 
     private func transferExists(_ key: String) -> Bool {
@@ -1414,7 +2036,9 @@ final class DownloadManager: ObservableObject {
         finalizingIDs.removeAll()
         transfers.removeAll()
         queuedForWiFiIDs.removeAll()
+        queuedForLowPowerIDs.removeAll()
         ignoringTaskDescriptions.formUnion(cancelledTaskDescriptions)
+        cancelAllBatches()
         restoreGeneration += 1
         lastProgressPersist.removeAll()
         cancelPendingNotifications()

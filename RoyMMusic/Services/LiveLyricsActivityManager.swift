@@ -1,5 +1,137 @@
 import Foundation
 import ActivityKit
+import UIKit
+
+/// Where the cover for the currently playing track can be found.
+///
+/// `LiveLyricsActivityManager` resolves the image off the main actor and sends
+/// a tiny JPEG thumbnail through `ContentState.artworkData`. The widget
+/// extension can then show it without needing access to the app's assets,
+/// downloads directory, or network.
+struct LiveLyricsArtworkSource: Hashable, Sendable {
+    let assetName: String?
+    let localCoverFile: String?
+    let remoteURL: URL?
+
+    init?(track: Track) {
+        let asset = track.coverAssetName?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let local = track.localCoverFile?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let assetName = (asset?.isEmpty ?? true) ? nil : asset
+        let localCoverFile = (local?.isEmpty ?? true) ? nil : local
+        let remoteURL = track.coverImageURL
+        guard assetName != nil || localCoverFile != nil || remoteURL != nil else {
+            return nil
+        }
+        self.assetName = assetName
+        self.localCoverFile = localCoverFile
+        self.remoteURL = remoteURL
+    }
+
+    /// Stable identity for the artwork lookup; a different track that uses the
+    /// same cover reuses the cached thumbnail.
+    var cacheKey: String {
+        "\(assetName ?? "")|\(localCoverFile ?? "")|\(remoteURL?.absoluteString ?? "")"
+    }
+}
+
+/// Loads and caches compact artwork thumbnails for the Live Activity.
+///
+/// ActivityKit rejects `ContentState` values whose encoded size exceeds 4 KB
+/// (and `Data` is base64-encoded inside that JSON), so the artwork is always
+/// downscaled and JPEG-compressed before it is handed to the manager. All
+/// work happens off the main actor.
+private actor LiveLyricsArtworkLoader {
+    static let shared = LiveLyricsArtworkLoader()
+
+    /// Keep the raw image well below the 4 KB state budget. The encoded JSON
+    /// adds the rest of the lyric state, which the manager checks separately.
+    private static let maxArtworkBytes = 1_536
+    private static let maxCachedArtworks = 8
+
+    private var cache: [String: Data] = [:]
+    private var insertionOrder: [String] = []
+
+    func artworkData(for source: LiveLyricsArtworkSource) async -> Data? {
+        if let cached = cache[source.cacheKey] {
+            return cached
+        }
+
+        guard let image = await loadImage(for: source),
+              let data = Self.encodedThumbnail(from: image) else {
+            return nil
+        }
+
+        cache[source.cacheKey] = data
+        insertionOrder.append(source.cacheKey)
+        while insertionOrder.count > Self.maxCachedArtworks {
+            cache.removeValue(forKey: insertionOrder.removeFirst())
+        }
+        return data
+    }
+
+    private func loadImage(for source: LiveLyricsArtworkSource) async -> UIImage? {
+        if let localCoverFile = source.localCoverFile {
+            let url = DiskStore.downloadsDirectory.appendingPathComponent(localCoverFile)
+            if let image = UIImage(contentsOfFile: url.path) {
+                return image
+            }
+        }
+        if let assetName = source.assetName, let image = UIImage(named: assetName) {
+            return image
+        }
+        if let remoteURL = source.remoteURL {
+            return await ImageCache.shared.image(for: remoteURL)
+        }
+        return nil
+    }
+
+    /// Tries progressively smaller JPEGs until one fits the raw byte budget.
+    /// The widget draws the artwork at roughly 26–30 pt, so these sizes cover
+    /// 2×/3× screens while keeping payloads small.
+    private static func encodedThumbnail(from image: UIImage) -> Data? {
+        let attempts: [(side: CGFloat, quality: CGFloat)] = [
+            (96, 0.55),
+            (80, 0.50),
+            (64, 0.45),
+            (52, 0.40),
+            (40, 0.35)
+        ]
+        for attempt in attempts {
+            if let data = squareJPEG(from: image, side: attempt.side, quality: attempt.quality),
+               data.count <= maxArtworkBytes {
+                return data
+            }
+        }
+        return nil
+    }
+
+    private static func squareJPEG(from image: UIImage, side: CGFloat, quality: CGFloat) -> Data? {
+        let canvas = CGSize(width: side, height: side)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        let renderer = UIGraphicsImageRenderer(size: canvas, format: format)
+        let thumbnail = renderer.image { context in
+            context.cgContext.setFillColor(CGColor(gray: 0, alpha: 1))
+            context.cgContext.fill(CGRect(origin: .zero, size: canvas))
+
+            let sourceSize = image.size
+            guard sourceSize.width > 0, sourceSize.height > 0 else { return }
+            let scale = max(side / sourceSize.width, side / sourceSize.height)
+            let drawSize = CGSize(
+                width: sourceSize.width * scale,
+                height: sourceSize.height * scale
+            )
+            image.draw(in: CGRect(
+                x: (side - drawSize.width) / 2,
+                y: (side - drawSize.height) / 2,
+                width: drawSize.width,
+                height: drawSize.height
+            ))
+        }
+        return thumbnail.jpegData(compressionQuality: quality)
+    }
+}
 
 /// App-side manager for the Lock Screen / Dynamic Island lyrics Live Activity.
 ///
@@ -21,10 +153,18 @@ import ActivityKit
 final class LiveLyricsActivityManager: @unchecked Sendable {
     static let shared = LiveLyricsActivityManager()
 
+    /// ActivityKit's hard limit is 4 KB for the encoded content state. Leave a
+    /// little headroom for differences in how ActivityKit encodes the state.
+    private static let maxEncodedStateBytes = 3_900
+
     private let lock = NSLock()
     private var pendingState: LiveLyricsAttributes.ContentState?
     private var pendingStop = false
     private var isDraining = false
+    private var latestState: LiveLyricsAttributes.ContentState?
+    private var artworkSourceKey: String?
+    private var artworkData: Data?
+    private var artworkGeneration: UInt64 = 0
 
     private init() {}
 
@@ -50,6 +190,10 @@ final class LiveLyricsActivityManager: @unchecked Sendable {
     ///   - progress: Optional normalized playback progress in `0...1`. Values
     ///     outside that range are clamped. Omit it to hide the progress bar.
     ///   - isPlaying: Whether audio is currently playing.
+    ///   - artwork: Cover source for the playing track. The manager loads a
+    ///     small thumbnail off the main actor and publishes it in a follow-up
+    ///     update; pass `nil` when the track has no cover or lyrics are being
+    ///     disabled so the widget falls back to the RoyM mark.
     ///
     /// The four-argument form
     /// `update(trackTitle:artist:currentLine:nextLine:)` is the minimal call
@@ -60,18 +204,62 @@ final class LiveLyricsActivityManager: @unchecked Sendable {
         currentLine: String,
         nextLine: String,
         progress: Double? = nil,
-        isPlaying: Bool = true
+        isPlaying: Bool = true,
+        artwork: LiveLyricsArtworkSource? = nil
     ) {
-        let state = LiveLyricsAttributes.ContentState(
+        let sourceKey = artwork?.cacheKey
+        var loadRequest: (source: LiveLyricsArtworkSource, generation: UInt64)?
+        var shouldStartDrain = false
+
+        lock.lock()
+        if sourceKey != artworkSourceKey {
+            artworkSourceKey = sourceKey
+            artworkData = nil
+            artworkGeneration &+= 1
+            if let artwork {
+                loadRequest = (artwork, artworkGeneration)
+            }
+        }
+
+        var state = LiveLyricsAttributes.ContentState(
             trackTitle: trackTitle,
             artist: artist,
             currentLine: currentLine,
             nextLine: nextLine,
             progress: progress.map { min(max($0, 0), 1) },
             isPlaying: isPlaying,
-            updatedAt: Date()
+            updatedAt: Date(),
+            artworkData: artworkData
         )
-        enqueue(state)
+        state = Self.fittingArtwork(into: state)
+        latestState = state
+        pendingState = state
+        pendingStop = false
+        if !isDraining {
+            isDraining = true
+            shouldStartDrain = true
+        }
+        lock.unlock()
+
+        if shouldStartDrain {
+            Task.detached(priority: .userInitiated) { [weak self] in
+                guard let self else { return }
+                await self.drain()
+            }
+        }
+        if let loadRequest {
+            let source = loadRequest.source
+            let generation = loadRequest.generation
+            Task.detached(priority: .utility) { [weak self] in
+                let data = await LiveLyricsArtworkLoader.shared.artworkData(for: source)
+                guard !Task.isCancelled else { return }
+                self?.applyArtwork(
+                    data,
+                    sourceKey: source.cacheKey,
+                    generation: generation
+                )
+            }
+        }
     }
 
     /// Ends every lyric Live Activity for this app immediately and cancels any
@@ -81,6 +269,10 @@ final class LiveLyricsActivityManager: @unchecked Sendable {
         lock.lock()
         pendingState = nil
         pendingStop = true
+        latestState = nil
+        artworkSourceKey = nil
+        artworkData = nil
+        artworkGeneration &+= 1
         let shouldStart = !isDraining
         if shouldStart { isDraining = true }
         lock.unlock()
@@ -95,8 +287,30 @@ final class LiveLyricsActivityManager: @unchecked Sendable {
 
     // MARK: - Serialized worker
 
-    private func enqueue(_ state: LiveLyricsAttributes.ContentState) {
+    /// Applies a loaded thumbnail only if it belongs to the track that is still
+    /// current, then pushes one follow-up update containing the artwork.
+    private func applyArtwork(_ data: Data?, sourceKey: String, generation: UInt64) {
         lock.lock()
+        guard generation == artworkGeneration, sourceKey == artworkSourceKey else {
+            lock.unlock()
+            return
+        }
+        let changed = artworkData != data
+        artworkData = data
+        guard changed, let current = latestState else {
+            lock.unlock()
+            return
+        }
+
+        var state = current
+        state.artworkData = data
+        state = Self.fittingArtwork(into: state)
+        guard state != current else {
+            lock.unlock()
+            return
+        }
+
+        latestState = state
         pendingState = state
         pendingStop = false
         let shouldStart = !isDraining
@@ -109,6 +323,23 @@ final class LiveLyricsActivityManager: @unchecked Sendable {
                 await self.drain()
             }
         }
+    }
+
+    /// Keeps `ContentState` under ActivityKit's 4 KB limit. Artwork is the only
+    /// optional field large enough to blow the budget, so it is dropped (and
+    /// the widget falls back to the RoyM mark) when a long lyric line leaves
+    /// insufficient room.
+    private static func fittingArtwork(
+        into state: LiveLyricsAttributes.ContentState
+    ) -> LiveLyricsAttributes.ContentState {
+        guard state.artworkData != nil else { return state }
+        if let encoded = try? JSONEncoder().encode(state),
+           encoded.count <= maxEncodedStateBytes {
+            return state
+        }
+        var fallback = state
+        fallback.artworkData = nil
+        return fallback
     }
 
     /// Applies queued work one item at a time. Only one task runs this loop at

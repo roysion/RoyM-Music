@@ -176,10 +176,18 @@ struct LiveArtworkMark: View {
     let artworkData: Data?
     var height: CGFloat = 26
 
+    /// Decode once and use the result for both rendering and the
+    /// accessibility fallback decision; invalid data must not be announced as
+    /// artwork when the brand mark is actually on screen.
+    private var artworkImage: UIImage? {
+        guard let artworkData else { return nil }
+        return UIImage(data: artworkData)
+    }
+
     var body: some View {
         Group {
-            if let artworkData, let image = UIImage(data: artworkData) {
-                Image(uiImage: image)
+            if let artworkImage {
+                Image(uiImage: artworkImage)
                     .resizable()
                     .scaledToFill()
                     .frame(width: height, height: height)
@@ -188,11 +196,11 @@ struct LiveArtworkMark: View {
                         RoundedRectangle(cornerRadius: height * 0.26, style: .continuous)
                             .strokeBorder(Color.white.opacity(0.12), lineWidth: 0.5)
                     }
-                    .accessibilityLabel("专辑封面")
+                    .accessibilityLabel("当前歌曲封面")
             } else {
                 RoyMBrandWordmark(glow: true)
                     .frame(width: height * 2.85, height: height)
-                    .accessibilityLabel("RoyM音乐")
+                    .accessibilityLabel("RoyM音乐默认封面")
             }
         }
     }
@@ -205,10 +213,15 @@ struct LiveBrandBadge: View {
     let artworkData: Data?
     var size: CGFloat = 30
 
+    private var artworkImage: UIImage? {
+        guard let artworkData else { return nil }
+        return UIImage(data: artworkData)
+    }
+
     var body: some View {
         Group {
-            if let artworkData, let image = UIImage(data: artworkData) {
-                Image(uiImage: image)
+            if let artworkImage {
+                Image(uiImage: artworkImage)
                     .resizable()
                     .scaledToFill()
             } else {
@@ -226,7 +239,7 @@ struct LiveBrandBadge: View {
             RoundedRectangle(cornerRadius: size * 0.30, style: .continuous)
                 .strokeBorder(Color.white.opacity(0.12), lineWidth: 0.5)
         }
-        .accessibilityLabel(artworkData == nil ? "RoyM音乐" : "专辑封面")
+        .accessibilityLabel(artworkImage == nil ? "RoyM音乐默认封面" : "当前歌曲封面")
     }
 }
 

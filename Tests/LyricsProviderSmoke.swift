@@ -65,8 +65,9 @@ struct LyricsProviderSmoke {
               decoded.playerSwipeDownToDismissEnabled,
               decoded.backgroundDownloadsEnabled,
               !decoded.downloadsWiFiOnly,
+              decoded.downloadsPauseInLowPowerMode,
               decoded.downloadNotificationsEnabled,
-              !decoded.onboardingCompleted else {
+              decoded.onboardingCompleted else {
             throw LyricsSmokeError("Legacy settings did not migrate with online lyrics enabled")
         }
         let encoded = try JSONEncoder().encode(decoded)
@@ -103,6 +104,7 @@ struct LyricsProviderSmoke {
         workbenchSettings.playerSwipeDownToDismissEnabled = false
         workbenchSettings.backgroundDownloadsEnabled = false
         workbenchSettings.downloadsWiFiOnly = true
+        workbenchSettings.downloadsPauseInLowPowerMode = false
         workbenchSettings.downloadNotificationsEnabled = false
         workbenchSettings.onboardingCompleted = true
         let workbenchData = try JSONEncoder().encode(workbenchSettings)
@@ -120,6 +122,7 @@ struct LyricsProviderSmoke {
               !restored.playerSwipeDownToDismissEnabled,
               !restored.backgroundDownloadsEnabled,
               restored.downloadsWiFiOnly,
+              !restored.downloadsPauseInLowPowerMode,
               !restored.downloadNotificationsEnabled,
               restored.onboardingCompleted else {
             throw LyricsSmokeError("Audio workbench and lyric settings did not round trip")

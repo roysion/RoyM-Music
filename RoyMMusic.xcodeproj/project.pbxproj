@@ -85,6 +85,7 @@
 		A664AA81D1003D77A68D0484 /* RoyMBrandMark.swift in Sources */ = {isa = PBXBuildFile; fileRef = ADECF64F6EC40020EFCEE75B /* RoyMBrandMark.swift */; };
 		A75226748E0A87870B4BA5B2 /* RoyMBrandMark.swift in Sources */ = {isa = PBXBuildFile; fileRef = ADECF64F6EC40020EFCEE75B /* RoyMBrandMark.swift */; };
 		A6B8A2B0741A87414F36B9B0 /* RoyMMusicApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE12DBD5AC1626029D7DFB62 /* RoyMMusicApp.swift */; };
+		A09EB9EB797DC29233288AC9 /* RoyMMusicUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAD7F1906FAFB807979B1045 /* RoyMMusicUITests.swift */; };
 		AA70B4147B0B1C43D6D4C114 /* RoyMMusicWidgetsBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3E47E27F4E64D2111949053 /* RoyMMusicWidgetsBundle.swift */; };
 		A0F14CE2554629C7F4163ACC /* SearchService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7443C86BDDA8207CD1A8854 /* SearchService.swift */; };
 		AB9B7EF0570600548BA9FA0B /* SearchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA5B15F15F38956B2A8E0FEA /* SearchView.swift */; };
@@ -121,6 +122,13 @@
 			proxyType = 1;
 			remoteGlobalIDString = A0710D8988B900A7C43103C9;
 			remoteInfo = RoyMMusicWidgets;
+		};
+		A7D423B77599BE02A2AC4683 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A98F54143AB4E86B28C3AFEE /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A0E8A3AD980EC179856012B7;
+			remoteInfo = RoyMMusic;
 		};
 /* End PBXContainerItemProxy section */
 
@@ -218,6 +226,7 @@
 		A9901C92FAEDA2A499B34055 /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
 		ADECF64F6EC40020EFCEE75B /* RoyMBrandMark.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoyMBrandMark.swift; sourceTree = "<group>"; };
 		AE12DBD5AC1626029D7DFB62 /* RoyMMusicApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoyMMusicApp.swift; sourceTree = "<group>"; };
+		AAD7F1906FAFB807979B1045 /* RoyMMusicUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoyMMusicUITests.swift; sourceTree = "<group>"; };
 		A3E47E27F4E64D2111949053 /* RoyMMusicWidgetsBundle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoyMMusicWidgetsBundle.swift; sourceTree = "<group>"; };
 		A7443C86BDDA8207CD1A8854 /* SearchService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchService.swift; sourceTree = "<group>"; };
 		AA5B15F15F38956B2A8E0FEA /* SearchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchView.swift; sourceTree = "<group>"; };
@@ -246,6 +255,7 @@
 		ADB86CB2EB3BD9350AFC98F0 /* Utilities.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Utilities.swift; sourceTree = "<group>"; };
 		A38A007151ABE87CC01A5B6E /* RoyMMusic.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = RoyMMusic.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		ADBE575E3326C4612EC6BEDD /* RoyMMusicWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = RoyMMusicWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		A2DC2D782716098776597406 /* RoyMMusicUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = RoyMMusicUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -263,6 +273,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A6A89FEC2EE60B18315F7EBD /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -271,6 +288,7 @@
 			children = (
 				A1E8DCB8FDA161A97AD77567 /* RoyMMusic */,
 				AF32718ED3920F07883D0CD9 /* RoyMMusicWidgets */,
+				A2773B2408FA1D3389A89C6D /* RoyMMusicUITests */,
 				A5151B46607EBC8890D8DFCC /* Products */,
 			);
 			sourceTree = "<group>";
@@ -562,11 +580,20 @@
 			path = RoyMMusicWidgets;
 			sourceTree = "<group>";
 		};
+		A2773B2408FA1D3389A89C6D /* RoyMMusicUITests */ = {
+			isa = PBXGroup;
+			children = (
+				AAD7F1906FAFB807979B1045 /* RoyMMusicUITests.swift */,
+			);
+			path = RoyMMusicUITests;
+			sourceTree = "<group>";
+		};
 		A5151B46607EBC8890D8DFCC /* Products */ = {
 			isa = PBXGroup;
 			children = (
 				A38A007151ABE87CC01A5B6E /* RoyMMusic.app */,
 				ADBE575E3326C4612EC6BEDD /* RoyMMusicWidgets.appex */,
+				A2DC2D782716098776597406 /* RoyMMusicUITests.xctest */,
 			);
 			sourceTree = "<group>";
 		};
@@ -609,6 +636,24 @@
 			productReference = ADBE575E3326C4612EC6BEDD /* RoyMMusicWidgets.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		ACEFEF1F5CE13C5A04BC4C46 /* RoyMMusicUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A424416CD7468186F52864D3 /* Build configuration list for PBXNativeTarget "RoyMMusicUITests" */;
+			buildPhases = (
+				A423EFCB277D7681AE02FDA7 /* Sources */,
+				A6A89FEC2EE60B18315F7EBD /* Frameworks */,
+				A9360D88C516DDD3D4BB42B7 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				AA3B8198D749D04E7109011D /* PBXTargetDependency */,
+			);
+			name = RoyMMusicUITests;
+			productName = RoyMMusicUITests;
+			productReference = A2DC2D782716098776597406 /* RoyMMusicUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -624,6 +669,10 @@
 					};
 					A0710D8988B900A7C43103C9 = {
 						CreatedOnToolsVersion = 16.0;
+					};
+					ACEFEF1F5CE13C5A04BC4C46 = {
+						CreatedOnToolsVersion = 16.0;
+						TestTargetID = A0E8A3AD980EC179856012B7;
 					};
 				};
 			};
@@ -643,6 +692,7 @@
 			targets = (
 				A0E8A3AD980EC179856012B7 /* RoyMMusic */,
 				A0710D8988B900A7C43103C9 /* RoyMMusicWidgets */,
+				ACEFEF1F5CE13C5A04BC4C46 /* RoyMMusicUITests */,
 			);
 		};
 /* End PBXProject section */
@@ -677,6 +727,13 @@
 			buildActionMask = 2147483647;
 			files = (
 
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A9360D88C516DDD3D4BB42B7 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -784,6 +841,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A423EFCB277D7681AE02FDA7 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A09EB9EB797DC29233288AC9 /* RoyMMusicUITests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -791,6 +856,11 @@
 			isa = PBXTargetDependency;
 			target = A0710D8988B900A7C43103C9 /* RoyMMusicWidgets */;
 			targetProxy = AF03DD6FC595A231FFB2E070 /* PBXContainerItemProxy */;
+		};
+		AA3B8198D749D04E7109011D /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A0E8A3AD980EC179856012B7 /* RoyMMusic */;
+			targetProxy = A7D423B77599BE02A2AC4683 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -1024,6 +1094,60 @@
 			};
 			name = Release;
 		};
+		A111EB5BDEFC905F833F7FBD /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.8.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.roym.music.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_STRICT_CONCURRENCY = minimal;
+				SWIFT_VERSION = 5.9;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_TARGET_NAME = RoyMMusic;
+			};
+			name = Debug;
+		};
+		A1BFC40A8F20BC35A65CAD46 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.8.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.roym.music.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_STRICT_CONCURRENCY = minimal;
+				SWIFT_VERSION = 5.9;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_TARGET_NAME = RoyMMusic;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -1050,6 +1174,15 @@
 			buildConfigurations = (
 				A071B13E94A54516064BDB4B /* Debug */,
 				A2156BDD068AE27596495FC4 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A424416CD7468186F52864D3 /* Build configuration list for PBXNativeTarget "RoyMMusicUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A111EB5BDEFC905F833F7FBD /* Debug */,
+				A1BFC40A8F20BC35A65CAD46 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

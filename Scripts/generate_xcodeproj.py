@@ -12,6 +12,11 @@ Targets generated:
     Dynamic Island lyric Live Activity (all Swift files under RoyMMusicWidgets/).
     RoyMMusic/Shared/*.swift is compiled into BOTH targets so the ActivityAttributes
     and ContentState types are identical on both sides.
+  - RoyMMusicUITests: the XCUITest bundle (all Swift files under
+    RoyMMusicUITests/) that runs the offline UI smoke tests against the app in
+    the simulator. It is referenced only by the RoyMMusic scheme's Test action;
+    the app target has no dependency on it, so release archives still contain
+    only RoyMMusic.app with the widget extension embedded.
 """
 
 from __future__ import annotations
@@ -30,6 +35,9 @@ PROJECT_DIR = ROOT / f"{PROJECT_NAME}.xcodeproj"
 BUNDLE_ID = "com.roym.music"
 WIDGETS_BUNDLE_ID = f"{BUNDLE_ID}.widgets"
 WIDGETS_INFO_PLIST = WIDGETS_DIR / "Info.plist"
+UI_TESTS_TARGET_NAME = "RoyMMusicUITests"
+UI_TESTS_DIR = ROOT / UI_TESTS_TARGET_NAME
+UI_TESTS_BUNDLE_ID = f"{BUNDLE_ID}.uitests"
 
 
 def oid(key: str) -> str:
@@ -100,12 +108,13 @@ def preferred_order(group_rel: str, name: str) -> tuple[int, str]:
     return (0, name)
 
 
-def collect() -> tuple[list[Path], list[Path], list[Path], list[Path], list[Path]]:
+def collect() -> tuple[list[Path], list[Path], list[Path], list[Path], list[Path], list[Path]]:
     swift_files = sorted(APP_DIR.rglob("*.swift"))
     mp3_files = sorted(APP_DIR.rglob("*.mp3"))
     lrc_files = sorted(APP_DIR.rglob("*.lrc"))
     widget_swift_files = sorted(WIDGETS_DIR.rglob("*.swift"))
     shared_swift_files = sorted((APP_DIR / "Shared").rglob("*.swift")) if (APP_DIR / "Shared").exists() else []
+    ui_test_swift_files = sorted(UI_TESTS_DIR.rglob("*.swift")) if UI_TESTS_DIR.exists() else []
     assets = APP_DIR / "Resources" / "Assets.xcassets"
     if not assets.exists():
         raise SystemExit("Missing RoyMMusic/Resources/Assets.xcassets")
@@ -115,7 +124,9 @@ def collect() -> tuple[list[Path], list[Path], list[Path], list[Path], list[Path
         raise SystemExit("Missing RoyMMusicWidgets/*.swift sources")
     if not WIDGETS_INFO_PLIST.exists():
         raise SystemExit("Missing RoyMMusicWidgets/Info.plist")
-    return swift_files, mp3_files, lrc_files, widget_swift_files, shared_swift_files
+    if not ui_test_swift_files:
+        raise SystemExit(f"Missing {UI_TESTS_TARGET_NAME}/*.swift UI test sources")
+    return swift_files, mp3_files, lrc_files, widget_swift_files, shared_swift_files, ui_test_swift_files
 
 
 def build_settings_target() -> dict[str, str]:
@@ -174,6 +185,39 @@ def build_settings_widgets() -> dict[str, str | list[str]]:
         "SWIFT_STRICT_CONCURRENCY": "minimal",
         "SWIFT_VERSION": "5.9",
         "TARGETED_DEVICE_FAMILY": "1",
+    }
+
+
+def build_settings_ui_tests() -> dict[str, str | list[str]]:
+    """Build settings for the XCUITest bundle.
+
+    `TEST_TARGET_NAME` points the UI test runner at RoyMMusic without adding
+    the test bundle to the app target, its dependencies, or the scheme's
+    Archive action. It keeps the same deployment target and Swift version as
+    the app, and the scheme's Test action builds it on demand.
+    """
+    return {
+        "CODE_SIGN_STYLE": "Automatic",
+        "CURRENT_PROJECT_VERSION": "1",
+        "DEVELOPMENT_TEAM": "",
+        "GENERATE_INFOPLIST_FILE": "YES",
+        "IPHONEOS_DEPLOYMENT_TARGET": "17.0",
+        "LD_RUNPATH_SEARCH_PATHS": [
+            "$(inherited)",
+            "@executable_path/Frameworks",
+            "@loader_path/Frameworks",
+        ],
+        "MARKETING_VERSION": "1.8.0",
+        "PRODUCT_BUNDLE_IDENTIFIER": UI_TESTS_BUNDLE_ID,
+        "PRODUCT_NAME": "$(TARGET_NAME)",
+        "SKIP_INSTALL": "YES",
+        "SUPPORTED_PLATFORMS": "iphoneos iphonesimulator",
+        "SUPPORTS_MACCATALYST": "NO",
+        "SWIFT_EMIT_LOC_STRINGS": "NO",
+        "SWIFT_STRICT_CONCURRENCY": "minimal",
+        "SWIFT_VERSION": "5.9",
+        "TARGETED_DEVICE_FAMILY": "1",
+        "TEST_TARGET_NAME": PROJECT_NAME,
     }
 
 
@@ -328,7 +372,14 @@ def render_group(group: Group, objects: list[str]) -> None:
 
 
 def main() -> None:
-    swift_files, mp3_files, lrc_files, widget_swift_files, shared_swift_files = collect()
+    (
+        swift_files,
+        mp3_files,
+        lrc_files,
+        widget_swift_files,
+        shared_swift_files,
+        ui_test_swift_files,
+    ) = collect()
     assets = APP_DIR / "Resources" / "Assets.xcassets"
     info_plist = APP_DIR / "Resources" / "Info.plist"
 
@@ -341,6 +392,7 @@ def main() -> None:
     app_sources: list[tuple[str, str]] = []  # build id, name
     app_resources: list[tuple[str, str]] = []
     widget_sources: list[tuple[str, str]] = []
+    ui_test_sources: list[tuple[str, str]] = []
     registered_paths: set[str] = set()
 
     def register_file_ref(path: Path) -> str:
@@ -367,6 +419,8 @@ def main() -> None:
         add_build_file(path, "widgets", "Sources", widget_sources)
     for path in widget_swift_files:
         add_build_file(path, "widgets", "Sources", widget_sources)
+    for path in ui_test_swift_files:
+        add_build_file(path, "uitests", "Sources", ui_test_sources)
 
     add_build_file(assets, "app", "Resources", app_resources)
     for path in mp3_files + lrc_files:
@@ -405,19 +459,28 @@ def main() -> None:
         add_to_tree(widget_group, rel[:-1], rel[-1], oid("fileref:" + path.relative_to(ROOT).as_posix()))
     add_to_tree(widget_group, [], "Info.plist", widget_info_id)
 
+    ui_test_group = Group(name=UI_TESTS_TARGET_NAME, rel=UI_TESTS_TARGET_NAME)
+    for path in ui_test_swift_files:
+        rel = path.relative_to(UI_TESTS_DIR).as_posix().split("/")
+        add_to_tree(ui_test_group, rel[:-1], rel[-1], oid("fileref:" + path.relative_to(ROOT).as_posix()))
+
     product_id = oid("product")
     widget_product_id = oid("product:widgets")
+    ui_test_product_id = oid("product:uitests")
     products_group = Group(name="Products", rel="Products")
     products_group.files.append((f"{PROJECT_NAME}.app", product_id))
     products_group.files.append((f"{WIDGETS_TARGET_NAME}.appex", widget_product_id))
+    products_group.files.append((f"{UI_TESTS_TARGET_NAME}.xctest", ui_test_product_id))
 
     main_group_id = oid("mainGroup")
     products_group_id = oid("group:Products")
     app_group_id = oid("group:" + PROJECT_NAME)
     widget_group_id = oid("group:" + WIDGETS_TARGET_NAME)
+    ui_test_group_id = oid("group:" + UI_TESTS_TARGET_NAME)
     project_id = oid("project")
     target_id = oid("target")
     widget_target_id = oid("target:widgets")
+    ui_test_target_id = oid("target:uitests")
     sources_phase_id = oid("phase:sources")
     frameworks_phase_id = oid("phase:frameworks")
     resources_phase_id = oid("phase:resources")
@@ -425,22 +488,31 @@ def main() -> None:
     widget_sources_phase_id = oid("phase:widgets:sources")
     widget_frameworks_phase_id = oid("phase:widgets:frameworks")
     widget_resources_phase_id = oid("phase:widgets:resources")
+    ui_test_sources_phase_id = oid("phase:uitests:sources")
+    ui_test_frameworks_phase_id = oid("phase:uitests:frameworks")
+    ui_test_resources_phase_id = oid("phase:uitests:resources")
     project_config_list_id = oid("configlist:project")
     target_config_list_id = oid("configlist:target")
     widget_config_list_id = oid("configlist:widgets:target")
+    ui_test_config_list_id = oid("configlist:uitests:target")
     project_debug_id = oid("config:project:Debug")
     project_release_id = oid("config:project:Release")
     target_debug_id = oid("config:target:Debug")
     target_release_id = oid("config:target:Release")
     widget_debug_id = oid("config:widgets:Debug")
     widget_release_id = oid("config:widgets:Release")
+    ui_test_debug_id = oid("config:uitests:Debug")
+    ui_test_release_id = oid("config:uitests:Release")
     embed_build_id = oid("build:embed:widgets")
     dependency_id = oid("dependency:widgets")
     proxy_id = oid("proxy:widgets")
+    ui_test_dependency_id = oid("dependency:uitests:app")
+    ui_test_proxy_id = oid("proxy:uitests:app")
 
     group_objects: list[str] = []
     render_group(app_group, group_objects)
     render_group(widget_group, group_objects)
+    render_group(ui_test_group, group_objects)
 
     # Products group plus root group.
     products = [
@@ -449,6 +521,7 @@ def main() -> None:
         "\t\t\tchildren = (",
         "\t\t\t\t" + product_id + f" /* {PROJECT_NAME}.app */,",
         "\t\t\t\t" + widget_product_id + f" /* {WIDGETS_TARGET_NAME}.appex */,",
+        "\t\t\t\t" + ui_test_product_id + f" /* {UI_TESTS_TARGET_NAME}.xctest */,",
         "\t\t\t);",
         '\t\t\tsourceTree = "<group>";',
         "\t\t};",
@@ -459,6 +532,7 @@ def main() -> None:
         "\t\t\tchildren = (",
         "\t\t\t\t" + app_group_id + f" /* {PROJECT_NAME} */,",
         "\t\t\t\t" + widget_group_id + f" /* {WIDGETS_TARGET_NAME} */,",
+        "\t\t\t\t" + ui_test_group_id + f" /* {UI_TESTS_TARGET_NAME} */,",
         "\t\t\t\t" + products_group_id + " /* Products */,",
         "\t\t\t);",
         '\t\t\tsourceTree = "<group>";',
@@ -492,6 +566,10 @@ def main() -> None:
         "\t\t" + widget_product_id + " /* " + WIDGETS_TARGET_NAME + ".appex */ = {isa = PBXFileReference; explicitFileType = \"wrapper.app-extension\"; includeInIndex = 0; path = "
         + WIDGETS_TARGET_NAME + ".appex; sourceTree = BUILT_PRODUCTS_DIR; };"
     )
+    file_ref_objects.append(
+        "\t\t" + ui_test_product_id + " /* " + UI_TESTS_TARGET_NAME + ".xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "
+        + UI_TESTS_TARGET_NAME + ".xctest; sourceTree = BUILT_PRODUCTS_DIR; };"
+    )
 
     build_file_block = "\n".join(build_file_objects)
     file_ref_block = "\n".join(file_ref_objects)
@@ -509,6 +587,7 @@ def main() -> None:
     sources_block = render_phase_block(app_sources, "Sources")
     widget_sources_block = render_phase_block(widget_sources, "Sources")
     widget_resources_block = ""
+    ui_test_sources_block = render_phase_block(ui_test_sources, "Sources")
 
     project_file = f"""// !$*UTF8*$!
 {{
@@ -529,6 +608,13 @@ def main() -> None:
 \t\t\tproxyType = 1;
 \t\t\tremoteGlobalIDString = {widget_target_id};
 \t\t\tremoteInfo = {WIDGETS_TARGET_NAME};
+\t\t}};
+\t\t{ui_test_proxy_id} /* PBXContainerItemProxy */ = {{
+\t\t\tisa = PBXContainerItemProxy;
+\t\t\tcontainerPortal = {project_id} /* Project object */;
+\t\t\tproxyType = 1;
+\t\t\tremoteGlobalIDString = {target_id};
+\t\t\tremoteInfo = {PROJECT_NAME};
 \t\t}};
 /* End PBXContainerItemProxy section */
 
@@ -559,6 +645,13 @@ def main() -> None:
 \t\t\trunOnlyForDeploymentPostprocessing = 0;
 \t\t}};
 \t\t{widget_frameworks_phase_id} /* Frameworks */ = {{
+\t\t\tisa = PBXFrameworksBuildPhase;
+\t\t\tbuildActionMask = 2147483647;
+\t\t\tfiles = (
+\t\t\t);
+\t\t\trunOnlyForDeploymentPostprocessing = 0;
+\t\t}};
+\t\t{ui_test_frameworks_phase_id} /* Frameworks */ = {{
 \t\t\tisa = PBXFrameworksBuildPhase;
 \t\t\tbuildActionMask = 2147483647;
 \t\t\tfiles = (
@@ -610,6 +703,24 @@ def main() -> None:
 \t\t\tproductReference = {widget_product_id} /* {WIDGETS_TARGET_NAME}.appex */;
 \t\t\tproductType = "com.apple.product-type.app-extension";
 \t\t}};
+\t\t{ui_test_target_id} /* {UI_TESTS_TARGET_NAME} */ = {{
+\t\t\tisa = PBXNativeTarget;
+\t\t\tbuildConfigurationList = {ui_test_config_list_id} /* Build configuration list for PBXNativeTarget "{UI_TESTS_TARGET_NAME}" */;
+\t\t\tbuildPhases = (
+\t\t\t\t{ui_test_sources_phase_id} /* Sources */,
+\t\t\t\t{ui_test_frameworks_phase_id} /* Frameworks */,
+\t\t\t\t{ui_test_resources_phase_id} /* Resources */,
+\t\t\t);
+\t\t\tbuildRules = (
+\t\t\t);
+\t\t\tdependencies = (
+\t\t\t\t{ui_test_dependency_id} /* PBXTargetDependency */,
+\t\t\t);
+\t\t\tname = {UI_TESTS_TARGET_NAME};
+\t\t\tproductName = {UI_TESTS_TARGET_NAME};
+\t\t\tproductReference = {ui_test_product_id} /* {UI_TESTS_TARGET_NAME}.xctest */;
+\t\t\tproductType = "com.apple.product-type.bundle.ui-testing";
+\t\t}};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -625,6 +736,10 @@ def main() -> None:
 \t\t\t\t\t}};
 \t\t\t\t\t{widget_target_id} = {{
 \t\t\t\t\t\tCreatedOnToolsVersion = 16.0;
+\t\t\t\t\t}};
+\t\t\t\t\t{ui_test_target_id} = {{
+\t\t\t\t\t\tCreatedOnToolsVersion = 16.0;
+\t\t\t\t\t\tTestTargetID = {target_id};
 \t\t\t\t\t}};
 \t\t\t\t}};
 \t\t\t}};
@@ -644,6 +759,7 @@ def main() -> None:
 \t\t\ttargets = (
 \t\t\t\t{target_id} /* {PROJECT_NAME} */,
 \t\t\t\t{widget_target_id} /* {WIDGETS_TARGET_NAME} */,
+\t\t\t\t{ui_test_target_id} /* {UI_TESTS_TARGET_NAME} */,
 \t\t\t);
 \t\t}};
 /* End PBXProject section */
@@ -662,6 +778,13 @@ def main() -> None:
 \t\t\tbuildActionMask = 2147483647;
 \t\t\tfiles = (
 {widget_resources_block}
+\t\t\t);
+\t\t\trunOnlyForDeploymentPostprocessing = 0;
+\t\t}};
+\t\t{ui_test_resources_phase_id} /* Resources */ = {{
+\t\t\tisa = PBXResourcesBuildPhase;
+\t\t\tbuildActionMask = 2147483647;
+\t\t\tfiles = (
 \t\t\t);
 \t\t\trunOnlyForDeploymentPostprocessing = 0;
 \t\t}};
@@ -684,6 +807,14 @@ def main() -> None:
 \t\t\t);
 \t\t\trunOnlyForDeploymentPostprocessing = 0;
 \t\t}};
+\t\t{ui_test_sources_phase_id} /* Sources */ = {{
+\t\t\tisa = PBXSourcesBuildPhase;
+\t\t\tbuildActionMask = 2147483647;
+\t\t\tfiles = (
+{ui_test_sources_block}
+\t\t\t);
+\t\t\trunOnlyForDeploymentPostprocessing = 0;
+\t\t}};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -691,6 +822,11 @@ def main() -> None:
 \t\t\tisa = PBXTargetDependency;
 \t\t\ttarget = {widget_target_id} /* {WIDGETS_TARGET_NAME} */;
 \t\t\ttargetProxy = {proxy_id} /* PBXContainerItemProxy */;
+\t\t}};
+\t\t{ui_test_dependency_id} /* PBXTargetDependency */ = {{
+\t\t\tisa = PBXTargetDependency;
+\t\t\ttarget = {target_id} /* {PROJECT_NAME} */;
+\t\t\ttargetProxy = {ui_test_proxy_id} /* PBXContainerItemProxy */;
 \t\t}};
 /* End PBXTargetDependency section */
 
@@ -737,6 +873,20 @@ def main() -> None:
 \t\t\t}};
 \t\t\tname = Release;
 \t\t}};
+\t\t{ui_test_debug_id} /* Debug */ = {{
+\t\t\tisa = XCBuildConfiguration;
+\t\t\tbuildSettings = {{
+{render_settings(build_settings_ui_tests())}
+\t\t\t}};
+\t\t\tname = Debug;
+\t\t}};
+\t\t{ui_test_release_id} /* Release */ = {{
+\t\t\tisa = XCBuildConfiguration;
+\t\t\tbuildSettings = {{
+{render_settings(build_settings_ui_tests())}
+\t\t\t}};
+\t\t\tname = Release;
+\t\t}};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -763,6 +913,15 @@ def main() -> None:
 \t\t\tbuildConfigurations = (
 \t\t\t\t{widget_debug_id} /* Debug */,
 \t\t\t\t{widget_release_id} /* Release */,
+\t\t\t);
+\t\t\tdefaultConfigurationIsVisible = 0;
+\t\t\tdefaultConfigurationName = Release;
+\t\t}};
+\t\t{ui_test_config_list_id} /* Build configuration list for PBXNativeTarget "{UI_TESTS_TARGET_NAME}" */ = {{
+\t\t\tisa = XCConfigurationList;
+\t\t\tbuildConfigurations = (
+\t\t\t\t{ui_test_debug_id} /* Debug */,
+\t\t\t\t{ui_test_release_id} /* Release */,
 \t\t\t);
 \t\t\tdefaultConfigurationIsVisible = 0;
 \t\t\tdefaultConfigurationName = Release;
@@ -809,6 +968,28 @@ def main() -> None:
       selectedLauncherIdentifier = "Xcode.DebuggerFoundation.Launcher.LLDB"
       shouldUseLaunchSchemeArgsEnv = "YES"
       shouldAutocreateTestPlan = "YES">
+      <Testables>
+         <TestableReference
+            skipped = "NO"
+            parallelizable = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "{ui_test_target_id}"
+               BuildableName = "{UI_TESTS_TARGET_NAME}.xctest"
+               BlueprintName = "{UI_TESTS_TARGET_NAME}"
+               ReferencedContainer = "container:{PROJECT_NAME}.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
+      </Testables>
+      <MacroExpansion>
+         <BuildableReference
+            BuildableIdentifier = "primary"
+            BlueprintIdentifier = "{target_id}"
+            BuildableName = "{PROJECT_NAME}.app"
+            BlueprintName = "{PROJECT_NAME}"
+            ReferencedContainer = "container:{PROJECT_NAME}.xcodeproj">
+         </BuildableReference>
+      </MacroExpansion>
    </TestAction>
    <LaunchAction
       buildConfiguration = "Debug"
@@ -886,9 +1067,10 @@ def main() -> None:
     )
 
     print(f"Wrote {PROJECT_DIR / 'project.pbxproj'}")
-    print(f"  Targets: {PROJECT_NAME}, {WIDGETS_TARGET_NAME} (WidgetKit extension)")
+    print(f"  Targets: {PROJECT_NAME}, {WIDGETS_TARGET_NAME} (WidgetKit extension), {UI_TESTS_TARGET_NAME} (XCUITest)")
     print(f"  App Swift files: {len(swift_files)} (includes {len(shared_swift_files)} shared)")
     print(f"  Widget Swift files: {len(widget_swift_files)} (+ {len(shared_swift_files)} shared)")
+    print(f"  UI test Swift files: {len(ui_test_swift_files)}")
     print(f"  Audio files: {len(mp3_files)}")
     print(f"  Lyric files: {len(lrc_files)}")
 

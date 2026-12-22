@@ -12,6 +12,25 @@ struct HomeFeedSection: Identifiable {
     let subtitle: String?
     let tracks: [Track]
     let style: HomeFeedSectionStyle
+    /// Set only for automatically generated category shelves. HomeView uses it
+    /// to load the full (~100 track) category queue on demand.
+    let categoryID: String?
+
+    init(
+        id: String,
+        title: String,
+        subtitle: String? = nil,
+        tracks: [Track],
+        style: HomeFeedSectionStyle,
+        categoryID: String? = nil
+    ) {
+        self.id = id
+        self.title = title
+        self.subtitle = subtitle
+        self.tracks = tracks
+        self.style = style
+        self.categoryID = categoryID
+    }
 }
 
 /// One automatic home shelf. Categories are searched through the same enabled
@@ -44,6 +63,9 @@ final class HomeFeedStore: ObservableObject {
     /// Base recommendation reasons ("今日热门" / "新发现") keyed by song
     /// identity. HomeView layers personal reasons on top of these.
     @Published private(set) var recommendationReasons: [String: String] = [:]
+    /// Category IDs whose full (~100 song) queue is currently being assembled.
+    /// HomeView disables their cards and shows a subtle progress indicator.
+    @Published private(set) var preparingCategoryQueueIDs: Set<String> = []
 
     private let demo = DemoLibrary.shared
     private let refreshInterval: TimeInterval = 15 * 60
@@ -52,8 +74,42 @@ final class HomeFeedStore: ObservableObject {
     private var generation = 0
     private var categoryTask: Task<Void, Never>?
     private let categoryConcurrency = 3
-    private let categoryLimitPerSource = 4
-    private let categoryShelfLimit = 8
+    private let categoryLimitPerSource = 12
+    private let categoryShelfLimit = 10
+    private let categoryQueueTarget = 100
+    private let categoryQueueLimitPerSource = 20
+    private let categoryCacheLifetime: TimeInterval = 6 * 60 * 60
+    private let categoryQueueCacheLifetime: TimeInterval = 6 * 60 * 60
+    private static let categoryShelfCacheFile = "home-category-shelves-v1.json"
+
+    /// One cached automatic shelf. Kept separate from `HomeFeedSection` so the
+    /// on-disk shape does not depend on UI-only enums.
+    private struct CachedCategoryShelf: Codable, Sendable {
+        let id: String
+        let title: String
+        let subtitle: String?
+        let categoryID: String?
+        let tracks: [Track]
+    }
+
+    private struct CachedCategoryShelves: Codable, Sendable {
+        let signature: String
+        let dayKey: String
+        let includeLightMusic: Bool
+        let storedAt: Date
+        let shelves: [CachedCategoryShelf]
+    }
+
+    private struct CategoryQueueCacheEntry {
+        let signature: String
+        let dayKey: String
+        let storedAt: Date
+        let tracks: [Track]
+    }
+
+    private var cachedShelves: CachedCategoryShelves?
+    private var didLoadShelfDiskCache = false
+    private var categoryQueueCache: [String: CategoryQueueCacheEntry] = [:]
 
     private struct DailyTheme {
         let title: String
@@ -139,6 +195,36 @@ final class HomeFeedStore: ObservableObject {
         subtitle: "放松一下耳朵"
     )
 
+    private static let categoriesByID: [String: HomeCategory] = {
+        let all = [lightMusicCategory] + categoryShelfDefinitions
+        return Dictionary(uniqueKeysWithValues: all.map { ($0.id, $0) })
+    }()
+
+    /// Related queries used only when the primary category search cannot fill
+    /// the on-demand full queue. The first entry is the category query itself.
+    private static func categoryQueueQueries(for query: String) -> [String] {
+        let trimmed = query.lxTrimmed
+        guard !trimmed.isEmpty else { return [] }
+        let candidates = [
+            trimmed,
+            "\(trimmed) 音乐",
+            "\(trimmed) 歌曲",
+            "热门 \(trimmed)",
+            "\(trimmed) 经典",
+            "\(trimmed) 精选",
+            "\(trimmed) 合集"
+        ]
+        var seen = Set<String>()
+        return candidates.filter { seen.insert($0.lxFolded).inserted }
+    }
+
+    /// Only used to top up an automatic shelf that came back short.
+    private static func categoryShelfFallbackQueries(for query: String) -> [String] {
+        let trimmed = query.lxTrimmed
+        guard !trimmed.isEmpty else { return [] }
+        return ["\(trimmed) 音乐", "\(trimmed) 歌曲"]
+    }
+
     private enum DefaultsKey {
         static let heroDay = "roym.home.heroDay"
         static let heroKey = "roym.home.heroKey"
@@ -176,11 +262,17 @@ final class HomeFeedStore: ObservableObject {
         let token = generation
         categoryTask?.cancel()
         categoryTask = nil
-        categoryShelves = []
         isLoadingCategories = false
         recommendationReasons = [:]
         let signature = registry.homeSourceSignature
         let dayKey = currentDayKey()
+        if signature != lastSignature {
+            // A different source set invalidates the previous automatic
+            // shelves. A same-source refresh keeps them visible while the
+            // hourly/disk cache is checked, so the home page never flashes
+            // empty.
+            categoryShelves = []
+        }
         let theme = currentTheme()
         isLoading = true
         errorMessage = nil
@@ -321,11 +413,29 @@ final class HomeFeedStore: ObservableObject {
 
         // The hero and daily sections are already published at this point; the
         // category shelves load in the background and fill in progressively.
-        scheduleCategoryShelves(
-            registry: registry,
-            token: token,
-            includeLightMusic: !(sections.contains { $0.title == Self.lightMusicCategory.title })
-        )
+        let includeLightMusic = !(sections.contains { $0.title == Self.lightMusicCategory.title })
+        if let cached = cachedCategoryShelves(
+            signature: signature,
+            dayKey: dayKey,
+            includeLightMusic: includeLightMusic
+        ) {
+            // Reuse the short-lived shelf cache instead of re-searching all
+            // eleven categories on every refresh.
+            categoryShelves = cached
+            isLoadingCategories = false
+        } else {
+            let excludedKeys = Set(
+                [hero.identityKey] + sections.flatMap { $0.tracks.map(\.identityKey) }
+            )
+            scheduleCategoryShelves(
+                registry: registry,
+                token: token,
+                includeLightMusic: includeLightMusic,
+                excludedKeys: excludedKeys,
+                signature: signature,
+                dayKey: dayKey
+            )
+        }
     }
 
     func reset() {
@@ -345,6 +455,11 @@ final class HomeFeedStore: ObservableObject {
         categoryShelves = []
         isLoadingCategories = false
         recommendationReasons = [:]
+        preparingCategoryQueueIDs = []
+        cachedShelves = nil
+        didLoadShelfDiskCache = true
+        categoryQueueCache.removeAll()
+        DiskStore.remove(Self.categoryShelfCacheFile)
         UserDefaults.standard.removeObject(forKey: DefaultsKey.heroDay)
         UserDefaults.standard.removeObject(forKey: DefaultsKey.heroKey)
         UserDefaults.standard.removeObject(forKey: DefaultsKey.heroHistory)
@@ -369,14 +484,25 @@ final class HomeFeedStore: ObservableObject {
     private func scheduleCategoryShelves(
         registry: SourceRegistry,
         token: Int,
-        includeLightMusic: Bool
+        includeLightMusic: Bool,
+        excludedKeys: Set<String>,
+        signature: String,
+        dayKey: String
     ) {
         guard registry.onlineSourceCount > 0 else { return }
         let categories = resolvedCategories(includeLightMusic: includeLightMusic)
         isLoadingCategories = true
         categoryTask = Task { [weak self] in
             guard let self else { return }
-            await self.loadCategoryShelves(categories, registry: registry, token: token)
+            await self.loadCategoryShelves(
+                categories,
+                registry: registry,
+                token: token,
+                excludedKeys: excludedKeys,
+                includeLightMusic: includeLightMusic,
+                signature: signature,
+                dayKey: dayKey
+            )
         }
     }
 
@@ -386,7 +512,11 @@ final class HomeFeedStore: ObservableObject {
     private func loadCategoryShelves(
         _ categories: [HomeCategory],
         registry: SourceRegistry,
-        token: Int
+        token: Int,
+        excludedKeys: Set<String>,
+        includeLightMusic: Bool,
+        signature: String,
+        dayKey: String
     ) async {
         defer {
             if token == generation {
@@ -396,7 +526,10 @@ final class HomeFeedStore: ObservableObject {
         }
         guard !Task.isCancelled, token == generation else { return }
 
-        var usedKeys: Set<String> = []
+        // Exclude the currently visible daily hero / For You / new songs so an
+        // automatic shelf does not repeat the main sections. Duplicate tracks
+        // between category shelves are removed as well.
+        var usedKeys = excludedKeys
         var shelves: [HomeFeedSection] = []
         var offset = 0
         let limitPerSource = categoryLimitPerSource
@@ -431,7 +564,27 @@ final class HomeFeedStore: ObservableObject {
             for (position, tracks) in outcomes.sorted(by: { $0.0 < $1.0 }) {
                 guard position < chunk.count else { continue }
                 let category = chunk[position]
-                let picked = uniqueCategoryTracks(tracks, excluding: usedKeys)
+                var picked = uniqueCategoryTracks(tracks, excluding: usedKeys)
+                if picked.count < categoryShelfLimit {
+                    // Sources may return fewer than ten unique songs (or the
+                    // daily sections consumed some). Top up on demand with one
+                    // or two related queries instead of searching them always.
+                    for query in Self.categoryShelfFallbackQueries(for: category.query) {
+                        guard !Task.isCancelled, token == generation else { return }
+                        let outcome = await registry.searchAll(
+                            query: query,
+                            limitPerSource: limitPerSource,
+                            includeDemo: false
+                        )
+                        guard !Task.isCancelled, token == generation else { return }
+                        mergeUniqueCategoryTracks(
+                            &picked,
+                            from: outcome.tracks,
+                            excluding: usedKeys
+                        )
+                        if picked.count >= categoryShelfLimit { break }
+                    }
+                }
                 guard !picked.isEmpty else { continue }
                 usedKeys.formUnion(picked.map(\.identityKey))
                 shelves.append(
@@ -440,7 +593,8 @@ final class HomeFeedStore: ObservableObject {
                         title: category.title,
                         subtitle: "自动推荐 · \(category.subtitle)",
                         tracks: picked,
-                        style: .shelf
+                        style: .shelf,
+                        categoryID: category.id
                     )
                 )
             }
@@ -449,6 +603,12 @@ final class HomeFeedStore: ObservableObject {
         }
         if !Task.isCancelled, token == generation {
             categoryShelves = shelves
+            storeCategoryShelves(
+                shelves,
+                signature: signature,
+                dayKey: dayKey,
+                includeLightMusic: includeLightMusic
+            )
         }
     }
 
@@ -459,6 +619,209 @@ final class HomeFeedStore: ObservableObject {
             guard seen.insert(track.identityKey).inserted else { continue }
             result.append(track)
             if result.count >= categoryShelfLimit { break }
+        }
+        return result
+    }
+
+    private func mergeUniqueCategoryTracks(
+        _ picked: inout [Track],
+        from tracks: [Track],
+        excluding used: Set<String>
+    ) {
+        var seen = used
+        seen.formUnion(picked.map(\.identityKey))
+        for track in tracks where track.kind == .remote {
+            guard picked.count < categoryShelfLimit else { break }
+            if seen.insert(track.identityKey).inserted {
+                picked.append(track)
+            }
+        }
+    }
+
+    // MARK: - Category caches
+
+    private func cachedCategoryShelves(
+        signature: String,
+        dayKey: String,
+        includeLightMusic: Bool
+    ) -> [HomeFeedSection]? {
+        loadCategoryShelfDiskCacheIfNeeded()
+        guard let cache = cachedShelves,
+              cache.signature == signature,
+              cache.dayKey == dayKey,
+              cache.includeLightMusic == includeLightMusic,
+              Date().timeIntervalSince(cache.storedAt) < categoryCacheLifetime,
+              !cache.shelves.isEmpty else {
+            return nil
+        }
+        return cache.shelves.map { shelf in
+            HomeFeedSection(
+                id: shelf.id,
+                title: shelf.title,
+                subtitle: shelf.subtitle,
+                tracks: shelf.tracks,
+                style: .shelf,
+                categoryID: shelf.categoryID
+            )
+        }
+    }
+
+    private func loadCategoryShelfDiskCacheIfNeeded() {
+        guard !didLoadShelfDiskCache else { return }
+        didLoadShelfDiskCache = true
+        cachedShelves = DiskStore.load(
+            CachedCategoryShelves.self,
+            from: Self.categoryShelfCacheFile
+        )
+    }
+
+    private func storeCategoryShelves(
+        _ shelves: [HomeFeedSection],
+        signature: String,
+        dayKey: String,
+        includeLightMusic: Bool
+    ) {
+        let record = CachedCategoryShelves(
+            signature: signature,
+            dayKey: dayKey,
+            includeLightMusic: includeLightMusic,
+            storedAt: Date(),
+            shelves: shelves.map { shelf in
+                CachedCategoryShelf(
+                    id: shelf.id,
+                    title: shelf.title,
+                    subtitle: shelf.subtitle,
+                    categoryID: shelf.categoryID,
+                    tracks: shelf.tracks
+                )
+            }
+        )
+        cachedShelves = record
+        let fileName = Self.categoryShelfCacheFile
+        Task.detached(priority: .utility) {
+            DiskStore.save(record, to: fileName)
+        }
+    }
+
+    // MARK: - On-demand full category queue
+
+    func isPreparingCategoryQueue(_ categoryID: String) -> Bool {
+        preparingCategoryQueueIDs.contains(categoryID)
+    }
+
+    /// Builds (or returns a cached) full category queue of up to 100 unique
+    /// tracks from the enabled sources. The visible shelf tracks (including the
+    /// tapped one) are always kept at the front in their displayed order, so the
+    /// tapped track keeps its position in the player queue.
+    ///
+    /// Loads happen only when a category card is tapped; the initial home feed
+    /// never prefetches every category's full queue. Repeated taps while a load
+    /// is in flight are ignored (HomeView also disables the cards).
+    func prepareFullCategoryQueue(
+        for categoryID: String,
+        seedTracks: [Track],
+        registry: SourceRegistry
+    ) async -> [Track]? {
+        guard let category = Self.categoriesByID[categoryID] else { return nil }
+        let signature = registry.homeSourceSignature
+        let dayKey = currentDayKey()
+
+        if let cached = cachedCategoryQueue(
+            categoryID: categoryID,
+            signature: signature,
+            dayKey: dayKey
+        ) {
+            return composeCategoryQueue(base: cached, seedTracks: seedTracks)
+        }
+
+        guard !preparingCategoryQueueIDs.contains(categoryID) else { return nil }
+        preparingCategoryQueueIDs.insert(categoryID)
+        defer { preparingCategoryQueueIDs.remove(categoryID) }
+
+        let token = generation
+        let base = await buildFullCategoryQueue(
+            category: category,
+            registry: registry,
+            token: token
+        )
+        guard !Task.isCancelled else { return nil }
+
+        let signatureStillValid = registry.homeSourceSignature == signature
+        if token == generation,
+           signatureStillValid,
+           dayKey == currentDayKey(),
+           !base.isEmpty {
+            categoryQueueCache[categoryID] = CategoryQueueCacheEntry(
+                signature: signature,
+                dayKey: dayKey,
+                storedAt: Date(),
+                tracks: base
+            )
+        }
+        // If the sources changed while loading, only play what the user can
+        // still see (the shelf) rather than tracks from removed sources.
+        return composeCategoryQueue(
+            base: signatureStillValid ? base : [],
+            seedTracks: seedTracks
+        )
+    }
+
+    private func cachedCategoryQueue(
+        categoryID: String,
+        signature: String,
+        dayKey: String
+    ) -> [Track]? {
+        guard let entry = categoryQueueCache[categoryID],
+              entry.signature == signature,
+              entry.dayKey == dayKey,
+              Date().timeIntervalSince(entry.storedAt) < categoryQueueCacheLifetime else {
+            categoryQueueCache.removeValue(forKey: categoryID)
+            return nil
+        }
+        return entry.tracks
+    }
+
+    private func buildFullCategoryQueue(
+        category: HomeCategory,
+        registry: SourceRegistry,
+        token: Int
+    ) async -> [Track] {
+        var seen: Set<String> = []
+        var result: [Track] = []
+        for query in Self.categoryQueueQueries(for: category.query) {
+            guard result.count < categoryQueueTarget,
+                  !Task.isCancelled,
+                  token == generation else { break }
+            let outcome = await registry.searchAll(
+                query: query,
+                limitPerSource: categoryQueueLimitPerSource,
+                includeDemo: false
+            )
+            guard !Task.isCancelled, token == generation else { break }
+            for track in outcome.tracks where track.kind == .remote {
+                guard result.count < categoryQueueTarget else { break }
+                if seen.insert(track.identityKey).inserted {
+                    result.append(track)
+                }
+            }
+        }
+        return result
+    }
+
+    private func composeCategoryQueue(base: [Track], seedTracks: [Track]) -> [Track] {
+        var seen: Set<String> = []
+        var result: [Track] = []
+        for track in seedTracks where track.kind == .remote {
+            guard result.count < categoryQueueTarget else { break }
+            if seen.insert(track.identityKey).inserted {
+                result.append(track)
+            }
+        }
+        for track in base where track.kind == .remote {
+            guard result.count < categoryQueueTarget else { break }
+            if seen.insert(track.identityKey).inserted {
+                result.append(track)
+            }
         }
         return result
     }

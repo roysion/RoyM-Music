@@ -1,5 +1,49 @@
 import Foundation
 import UIKit
+import UniformTypeIdentifiers
+
+/// Plain-text companion for a rendered share card.
+///
+/// The image carries the visual card, while this activity item gives text-aware
+/// share targets (Messages, Mail, Notes, copy, …) the song title, artist and
+/// RoyM subtitle, and supplies the subject line used by Mail. The image itself
+/// stays a plain `UIImage` item so image-only targets such as "Save Image" keep
+/// working unchanged.
+final class ShareCardTextItem: NSObject, UIActivityItemSource {
+    let text: String
+    let subject: String
+
+    init(text: String, subject: String) {
+        self.text = text
+        self.subject = subject
+        super.init()
+    }
+
+    func activityViewControllerPlaceholderItem(_ activityViewController: UIActivityViewController) -> Any {
+        text
+    }
+
+    func activityViewController(
+        _ activityViewController: UIActivityViewController,
+        itemForActivityType activityType: UIActivity.ActivityType?
+    ) -> Any? {
+        text
+    }
+
+    func activityViewController(
+        _ activityViewController: UIActivityViewController,
+        subjectForActivityType activityType: UIActivity.ActivityType?
+    ) -> String {
+        subject
+    }
+
+    func activityViewController(
+        _ activityViewController: UIActivityViewController,
+        dataTypeIdentifierForActivityType activityType: UIActivity.ActivityType?
+    ) -> String {
+        UTType.plainText.identifier
+    }
+}
 
 enum SharePresentationError: LocalizedError {
     case noActiveWindow
@@ -24,6 +68,13 @@ enum SharePresenter {
     @MainActor
     static func present(image: UIImage) throws {
         try present(items: [image])
+    }
+
+    /// Presents a rendered share card image together with its localized
+    /// title/artist/subtitle text item.
+    @MainActor
+    static func present(image: UIImage, textItem: ShareCardTextItem) throws {
+        try present(items: [image, textItem])
     }
 
     /// Presents the system share sheet from the top-most view controller so it

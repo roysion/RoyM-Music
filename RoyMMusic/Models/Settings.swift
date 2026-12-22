@@ -126,6 +126,8 @@ struct AppSettings: Codable, Equatable, Sendable {
     /// Background downloads, Wi-Fi-only policy and completion notifications.
     var backgroundDownloadsEnabled: Bool = true
     var downloadsWiFiOnly: Bool = false
+    /// Pause new downloads while the device is in Low Power Mode.
+    var downloadsPauseInLowPowerMode: Bool = true
     var downloadNotificationsEnabled: Bool = true
     /// First-run onboarding (shown once; reset-all-data can show it again).
     var onboardingCompleted: Bool = false
@@ -158,6 +160,7 @@ struct AppSettings: Codable, Equatable, Sendable {
         case playerSwipeDownToDismissEnabled
         case backgroundDownloadsEnabled
         case downloadsWiFiOnly
+        case downloadsPauseInLowPowerMode
         case downloadNotificationsEnabled
         case onboardingCompleted
     }
@@ -221,14 +224,21 @@ struct AppSettings: Codable, Equatable, Sendable {
             Bool.self,
             forKey: .downloadsWiFiOnly
         ) ?? false
+        downloadsPauseInLowPowerMode = try container.decodeIfPresent(
+            Bool.self,
+            forKey: .downloadsPauseInLowPowerMode
+        ) ?? true
         downloadNotificationsEnabled = try container.decodeIfPresent(
             Bool.self,
             forKey: .downloadNotificationsEnabled
         ) ?? true
+        // A legacy settings file predates onboarding; do not surprise
+        // upgrading users with the first-run flow. New installs use
+        // AppSettings() (false) when no settings file exists.
         onboardingCompleted = try container.decodeIfPresent(
             Bool.self,
             forKey: .onboardingCompleted
-        ) ?? false
+        ) ?? true
     }
 
     func encode(to encoder: Encoder) throws {
@@ -258,6 +268,7 @@ struct AppSettings: Codable, Equatable, Sendable {
         try container.encode(playerSwipeDownToDismissEnabled, forKey: .playerSwipeDownToDismissEnabled)
         try container.encode(backgroundDownloadsEnabled, forKey: .backgroundDownloadsEnabled)
         try container.encode(downloadsWiFiOnly, forKey: .downloadsWiFiOnly)
+        try container.encode(downloadsPauseInLowPowerMode, forKey: .downloadsPauseInLowPowerMode)
         try container.encode(downloadNotificationsEnabled, forKey: .downloadNotificationsEnabled)
         try container.encode(onboardingCompleted, forKey: .onboardingCompleted)
     }

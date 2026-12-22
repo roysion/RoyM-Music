@@ -81,6 +81,12 @@ struct HomeView: View {
                     recommendationExcludedKey = player.currentTrack?.identityKey
                 }
             }
+            .onChange(of: player.currentTrack?.identityKey) { _, newKey in
+                // `currentTrack` only changes on a track switch (never on the
+                // playback clock), so this stays cheap while keeping the song
+                // that is sounding out of the For You batch.
+                recommendationExcludedKey = newKey
+            }
             .onChange(of: app.selectedTab) { _, newValue in
                 guard newValue == .home else { return }
                 Task { await homeFeed.refreshIfNeeded(registry: registry) }
@@ -636,8 +642,13 @@ struct HomeView: View {
     /// Renders a horizontal shelf. `queue` is the playback context for its
     /// cards: daily shelves keep the daily pool while category and taste
     /// shelves play with their own section tracks.
-    private func shelfSection(_ section: HomeFeedSection, queue: [Track]) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+    private func shelfSection(
+        _ section: HomeFeedSection,
+        queue: [Track],
+        categoryID: String? = nil
+    ) -> some View {
+        let isPreparingQueue = categoryID.map { homeFeed.isPreparingCategoryQueue($0) } ?? false
+        return VStack(alignment: .leading, spacing: 12) {
             SectionHeader(title: section.title, subtitle: section.subtitle)
                 .padding(.horizontal, 20)
 
@@ -645,15 +656,32 @@ struct HomeView: View {
                 HStack(alignment: .top, spacing: 14) {
                     ForEach(section.tracks) { track in
                         Button {
-                            playTrack(track, in: queue)
+                            if let categoryID {
+                                playCategoryTrack(track, in: section, categoryID: categoryID)
+                            } else {
+                                playTrack(track, in: queue)
+                            }
                         } label: {
                             shelfCard(track)
                         }
                         .buttonStyle(PressableButtonStyle())
+                        .disabled(isPreparingQueue)
                     }
                 }
                 .padding(.horizontal, 20)
                 .padding(.vertical, 4)
+            }
+
+            if isPreparingQueue {
+                HStack(spacing: 7) {
+                    ProgressView()
+                        .controlSize(.mini)
+                    Text("正在准备完整歌单…")
+                        .font(LXFont.caption(11))
+                        .foregroundStyle(LXPalette.textTertiary)
+                }
+                .padding(.horizontal, 20)
+                .accessibilityElement(children: .combine)
             }
         }
     }
@@ -688,7 +716,15 @@ struct HomeView: View {
     private var personalShelfTracks: [Track] {
         let profile = HomeTasteProfile(history: library.history, favorites: library.favorites)
         guard !profile.isEmpty else { return [] }
-        var seen: Set<String> = []
+        // Do not repeat the hero, carousel, For You batch, or the song that is
+        // currently playing. If that leaves nothing, fall back to the raw local
+        // taste list so the shelf never silently disappears.
+        let playingKey = player.currentTrack?.identityKey
+        var hiddenKeys = Set(carouselTracks.map(\.identityKey))
+        hiddenKeys.formUnion(recommendationBatch.map(\.identityKey))
+        if let playingKey { hiddenKeys.insert(playingKey) }
+
+        var seen = hiddenKeys
         var result: [Track] = []
         func append(_ track: Track) {
             guard result.count < 10, seen.insert(track.identityKey).inserted else { return }
@@ -705,6 +741,14 @@ struct HomeView: View {
         // daily search has no overlap with what the listener knows.
         for track in library.history + library.favorites where result.count < 10 {
             append(track)
+        }
+        if result.isEmpty {
+            var relaxedSeen: Set<String> = []
+            if let playingKey { relaxedSeen.insert(playingKey) }
+            for track in library.history + library.favorites where result.count < 10 {
+                guard relaxedSeen.insert(track.identityKey).inserted else { continue }
+                result.append(track)
+            }
         }
         return result
     }
@@ -730,16 +774,20 @@ struct HomeView: View {
             }
 
             ForEach(homeFeed.categoryShelves) { section in
-                shelfSection(section, queue: section.tracks)
+                shelfSection(
+                    section,
+                    queue: section.tracks,
+                    categoryID: section.categoryID
+                )
             }
         }
     }
 
     private static func reasonSymbol(_ reason: String) -> String {
         switch reason {
-        case "收藏过": return "heart.fill"
-        case "最近常听": return "clock.arrow.circlepath"
-        case "新发现": return "sparkles"
+        case "收藏过", "收藏歌手": return "heart.fill"
+        case "最近常听", "常听歌手": return "clock.arrow.circlepath"
+        case "新发现", "为你精选": return "sparkles"
         default: return "flame.fill"
         }
     }
@@ -785,6 +833,27 @@ struct HomeView: View {
 
     private var recommendationBatchKey: String {
         recommendationBatch.map(\.identityKey).joined(separator: "|")
+    }
+
+    /// Personal taste first, then the reason recorded by the store for the
+    /// hot/new pools, then a reason inferred from the section the song came
+    /// from. The final fallback must never be empty or misleading.
+    private func recommendationReason(for track: Track, profile: HomeTasteProfile) -> String {
+        let fallback = homeFeed.recommendationReasons[track.identityKey]
+            ?? inferredFallbackReason(for: track)
+        return profile.reason(for: track, fallback: fallback)
+    }
+
+    private func inferredFallbackReason(for track: Track) -> String {
+        for section in homeFeed.sections
+        where section.tracks.contains(where: { $0.identityKey == track.identityKey }) {
+            switch section.id {
+            case "home-feed": return "今日热门"
+            case "home-new": return "新发现"
+            default: continue
+            }
+        }
+        return "为你精选"
     }
 
     private func rotateRecommendations() {
@@ -847,10 +916,7 @@ struct HomeView: View {
                     if let featured = batch.first {
                         recommendationFeatureCard(
                             featured,
-                            reason: profile.reason(
-                                for: featured,
-                                fallback: homeFeed.recommendationReasons[featured.identityKey] ?? "今日热门"
-                            )
+                            reason: recommendationReason(for: featured, profile: profile)
                         )
                     }
 
@@ -866,10 +932,7 @@ struct HomeView: View {
                             ForEach(compact) { track in
                                 recommendationCard(
                                     track,
-                                    reason: profile.reason(
-                                        for: track,
-                                        fallback: homeFeed.recommendationReasons[track.identityKey] ?? "今日热门"
-                                    )
+                                    reason: recommendationReason(for: track, profile: profile)
                                 )
                             }
                         }
@@ -1129,6 +1192,26 @@ struct HomeView: View {
     private func playTrack(_ track: Track, in context: [Track]? = nil) {
         Haptic.light()
         player.play(track, in: context ?? homeFeed.playbackTracks)
+    }
+
+    /// Category cards first load a full (~100 track) queue for their category,
+    /// then start the tapped song at its visible shelf position. While the load
+    /// runs the shelf shows a subtle spinner and its cards are disabled.
+    private func playCategoryTrack(
+        _ track: Track,
+        in section: HomeFeedSection,
+        categoryID: String
+    ) {
+        guard !homeFeed.isPreparingCategoryQueue(categoryID) else { return }
+        Haptic.light()
+        Task {
+            guard let queue = await homeFeed.prepareFullCategoryQueue(
+                for: categoryID,
+                seedTracks: section.tracks,
+                registry: registry
+            ) else { return }
+            player.play(track, in: queue)
+        }
     }
 
     // MARK: - Quick library links
@@ -1422,15 +1505,12 @@ private struct HomeTasteProfile {
 
     func reason(for track: Track, fallback: String) -> String {
         let artist = Self.normalizedArtist(track.artist)
-        if favoriteKeys.contains(track.identityKey)
-            || (!artist.isEmpty && favoriteArtists.contains(artist)) {
-            return "收藏过"
-        }
-        if historyRank[track.identityKey] != nil
-            || (!artist.isEmpty && historyArtists.contains(artist)) {
-            return "最近常听"
-        }
-        return fallback
+        if favoriteKeys.contains(track.identityKey) { return "收藏过" }
+        if historyRank[track.identityKey] != nil { return "最近常听" }
+        if !artist.isEmpty, favoriteArtists.contains(artist) { return "收藏歌手" }
+        if !artist.isEmpty, historyArtists.contains(artist) { return "常听歌手" }
+        let trimmed = fallback.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? "为你精选" : trimmed
     }
 
     private static func normalizedArtist(_ artist: String) -> String {

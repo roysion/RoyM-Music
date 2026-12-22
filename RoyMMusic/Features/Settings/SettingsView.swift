@@ -1070,6 +1070,20 @@ struct SettingsView: View {
                 divider
 
                 SettingRow(
+                    icon: "battery.50",
+                    tint: Color(hex: "#34D399"),
+                    title: "低电量暂停下载",
+                    subtitle: "设备进入低电量模式时暂停新下载，退出后自动恢复"
+                ) {
+                    Toggle("", isOn: $settings.settings.downloadsPauseInLowPowerMode)
+                        .labelsHidden()
+                        .tint(settings.settings.accent.primary)
+                        .accessibilityLabel("低电量暂停下载")
+                }
+
+                divider
+
+                SettingRow(
                     icon: "bell.badge.fill",
                     tint: Color(hex: "#34D399"),
                     title: "下载完成通知",

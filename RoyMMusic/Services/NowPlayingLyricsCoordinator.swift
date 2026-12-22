@@ -164,7 +164,8 @@ final class NowPlayingLyricsCoordinator {
             currentLine: current,
             nextLine: next,
             progress: progress,
-            isPlaying: player.isPlaying
+            isPlaying: player.isPlaying,
+            artwork: LiveLyricsArtworkSource(track: track)
         )
         lastLineIndex = index
         lastPushAt = now

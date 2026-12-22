@@ -1,0 +1,68 @@
+name: iOS UI Tests
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-ui-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  simulator-ui-tests:
+    name: XCUITest smoke on iOS Simulator
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Select Xcode 16.4
+        run: |
+          set -euo pipefail
+          if [[ ! -d /Applications/Xcode_16.4.app ]]; then
+            echo "Xcode 16.4 is not installed at /Applications/Xcode_16.4.app" >&2
+            exit 1
+          fi
+          sudo xcode-select --switch /Applications/Xcode_16.4.app
+
+      - name: Show Xcode and simulator versions
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          xcrun simctl list runtimes
+          xcrun simctl list devices available | grep -E 'iPhone 16|Booted' || true
+
+      - name: Run UI tests
+        run: |
+          set -euo pipefail
+          mkdir -p build/ui-test-logs
+          xcodebuild test \
+            -project RoyMMusic.xcodeproj \
+            -scheme RoyMMusic \
+            -configuration Debug \
+            -destination 'platform=iOS Simulator,name=iPhone 16,OS=18.5' \
+            -derivedDataPath build/UITestDerivedData \
+            -resultBundlePath build/UITests.xcresult \
+            -parallel-testing-enabled NO \
+            -only-testing:RoyMMusicUITests \
+            CODE_SIGNING_ALLOWED=NO \
+            2>&1 | tee build/ui-test-logs/xcodebuild-test.log
+
+      - name: Upload UI test logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-ui-test-logs-${{ github.run_attempt }}
+          path: |
+            build/ui-test-logs/
+            build/UITests.xcresult
+          if-no-files-found: ignore
+          retention-days: 7

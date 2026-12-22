@@ -29,6 +29,28 @@
       selectedLauncherIdentifier = "Xcode.DebuggerFoundation.Launcher.LLDB"
       shouldUseLaunchSchemeArgsEnv = "YES"
       shouldAutocreateTestPlan = "YES">
+      <Testables>
+         <TestableReference
+            skipped = "NO"
+            parallelizable = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "ACEFEF1F5CE13C5A04BC4C46"
+               BuildableName = "RoyMMusicUITests.xctest"
+               BlueprintName = "RoyMMusicUITests"
+               ReferencedContainer = "container:RoyMMusic.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
+      </Testables>
+      <MacroExpansion>
+         <BuildableReference
+            BuildableIdentifier = "primary"
+            BlueprintIdentifier = "A0E8A3AD980EC179856012B7"
+            BuildableName = "RoyMMusic.app"
+            BlueprintName = "RoyMMusic"
+            ReferencedContainer = "container:RoyMMusic.xcodeproj">
+         </BuildableReference>
+      </MacroExpansion>
    </TestAction>
    <LaunchAction
       buildConfiguration = "Debug"

@@ -1,0 +1,196 @@
+import XCTest
+import Foundation
+import CoreGraphics
+
+/// Offline UI smoke tests for RoyM音乐.
+///
+/// The app falls back to its bundled demo catalogue when no online sources are
+/// configured, so every flow here runs without network access. Each test
+/// launches a fresh process with `-uiTestsSkipOnboarding`; RootView uses that
+/// test-only launch argument to bypass the first-run cover while leaving the
+/// persisted onboarding setting untouched.
+final class RoyMMusicUITests: XCTestCase {
+    private var app: XCUIApplication!
+
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+        app = XCUIApplication()
+        app.launchArguments = ["-uiTestsSkipOnboarding"]
+        app.launch()
+    }
+
+    override func tearDownWithError() throws {
+        app = nil
+    }
+
+    // MARK: - Smoke tests
+
+    func testHomeDiscoveryAndTabNavigation() {
+        XCTAssertTrue(
+            app.staticTexts["发现"].waitForExistence(timeout: 30),
+            "首页应显示「发现」标题"
+        )
+        for title in ["首页", "搜索", "音乐库", "音源"] {
+            let tab = app.buttons[title]
+            XCTAssertTrue(tab.waitForExistence(timeout: 10), "底部标签「\(title)」应存在")
+            XCTAssertTrue(tab.isHittable, "底部标签「\(title)」应可点击")
+        }
+        XCTAssertTrue(app.buttons["首页"].isSelected, "启动后应停留在首页")
+
+        selectTab("音乐库")
+        XCTAssertTrue(app.staticTexts["音乐库"].waitForExistence(timeout: 10), "应切换到音乐库")
+        selectTab("音源")
+        XCTAssertTrue(app.staticTexts["音源"].waitForExistence(timeout: 10), "应切换到音源页")
+        selectTab("首页")
+        XCTAssertTrue(app.staticTexts["发现"].waitForExistence(timeout: 10), "应返回首页")
+
+        // Search is selected last because focusing its field presents the
+        // keyboard, which can move the bottom bar.
+        selectTab("搜索")
+        XCTAssertTrue(
+            app.textFields["搜索歌曲、歌手、专辑"].waitForExistence(timeout: 10),
+            "应切换到搜索页"
+        )
+    }
+
+    func testDemoHeroPlayerPlayPauseAndEdgeSwipeBack() {
+        let hero = waitForHittableHero()
+        hero.tap()
+
+        let closePlayer = app.buttons["收起播放器"]
+        XCTAssertTrue(closePlayer.waitForExistence(timeout: 15), "点击今日精选后应打开播放页")
+
+        let playPausePredicate = NSPredicate(format: "label == %@ OR label == %@", "暂停", "播放")
+        guard let playPause = waitForHittableButton(matching: playPausePredicate, timeout: 15) else {
+            XCTFail("播放页应提供播放/暂停按钮")
+            return
+        }
+        XCTAssertTrue(waitUntil(timeout: 10) { playPause.isEnabled }, "播放控制应完成加载")
+
+        // The hero starts playback, but the test accepts either initial state
+        // and proves both directions of the play/pause toggle.
+        for _ in 0..<2 {
+            let before = playPause.label
+            let expected = before == "暂停" ? "播放" : "暂停"
+            playPause.tap()
+            let toggled = app.buttons[expected].firstMatch
+            XCTAssertTrue(
+                toggled.waitForExistence(timeout: 10),
+                "点击播放/暂停后按钮应变为「\(expected)」"
+            )
+            XCTAssertTrue(waitUntil(timeout: 5) { toggled.isEnabled }, "播放控制应保持可操作")
+        }
+
+        // EdgeSwipeBack is a UIScreenEdgePanGestureRecognizer on the left
+        // screen edge; a fast drag from that edge must dismiss the player.
+        let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.55))
+        let target = app.coordinate(withNormalizedOffset: CGVector(dx: 0.90, dy: 0.55))
+        edge.press(forDuration: 0.1, thenDragTo: target, withVelocity: .fast, thenHoldForDuration: 0)
+        XCTAssertTrue(waitForDisappearance(of: closePlayer, timeout: 10), "从左边缘右滑应收起播放页")
+        XCTAssertTrue(app.staticTexts["发现"].waitForExistence(timeout: 10), "收起播放页后应回到首页")
+    }
+
+    func testSearchKeyboardDismissalAndTabNavigation() {
+        XCTAssertTrue(app.staticTexts["发现"].waitForExistence(timeout: 30), "首页应显示「发现」标题")
+        selectTab("搜索")
+
+        let field = app.textFields["搜索歌曲、歌手、专辑"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10), "搜索页应显示搜索框")
+        field.tap()
+        field.typeText("NOVA")
+
+        let resultSummary = app.staticTexts.matching(
+            NSPredicate(format: "label BEGINSWITH %@", "找到 ")
+        ).firstMatch
+        XCTAssertTrue(resultSummary.waitForExistence(timeout: 15), "应出现内置示例音源的搜索结果")
+
+        let keyboard = app.keyboards.firstMatch
+        if keyboard.waitForExistence(timeout: 3) {
+            let done = app.buttons["完成"]
+            if done.waitForExistence(timeout: 1), done.isHittable {
+                done.tap()
+            } else {
+                // SearchView's ScrollView has a simultaneous tap gesture that
+                // also dismisses the keyboard.
+                resultSummary.tap()
+            }
+            XCTAssertTrue(waitForDisappearance(of: keyboard, timeout: 5), "键盘应收起")
+        }
+
+        selectTab("音源")
+        XCTAssertTrue(app.staticTexts["音源"].waitForExistence(timeout: 10), "应切换到音源页")
+    }
+
+    // MARK: - Helpers
+
+    /// The home carousel auto-advances, so look through all visible hero cards
+    /// and only tap one that is currently hittable.
+    private func waitForHittableHero() -> XCUIElement {
+        let predicate = NSPredicate(format: "label BEGINSWITH %@", "今日精选：")
+        guard let hero = waitForHittableButton(matching: predicate, timeout: 30) else {
+            XCTFail("首页应显示可点击的今日精选卡片")
+            return app.buttons.matching(predicate).firstMatch
+        }
+        return hero
+    }
+
+    /// Returns the first matching button that the user can actually tap.
+    /// This keeps the tests working when SwiftUI keeps an off-screen carousel
+    /// page or a covered view in the accessibility hierarchy.
+    private func waitForHittableButton(
+        matching predicate: NSPredicate,
+        timeout: TimeInterval
+    ) -> XCUIElement? {
+        var found: XCUIElement?
+        let succeeded = waitUntil(timeout: timeout) {
+            let query = self.app.buttons.matching(predicate)
+            for index in 0..<query.count {
+                let candidate = query.element(boundBy: index)
+                if candidate.exists, candidate.isHittable {
+                    found = candidate
+                    return true
+                }
+            }
+            return false
+        }
+        return succeeded ? found : nil
+    }
+
+    private func selectTab(
+        _ title: String,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        let tab = app.buttons[title]
+        XCTAssertTrue(tab.waitForExistence(timeout: 5), "底部标签「\(title)」应存在", file: file, line: line)
+        XCTAssertTrue(tab.isHittable, "底部标签「\(title)」应可点击", file: file, line: line)
+        tab.tap()
+        XCTAssertTrue(
+            waitUntil(timeout: 5) { tab.isSelected },
+            "底部标签「\(title)」应处于选中状态",
+            file: file,
+            line: line
+        )
+    }
+
+    private func waitUntil(
+        timeout: TimeInterval,
+        _ condition: () -> Bool
+    ) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !condition() {
+            if Date() >= deadline { return false }
+            Thread.sleep(forTimeInterval: 0.2)
+        }
+        return true
+    }
+
+    private func waitForDisappearance(of element: XCUIElement, timeout: TimeInterval) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while element.exists {
+            if Date() >= deadline { return false }
+            Thread.sleep(forTimeInterval: 0.2)
+        }
+        return true
+    }
+}

@@ -1,4 +1,5 @@
 import SwiftUI
+import Foundation
 
 struct RootView: View {
     @EnvironmentObject private var app: AppModel
@@ -128,9 +129,14 @@ struct RootView: View {
     /// First-run onboarding is driven directly by the persisted flag so that
     /// resetting all data (which sets `onboardingCompleted` back to false) shows
     /// it again. Dismissing the cover also marks it complete.
+    ///
+    /// UI tests pass `-uiTestsSkipOnboarding` so each smoke test starts on the
+    /// home screen. The hook only overrides presentation; normal dismissal
+    /// still marks the setting complete.
     private var onboardingBinding: Binding<Bool> {
-        Binding(
-            get: { !settings.settings.onboardingCompleted },
+        let skipForUITests = ProcessInfo.processInfo.arguments.contains("-uiTestsSkipOnboarding")
+        return Binding(
+            get: { !skipForUITests && !settings.settings.onboardingCompleted },
             set: { isPresented in
                 guard !isPresented else { return }
                 settings.settings.onboardingCompleted = true

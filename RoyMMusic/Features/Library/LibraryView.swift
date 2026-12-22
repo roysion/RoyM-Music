@@ -1706,12 +1706,22 @@ struct BatchDownloadView: View {
                 app.showToast("已停止批量下载", icon: "stop.circle")
             } else if outcome.completed.isEmpty {
                 if outcome.failed.isEmpty {
-                    app.showToast("没有新的歌曲需要下载", icon: "checkmark.circle")
+                    let queued = outcome.queuedForWiFi + outcome.queuedForLowPower
+                    if queued > 0 {
+                        app.showToast("已加入等待队列，条件满足后自动继续", icon: "pause.circle")
+                    } else {
+                        app.showToast("没有新的歌曲需要下载", icon: "checkmark.circle")
+                    }
                 } else {
                     app.showToast("批量下载未完成，\(outcome.failed.count) 首失败", icon: "exclamationmark.triangle.fill")
                 }
             } else if outcome.failed.isEmpty {
-                app.showToast("已下载 \(outcome.completed.count) 首歌曲", icon: "arrow.down.circle.fill")
+                let queued = outcome.queuedForWiFi + outcome.queuedForLowPower
+                if queued > 0 {
+                    app.showToast("已下载 \(outcome.completed.count) 首，另有 \(queued) 首等待条件", icon: "arrow.down.circle.fill")
+                } else {
+                    app.showToast("已下载 \(outcome.completed.count) 首歌曲", icon: "arrow.down.circle.fill")
+                }
             } else {
                 app.showToast(
                     "已下载 \(outcome.completed.count) 首，另有 \(outcome.failed.count) 首失败",
@@ -1722,11 +1732,13 @@ struct BatchDownloadView: View {
     }
 
     private func resultCard(_ result: BatchDownloadResult) -> some View {
+        let hasQueued = result.queuedForWiFi + result.queuedForLowPower > 0
+        let showsSuccess = result.failed.isEmpty && !hasQueued && !result.isCancelled
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Image(systemName: result.failed.isEmpty && !result.isCancelled ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                Image(systemName: showsSuccess ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(result.failed.isEmpty && !result.isCancelled ? LXPalette.success : LXPalette.warning)
+                    .foregroundStyle(showsSuccess ? LXPalette.success : LXPalette.warning)
                 Text("本次批量下载结果")
                     .font(LXFont.body(14, weight: .semibold))
                     .foregroundStyle(LXPalette.textPrimary)
@@ -1753,12 +1765,12 @@ struct BatchDownloadView: View {
         .padding(14)
         .background {
             RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .fill(result.failed.isEmpty ? LXPalette.success.opacity(0.08) : LXPalette.warning.opacity(0.10))
+                .fill(showsSuccess ? LXPalette.success.opacity(0.08) : LXPalette.warning.opacity(0.10))
         }
         .overlay {
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .strokeBorder(
-                    result.failed.isEmpty ? LXPalette.success.opacity(0.18) : LXPalette.warning.opacity(0.24),
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .strokeBorder(
+                    showsSuccess ? LXPalette.success.opacity(0.18) : LXPalette.warning.opacity(0.24),
                     lineWidth: 0.8
                 )
         }
@@ -1777,6 +1789,9 @@ struct BatchDownloadView: View {
         }
         if result.queuedForWiFi > 0 {
             parts.append("等待 Wi-Fi \(result.queuedForWiFi) 首")
+        }
+        if result.queuedForLowPower > 0 {
+            parts.append("等待退出低电量 \(result.queuedForLowPower) 首")
         }
         if !result.failed.isEmpty {
             parts.append("失败 \(result.failed.count) 首")
