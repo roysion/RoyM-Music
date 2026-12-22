@@ -1734,7 +1734,7 @@ struct BatchDownloadView: View {
     private func resultCard(_ result: BatchDownloadResult) -> some View {
         let hasQueued = result.queuedForWiFi + result.queuedForLowPower > 0
         let showsSuccess = result.failed.isEmpty && !hasQueued && !result.isCancelled
-        VStack(alignment: .leading, spacing: 10) {
+        return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Image(systemName: showsSuccess ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                     .font(.system(size: 13, weight: .semibold))
