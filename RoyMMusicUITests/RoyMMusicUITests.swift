@@ -15,7 +15,7 @@ final class RoyMMusicUITests: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = false
         app = XCUIApplication()
-        app.launchArguments = ["-uiTestsSkipOnboarding"]
+        app.launchArguments = ["-uiTestsSkipOnboarding", "-uiTestsDisableAnimations"]
         app.launch()
     }
 

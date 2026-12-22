@@ -594,6 +594,7 @@ private struct ChartRow: View {
 }
 
 private struct ChartSkeletonView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var pulse = false
 
     var body: some View {
@@ -622,6 +623,7 @@ private struct ChartSkeletonView: View {
         .lxGlass(radius: 26, shadow: false)
         .opacity(pulse ? 0.55 : 0.95)
         .onAppear {
+            guard !reduceMotion else { return }
             withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) {
                 pulse = true
             }

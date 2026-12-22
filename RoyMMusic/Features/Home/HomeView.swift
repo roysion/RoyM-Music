@@ -318,7 +318,7 @@ struct HomeView: View {
             .tabViewStyle(.page(indexDisplayMode: .never))
             .frame(height: 356)
             .task(id: carouselIndex) {
-                guard carouselTracks.count > 1 else { return }
+                guard carouselTracks.count > 1, !reduceMotion else { return }
                 try? await Task.sleep(nanoseconds: 5_500_000_000)
                 guard !Task.isCancelled else { return }
                 advanceCarousel()
@@ -1610,6 +1610,7 @@ private enum HomeRecommendationPlanner {
 }
 
 private struct HomeHeroSkeleton: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var pulse = false
 
     var body: some View {
@@ -1631,6 +1632,7 @@ private struct HomeHeroSkeleton: View {
             }
             .opacity(pulse ? 0.6 : 0.95)
             .onAppear {
+                guard !reduceMotion else { return }
                 withAnimation(.easeInOut(duration: 1.1).repeatForever(autoreverses: true)) {
                     pulse = true
                 }
