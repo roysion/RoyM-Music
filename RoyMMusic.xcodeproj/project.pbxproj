@@ -73,6 +73,7 @@
 		A39684089FF1D3854C12E12E /* NowPlayingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AFC24FFDC68ED488ED15D2B9 /* NowPlayingView.swift */; };
 		A552AA7DD2E286DA6B8BF96E /* PlatformCharts.swift in Sources */ = {isa = PBXBuildFile; fileRef = ADE3F403A2B0E253EDCCB795 /* PlatformCharts.swift */; };
 		A66878072D18FF18DCDB833A /* PlaybackController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AFEE6ED1F55C5AC278873846 /* PlaybackController.swift */; };
+		A265FA489927EF694025573F /* PlaybackPreferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA4BD868C14EA3CB7EE75D91 /* PlaybackPreferences.swift */; };
 		A687321DC2F3B8F52AF1F689 /* PlaybackReactive.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7CA5B75CC504664E7EC1460 /* PlaybackReactive.swift */; };
 		A45092DA4ABB1EE40719A933 /* PlaybackStreamValidator.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC2D48079D3AD08866840B46 /* PlaybackStreamValidator.swift */; };
 		AD905A40C43EADEEFA0F9CCB /* PlaylistCoverView.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABD7550738290D977F887FEB /* PlaylistCoverView.swift */; };
@@ -200,6 +201,7 @@
 		AFC24FFDC68ED488ED15D2B9 /* NowPlayingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowPlayingView.swift; sourceTree = "<group>"; };
 		ADE3F403A2B0E253EDCCB795 /* PlatformCharts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlatformCharts.swift; sourceTree = "<group>"; };
 		AFEE6ED1F55C5AC278873846 /* PlaybackController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackController.swift; sourceTree = "<group>"; };
+		AA4BD868C14EA3CB7EE75D91 /* PlaybackPreferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackPreferences.swift; sourceTree = "<group>"; };
 		A7CA5B75CC504664E7EC1460 /* PlaybackReactive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackReactive.swift; sourceTree = "<group>"; };
 		AC2D48079D3AD08866840B46 /* PlaybackStreamValidator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackStreamValidator.swift; sourceTree = "<group>"; };
 		ABD7550738290D977F887FEB /* PlaylistCoverView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaylistCoverView.swift; sourceTree = "<group>"; };
@@ -295,6 +297,7 @@
 				A524793AA3EE3749A7F25CA7 /* LXMusic.swift */,
 				A1BEDBD9AAD3246BDDD77BA2 /* LibraryModels.swift */,
 				A686773ACDE14ED6A5E3C215 /* MusicSource.swift */,
+				AA4BD868C14EA3CB7EE75D91 /* PlaybackPreferences.swift */,
 				A8DD425A7A56139272A87055 /* Settings.swift */,
 				A814562002D33E1FE61FCA1A /* Track.swift */,
 			);
@@ -699,6 +702,7 @@
 				A39684089FF1D3854C12E12E /* NowPlayingView.swift in Sources */,
 				A552AA7DD2E286DA6B8BF96E /* PlatformCharts.swift in Sources */,
 				A66878072D18FF18DCDB833A /* PlaybackController.swift in Sources */,
+				A265FA489927EF694025573F /* PlaybackPreferences.swift in Sources */,
 				A687321DC2F3B8F52AF1F689 /* PlaybackReactive.swift in Sources */,
 				A45092DA4ABB1EE40719A933 /* PlaybackStreamValidator.swift in Sources */,
 				AD905A40C43EADEEFA0F9CCB /* PlaylistCoverView.swift in Sources */,
@@ -884,7 +888,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.5.3;
+				MARKETING_VERSION = 1.6.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.roym.music;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -912,7 +916,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.5.3;
+				MARKETING_VERSION = 1.6.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.roym.music;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -940,7 +944,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 1.5.3;
+				MARKETING_VERSION = 1.6.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.roym.music.widgets;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -969,7 +973,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 1.5.3;
+				MARKETING_VERSION = 1.6.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.roym.music.widgets;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;

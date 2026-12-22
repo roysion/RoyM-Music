@@ -1,0 +1,65 @@
+name: Feature Logic Smoke
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: feature-logic-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  playback-logic:
+    name: Playback preferences and queue snapshot
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run playback logic smoke
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          xcrun swiftc -parse-as-library -O -o build/playback-logic-smoke \
+            RoyMMusic/Core/Utilities.swift \
+            RoyMMusic/Core/DiskStore.swift \
+            RoyMMusic/Models/Track.swift \
+            RoyMMusic/Models/LXMusic.swift \
+            RoyMMusic/Models/PlaybackPreferences.swift \
+            Tests/PlaybackLogicSmoke.swift
+          ./build/playback-logic-smoke
+
+  search-logic:
+    name: Search filter persistence
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run search filter smoke
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          xcrun swiftc -parse-as-library -O -o build/search-filter-smoke \
+            RoyMMusic/Core/DiskStore.swift \
+            RoyMMusic/Core/Utilities.swift \
+            RoyMMusic/Core/JSONTraversal.swift \
+            RoyMMusic/Core/LXCrypto.swift \
+            RoyMMusic/Models/Track.swift \
+            RoyMMusic/Models/LXMusic.swift \
+            RoyMMusic/Models/MusicSource.swift \
+            RoyMMusic/Models/LibraryModels.swift \
+            RoyMMusic/Services/SourceClient.swift \
+            RoyMMusic/Services/DemoLibrary.swift \
+            RoyMMusic/Services/LyricParser.swift \
+            RoyMMusic/Services/LXPlatformSearch.swift \
+            RoyMMusic/Services/LXJSPrelude.swift \
+            RoyMMusic/Services/LXScriptRuntime.swift \
+            RoyMMusic/Services/LXSourceManager.swift \
+            RoyMMusic/Services/SourceRegistry.swift \
+            RoyMMusic/Services/HomeFeedStore.swift \
+            RoyMMusic/Services/PlaybackStreamValidator.swift \
+            RoyMMusic/Services/SearchService.swift \
+            Tests/SearchFilterSmoke.swift \
+            -framework JavaScriptCore
+          ./build/search-filter-smoke
