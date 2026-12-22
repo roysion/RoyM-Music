@@ -17,7 +17,6 @@ struct RoyMMusicApp: App {
                 .environmentObject(app.downloads)
                 .environmentObject(app.player)
                 .environmentObject(app.player.clock)
-                .environmentObject(app.player.visualizer)
                 .environmentObject(app.search)
                 .environmentObject(app.lyrics)
                 .environmentObject(app.updates)

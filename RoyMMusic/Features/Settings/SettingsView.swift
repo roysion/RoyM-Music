@@ -17,7 +17,7 @@ struct SettingsView: View {
     @State private var versionCheckMessage: String?
 
     private var version: String {
-        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.5.2"
+        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.5.3"
         let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
         return "\(short) (\(build))"
     }
@@ -451,20 +451,6 @@ struct SettingsView: View {
                                 .background(Capsule().fill(settings.settings.accent.primary.opacity(0.14)))
                         }
                     }
-                }
-
-                divider
-
-                SettingRow(
-                    icon: "waveform.path.ecg",
-                    tint: Color(hex: "#34D399"),
-                    title: "音频可视化",
-                    subtitle: "在播放器中显示动态频谱"
-                ) {
-                    Toggle("", isOn: $settings.settings.visualizerEnabled)
-                        .labelsHidden()
-                        .tint(settings.settings.accent.primary)
-                        .accessibilityLabel("音频可视化")
                 }
 
                 divider

@@ -169,7 +169,7 @@ final class AudioDSPContext {
     private var pendingPreset: AudioEffectPreset = .off
     private var pendingIntensity: Float = 1
     private var pendingNormalization = false
-    private var pendingVisualizer = true
+    private var pendingVisualizer = false
     private var pendingConfiguration = AudioDSPConfiguration()
 
     /// Coefficients filled by the control thread, guarded by `configLock`.
@@ -348,7 +348,9 @@ final class AudioDSPContext {
         }
         os_unfair_lock_unlock(configLock)
 
-        allocateVisualizerRing()
+        if audioConfiguration.visualizerEnabled {
+            allocateVisualizerRing()
+        }
         if processable {
             allocateDSPResources(sampleRate: rate)
         }

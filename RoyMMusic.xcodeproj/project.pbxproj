@@ -15,7 +15,6 @@
 		AEC4A27B2F6D174DB697ABC5 /* ArtworkView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A87E045A13D662FBCA364DED /* ArtworkView.swift */; };
 		A6AFC928D271B556391D38D7 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A22EBA3D165A23D9726BF938 /* Assets.xcassets */; };
 		A399B005005F2BA6433B00C2 /* AudioEffectEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE6049013101BB6587329C57 /* AudioEffectEngine.swift */; };
-		A2CC471780A9851EC81DD905 /* AudioVisualizerAnalyzer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7DEF692C7851C0317036A2C /* AudioVisualizerAnalyzer.swift */; };
 		A05B59F661C6CE1B55DF19DE /* ChartModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7D3A68FC57AD089A2F12D2A /* ChartModels.swift */; };
 		AB48B7ABFA5E0BCCE08C5109 /* ChartStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A04388891EECD0C71522613F /* ChartStore.swift */; };
 		A613831F22D994BE5F1B4264 /* ChartsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0B4F2A32D91FB66AAF60CE8 /* ChartsView.swift */; };
@@ -135,7 +134,6 @@
 		A22EBA3D165A23D9726BF938 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A13EDB705129E302797954BB /* ATTRIBUTION.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = ATTRIBUTION.md; sourceTree = "<group>"; };
 		AE6049013101BB6587329C57 /* AudioEffectEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioEffectEngine.swift; sourceTree = "<group>"; };
-		A7DEF692C7851C0317036A2C /* AudioVisualizerAnalyzer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioVisualizerAnalyzer.swift; sourceTree = "<group>"; };
 		A7D3A68FC57AD089A2F12D2A /* ChartModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChartModels.swift; sourceTree = "<group>"; };
 		A04388891EECD0C71522613F /* ChartStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChartStore.swift; sourceTree = "<group>"; };
 		A0B4F2A32D91FB66AAF60CE8 /* ChartsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChartsView.swift; sourceTree = "<group>"; };
@@ -306,7 +304,6 @@
 			children = (
 				A701828652B0A914711CC2B0 /* AppModel.swift */,
 				AE6049013101BB6587329C57 /* AudioEffectEngine.swift */,
-				A7DEF692C7851C0317036A2C /* AudioVisualizerAnalyzer.swift */,
 				A04388891EECD0C71522613F /* ChartStore.swift */,
 				A6E5AC65237D68F9F7478D2A /* DemoLibrary.swift */,
 				AC739E7DAAA7C3888FB60276 /* DownloadManager.swift */,
@@ -641,7 +638,6 @@
 				A35008C32E3518B93890CAC1 /* AppUpdate.swift in Sources */,
 				AEC4A27B2F6D174DB697ABC5 /* ArtworkView.swift in Sources */,
 				A399B005005F2BA6433B00C2 /* AudioEffectEngine.swift in Sources */,
-				A2CC471780A9851EC81DD905 /* AudioVisualizerAnalyzer.swift in Sources */,
 				A05B59F661C6CE1B55DF19DE /* ChartModels.swift in Sources */,
 				AB48B7ABFA5E0BCCE08C5109 /* ChartStore.swift in Sources */,
 				A613831F22D994BE5F1B4264 /* ChartsView.swift in Sources */,
@@ -860,7 +856,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.5.2;
+				MARKETING_VERSION = 1.5.3;
 				PRODUCT_BUNDLE_IDENTIFIER = com.roym.music;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -888,7 +884,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.5.2;
+				MARKETING_VERSION = 1.5.3;
 				PRODUCT_BUNDLE_IDENTIFIER = com.roym.music;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -916,7 +912,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 1.5.2;
+				MARKETING_VERSION = 1.5.3;
 				PRODUCT_BUNDLE_IDENTIFIER = com.roym.music.widgets;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -945,7 +941,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 1.5.2;
+				MARKETING_VERSION = 1.5.3;
 				PRODUCT_BUNDLE_IDENTIFIER = com.roym.music.widgets;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;

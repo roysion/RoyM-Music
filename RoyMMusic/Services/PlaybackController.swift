@@ -94,11 +94,9 @@ final class PlaybackController: ObservableObject {
     /// High-frequency playback values live in dedicated small stores so views
     /// that only need track/queue state are not invalidated every tick.
     let clock = PlaybackClock()
-    let visualizer = PlaybackVisualizerStore()
 
     var currentTime: TimeInterval { clock.currentTime }
     var duration: TimeInterval { clock.duration }
-    var visualizerLevels: [CGFloat] { visualizer.levels }
 
     private var player = AVPlayer()
     private var standbyPlayer = AVPlayer()
@@ -121,10 +119,6 @@ final class PlaybackController: ObservableObject {
 
     // Audio processing
     private var currentDSPContext: AudioDSPContext?
-    private var visualizerAnalyzer: AudioVisualizerAnalyzer?
-    private var visualizerAnalyzerSampleRate: Double = 0
-    private var visualizerVisible = false
-    private var visualizerTimer: AnyCancellable?
     /// Whether the currently loading item is allowed to attach the audio tap.
     /// A failed attempt is retried once without processing so an unsupported
     /// audio-mix pipeline can never take basic playback down with it.
@@ -168,7 +162,6 @@ final class PlaybackController: ObservableObject {
         configureRemoteCommands()
         observePlayer()
         observeSettings()
-        observeVisualizerState()
     }
 
     // MARK: - Setup
@@ -250,46 +243,6 @@ final class PlaybackController: ObservableObject {
             .store(in: &playerCancellables)
     }
 
-    /// The spectrum analyzer is the only 20 Hz main-thread work. It runs only
-    /// while the player is actually on screen and audible.
-    func setVisualizerVisible(_ visible: Bool) {
-        visualizerVisible = visible
-        syncVisualizerTimer()
-    }
-
-    private func observeVisualizerState() {
-        $isPlaying
-            .removeDuplicates()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                Task { @MainActor [weak self] in
-                    self?.syncVisualizerTimer()
-                }
-            }
-            .store(in: &playerCancellables)
-    }
-
-    private func syncVisualizerTimer() {
-        let shouldRun = visualizerVisible
-            && settings.settings.visualizerEnabled
-            && isPlaying
-            && currentDSPContext != nil
-        guard shouldRun else {
-            visualizerTimer?.cancel()
-            visualizerTimer = nil
-            clearVisualizerLevels()
-            return
-        }
-        guard visualizerTimer == nil else { return }
-        visualizerTimer = Timer.publish(every: 0.05, on: .main, in: .common)
-            .autoconnect()
-            .sink { [weak self] _ in
-                Task { @MainActor [weak self] in
-                    self?.updateVisualizerLevels()
-                }
-            }
-    }
-
     private func applySettings(_ newSettings: AppSettings) {
         let previous = lastAudioSettings
         let audioChanged = previous == nil
@@ -297,25 +250,20 @@ final class PlaybackController: ObservableObject {
             || previous?.audioEffect != newSettings.audioEffect
             || previous?.audioEffectIntensity != newSettings.audioEffectIntensity
             || previous?.normalizationEnabled != newSettings.normalizationEnabled
-            || previous?.visualizerEnabled != newSettings.visualizerEnabled
         lastAudioSettings = newSettings
 
         currentDSPContext?.update(
             preset: newSettings.audioEffect,
             normalizationEnabled: newSettings.normalizationEnabled,
-            visualizerEnabled: newSettings.visualizerEnabled,
+            visualizerEnabled: false,
             intensity: Float(newSettings.audioEffectIntensity)
         )
         preloadedTrack?.dspContext?.update(
             preset: newSettings.audioEffect,
             normalizationEnabled: newSettings.normalizationEnabled,
-            visualizerEnabled: newSettings.visualizerEnabled,
+            visualizerEnabled: false,
             intensity: Float(newSettings.audioEffectIntensity)
         )
-        if !newSettings.visualizerEnabled {
-            clearVisualizerLevels()
-        }
-        syncVisualizerTimer()
         if !newSettings.crossfadeEnabled {
             cancelCrossfade(restoreVolume: true)
         } else {
@@ -326,42 +274,6 @@ final class PlaybackController: ObservableObject {
             invalidatePrefetchCache()
             prefetchUpcomingTracks()
         }
-    }
-
-    private func updateVisualizerLevels() {
-        guard visualizerVisible,
-              settings.settings.visualizerEnabled,
-              isPlaying,
-              let context = currentDSPContext else {
-            clearVisualizerLevels()
-            return
-        }
-        let sampleRate = context.visualizerSampleRate
-        if visualizerAnalyzer == nil || visualizerAnalyzerSampleRate != sampleRate {
-            visualizerAnalyzer = AudioVisualizerAnalyzer(sampleRate: sampleRate)
-            visualizerAnalyzerSampleRate = sampleRate
-        }
-        guard let analyzer = visualizerAnalyzer else { return }
-        let samples = context.copyLatestVisualizerSamples(count: AudioVisualizerAnalyzer.sampleCount)
-        let rawLevels = analyzer.levels(from: samples)
-        var newLevels = [CGFloat](repeating: 0, count: AudioVisualizerAnalyzer.bandCount)
-        for index in 0..<AudioVisualizerAnalyzer.bandCount {
-            let target = CGFloat(rawLevels[index])
-            let previous = visualizer.levels.indices.contains(index) ? visualizer.levels[index] : 0
-            if target > previous {
-                newLevels[index] = previous + (target - previous) * 0.65
-            } else {
-                newLevels[index] = max(target, previous * 0.88)
-            }
-        }
-        if newLevels != visualizer.levels {
-            visualizer.levels = newLevels
-        }
-    }
-
-    private func clearVisualizerLevels() {
-        guard visualizer.levels.contains(where: { $0 != 0 }) else { return }
-        visualizer.levels = [CGFloat](repeating: 0, count: AudioVisualizerAnalyzer.bandCount)
     }
 
     private func configureRemoteCommands() {
@@ -781,7 +693,6 @@ final class PlaybackController: ObservableObject {
         activeQuality = nil
         artworkImage = nil
         errorMessage = nil
-        clearVisualizerLevels()
         updateNowPlayingInfo()
     }
 
@@ -907,7 +818,7 @@ final class PlaybackController: ObservableObject {
             let context = AudioDSPContext(
                 preset: currentSettings.audioEffect,
                 normalizationEnabled: currentSettings.normalizationEnabled,
-                visualizerEnabled: currentSettings.visualizerEnabled,
+                visualizerEnabled: false,
                 intensity: Float(currentSettings.audioEffectIntensity)
             )
             guard let tap = AudioTapFactory.makeProcessingTap(context: context) else {
@@ -939,7 +850,7 @@ final class PlaybackController: ObservableObject {
             dspContext.update(
                 preset: currentSettings.audioEffect,
                 normalizationEnabled: currentSettings.normalizationEnabled,
-                visualizerEnabled: currentSettings.visualizerEnabled,
+                visualizerEnabled: false,
                 intensity: Float(currentSettings.audioEffectIntensity)
             )
         }
@@ -958,7 +869,6 @@ final class PlaybackController: ObservableObject {
         library.recordPlayed(track)
         loadArtwork(for: track)
         updateNowPlayingInfo()
-        syncVisualizerTimer()
         prefetchUpcomingTracks()
     }
 
@@ -1370,7 +1280,7 @@ final class PlaybackController: ObservableObject {
                         context.update(
                             preset: current.audioEffect,
                             normalizationEnabled: current.normalizationEnabled,
-                            visualizerEnabled: current.visualizerEnabled,
+                            visualizerEnabled: false,
                             intensity: Float(current.audioEffectIntensity)
                         )
                     }
@@ -1447,7 +1357,7 @@ final class PlaybackController: ObservableObject {
                     context.update(
                         preset: currentSettings.audioEffect,
                         normalizationEnabled: currentSettings.normalizationEnabled,
-                        visualizerEnabled: currentSettings.visualizerEnabled,
+                        visualizerEnabled: false,
                         intensity: Float(currentSettings.audioEffectIntensity)
                     )
                 }
@@ -1637,7 +1547,7 @@ final class PlaybackController: ObservableObject {
             context.update(
                 preset: currentSettings.audioEffect,
                 normalizationEnabled: currentSettings.normalizationEnabled,
-                visualizerEnabled: currentSettings.visualizerEnabled,
+                visualizerEnabled: false,
                 intensity: Float(currentSettings.audioEffectIntensity)
             )
         }
@@ -1668,7 +1578,6 @@ final class PlaybackController: ObservableObject {
         library.recordPlayed(incoming.track)
         loadArtwork(for: incoming.track)
         updateNowPlayingInfo()
-        syncVisualizerTimer()
         prefetchUpcomingTracks()
         prepareNextTrackForCrossfadeIfNeeded()
         return true

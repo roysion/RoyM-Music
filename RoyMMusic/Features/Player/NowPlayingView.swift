@@ -3,7 +3,6 @@ import Foundation
 
 struct NowPlayingView: View {
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var app: AppModel
     @EnvironmentObject private var settings: SettingsStore
     @EnvironmentObject private var player: PlaybackController
@@ -38,18 +37,6 @@ struct NowPlayingView: View {
         .preferredColorScheme(.dark)
         .task(id: lyricsTaskKey) {
             await loadLyricsIfNeeded()
-        }
-        .onAppear {
-            player.setVisualizerVisible(!showLyrics && scenePhase == .active)
-        }
-        .onDisappear {
-            player.setVisualizerVisible(false)
-        }
-        .onChange(of: showLyrics) { _, inLyrics in
-            player.setVisualizerVisible(!inLyrics && scenePhase == .active)
-        }
-        .onChange(of: scenePhase) { _, phase in
-            player.setVisualizerVisible(!showLyrics && phase == .active)
         }
         .onChange(of: player.currentTrack?.id) { _, _ in
             verticalSwipeOffset = 0
@@ -366,14 +353,6 @@ struct NowPlayingView: View {
 
     private func artwork(_ track: Track, size: CGFloat) -> some View {
         ArtworkView(track: track, size: size, cornerRadius: 28)
-            .overlay(alignment: .top) {
-                if settings.settings.visualizerEnabled {
-                    CoverSpectrumOverlay()
-                        .frame(height: size * 0.48)
-                        .allowsHitTesting(false)
-                        .transition(.opacity)
-                }
-            }
             .overlay(alignment: .bottom) {
                 if showsLyricsPreview {
                     LyricsPreview(lyrics: parsedLyrics)
@@ -451,7 +430,7 @@ struct NowPlayingView: View {
                             }
                         }
                     } label: {
-                        chipMenuLabel { sourceTag }
+                        sourceTag
                     }
                 } else {
                     sourceTag
@@ -483,7 +462,7 @@ struct NowPlayingView: View {
                                 }
                             }
                         } label: {
-                            chipMenuLabel { qualityTag }
+                            qualityTag
                         }
                     } else {
                         qualityTag
@@ -507,14 +486,12 @@ struct NowPlayingView: View {
                         }
                     }
                 } label: {
-                    chipMenuLabel {
-                        CapsuleTag(
-                            text: effectTitle,
-                            icon: "waveform",
-                            tint: .white,
-                            filled: false
-                        )
-                    }
+                    CapsuleTag(
+                        text: effectTitle,
+                        icon: "waveform",
+                        tint: .white,
+                        filled: false
+                    )
                 }
             } else {
                 HStack(spacing: 6) {
@@ -540,18 +517,6 @@ struct NowPlayingView: View {
             qualities.insert(active)
         }
         return qualities.sorted(by: >)
-    }
-
-    private func chipMenuLabel<Content: View>(
-        @ViewBuilder content: () -> Content
-    ) -> some View {
-        HStack(spacing: 3) {
-            content()
-            Image(systemName: "chevron.down")
-                .font(.system(size: 8, weight: .bold))
-                .foregroundStyle(Color.white.opacity(0.50))
-        }
-        .contentShape(Rectangle())
     }
 
     private func shortSourceName(_ value: String) -> String {
@@ -894,114 +859,5 @@ private struct PlayerBackdrop: View, Equatable {
         }
         .ignoresSafeArea()
         .animation(.easeInOut(duration: 0.5), value: track.id)
-    }
-}
-
-private struct CoverSpectrumOverlay: View {
-    @EnvironmentObject private var visualizer: PlaybackVisualizerStore
-    @EnvironmentObject private var settings: SettingsStore
-
-    var body: some View {
-        Canvas { context, size in
-            let levels = visualizer.levels
-            guard !levels.isEmpty else { return }
-            let barCount = levels.count * 2
-            let horizontalPadding: CGFloat = 20
-            let gap = max(1.5, size.width * 0.006)
-            let availableWidth = size.width - horizontalPadding * 2
-            let barWidth = max(
-                1.5,
-                (availableWidth - gap * CGFloat(barCount - 1)) / CGFloat(barCount)
-            )
-            let baseline = size.height * 0.80
-            let maxHeight = size.height * 0.44
-            let accent = settings.settings.accent
-
-            context.fill(
-                Path(CGRect(origin: .zero, size: size)),
-                with: .linearGradient(
-                    Gradient(colors: [
-                        Color.black.opacity(0.34),
-                        Color.black.opacity(0.08),
-                        .clear
-                    ]),
-                    startPoint: .zero,
-                    endPoint: CGPoint(x: 0, y: size.height)
-                )
-            )
-            context.fill(
-                Path(
-                    CGRect(
-                        x: horizontalPadding,
-                        y: baseline - 0.5,
-                        width: availableWidth,
-                        height: 1
-                    )
-                ),
-                with: .color(.white.opacity(0.18))
-            )
-
-            for index in 0..<barCount {
-                let band = index < levels.count ? index : (barCount - 1 - index)
-                let level = CGFloat(levels[min(max(band, 0), levels.count - 1)])
-                let height = max(3, (0.10 + level * 0.90) * maxHeight)
-                let x = horizontalPadding + CGFloat(index) * (barWidth + gap)
-                let rect = CGRect(
-                    x: x,
-                    y: baseline - height,
-                    width: barWidth,
-                    height: height
-                )
-                let path = Path(
-                    roundedRect: rect,
-                    cornerRadius: barWidth * 0.5
-                )
-                context.blendMode = .screen
-                context.fill(
-                    Path(
-                        roundedRect: rect.insetBy(dx: -1.2, dy: -1.2),
-                        cornerRadius: barWidth
-                    ),
-                    with: .color(accent.primary.opacity(0.14))
-                )
-                context.blendMode = .normal
-                context.fill(
-                    path,
-                    with: .linearGradient(
-                        Gradient(colors: [
-                            Color.white.opacity(0.82),
-                            accent.primary.opacity(0.95),
-                            accent.secondary.opacity(0.55)
-                        ]),
-                        startPoint: CGPoint(x: 0, y: rect.minY),
-                        endPoint: CGPoint(x: 0, y: rect.maxY)
-                    )
-                )
-
-                let reflectionHeight = height * 0.38
-                let reflectionRect = CGRect(
-                    x: x,
-                    y: baseline,
-                    width: barWidth,
-                    height: reflectionHeight
-                )
-                context.fill(
-                    Path(
-                        roundedRect: reflectionRect,
-                        cornerRadius: barWidth * 0.5
-                    ),
-                    with: .linearGradient(
-                        Gradient(colors: [
-                            accent.primary.opacity(0.28),
-                            .clear
-                        ]),
-                        startPoint: CGPoint(x: 0, y: baseline),
-                        endPoint: CGPoint(x: 0, y: baseline + reflectionHeight)
-                    )
-                )
-            }
-        }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
     }
 }

@@ -98,7 +98,6 @@ struct AppSettings: Codable, Equatable, Sendable {
     var normalizationEnabled: Bool = false
     var crossfadeEnabled: Bool = false
     var crossfadeSeconds: Double = 4
-    var visualizerEnabled: Bool = true
     var lockscreenLyricsEnabled: Bool = true
 
     init() {}
@@ -115,7 +114,6 @@ struct AppSettings: Codable, Equatable, Sendable {
         case normalizationEnabled
         case crossfadeEnabled
         case crossfadeSeconds
-        case visualizerEnabled
         case lockscreenLyricsEnabled
     }
 
@@ -132,7 +130,6 @@ struct AppSettings: Codable, Equatable, Sendable {
         normalizationEnabled = try container.decodeIfPresent(Bool.self, forKey: .normalizationEnabled) ?? false
         crossfadeEnabled = try container.decodeIfPresent(Bool.self, forKey: .crossfadeEnabled) ?? false
         crossfadeSeconds = try container.decodeIfPresent(Double.self, forKey: .crossfadeSeconds) ?? 4
-        visualizerEnabled = try container.decodeIfPresent(Bool.self, forKey: .visualizerEnabled) ?? true
         lockscreenLyricsEnabled = try container.decodeIfPresent(Bool.self, forKey: .lockscreenLyricsEnabled) ?? true
     }
 
@@ -149,7 +146,6 @@ struct AppSettings: Codable, Equatable, Sendable {
         try container.encode(normalizationEnabled, forKey: .normalizationEnabled)
         try container.encode(crossfadeEnabled, forKey: .crossfadeEnabled)
         try container.encode(crossfadeSeconds, forKey: .crossfadeSeconds)
-        try container.encode(visualizerEnabled, forKey: .visualizerEnabled)
         try container.encode(lockscreenLyricsEnabled, forKey: .lockscreenLyricsEnabled)
     }
 }
