@@ -212,10 +212,12 @@ struct LyricWordFlowLayout: Layout {
 /// the current line fills in karaoke style and the next line stays dimmed.
 struct LyricsPreview: View {
     let lyrics: ParsedLyrics?
-    let currentTime: TimeInterval
-    let duration: TimeInterval
 
     @EnvironmentObject private var settings: SettingsStore
+    @EnvironmentObject private var clock: PlaybackClock
+
+    private var currentTime: TimeInterval { clock.currentTime }
+    private var duration: TimeInterval { clock.duration }
 
     var body: some View {
         if let lyrics, !lyrics.isEmpty {
@@ -316,28 +318,26 @@ struct LyricsPreview: View {
 struct LyricsPane: View {
     let lyrics: ParsedLyrics?
     let isLoading: Bool
-    let currentTime: TimeInterval
     let showTranslation: Bool
-    let duration: TimeInterval
     let onSeek: (TimeInterval) -> Void
     let onReturn: (() -> Void)?
 
     @EnvironmentObject private var settings: SettingsStore
+    @EnvironmentObject private var clock: PlaybackClock
+
+    private var currentTime: TimeInterval { clock.currentTime }
+    private var duration: TimeInterval { clock.duration }
 
     init(
         lyrics: ParsedLyrics?,
         isLoading: Bool,
-        currentTime: TimeInterval,
         showTranslation: Bool,
-        duration: TimeInterval = 0,
         onSeek: @escaping (TimeInterval) -> Void,
         onReturn: (() -> Void)? = nil
     ) {
         self.lyrics = lyrics
         self.isLoading = isLoading
-        self.currentTime = currentTime
         self.showTranslation = showTranslation
-        self.duration = duration
         self.onSeek = onSeek
         self.onReturn = onReturn
     }

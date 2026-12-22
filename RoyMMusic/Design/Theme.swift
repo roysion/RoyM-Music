@@ -112,27 +112,57 @@ struct AuroraBackground: View {
                 LXPalette.background
 
                 Circle()
-                    .fill(accent.primary.opacity(0.26))
-                    .frame(width: width * 0.95, height: width * 0.95)
-                    .blur(radius: 110)
+                    .fill(
+                        RadialGradient(
+                            colors: [
+                                accent.primary.opacity(0.30),
+                                accent.primary.opacity(0.12),
+                                .clear
+                            ],
+                            center: .center,
+                            startRadius: 0,
+                            endRadius: width * 0.50
+                        )
+                    )
+                    .frame(width: width * 1.12, height: width * 1.12)
                     .offset(
                         x: drift ? -width * 0.30 : -width * 0.12,
                         y: drift ? -height * 0.28 : -height * 0.20
                     )
 
                 Circle()
-                    .fill(accent.secondary.opacity(0.22))
-                    .frame(width: width * 0.85, height: width * 0.85)
-                    .blur(radius: 120)
+                    .fill(
+                        RadialGradient(
+                            colors: [
+                                accent.secondary.opacity(0.26),
+                                accent.secondary.opacity(0.10),
+                                .clear
+                            ],
+                            center: .center,
+                            startRadius: 0,
+                            endRadius: width * 0.45
+                        )
+                    )
+                    .frame(width: width * 1.02, height: width * 1.02)
                     .offset(
                         x: drift ? width * 0.30 : width * 0.18,
                         y: drift ? -height * 0.06 : -height * 0.16
                     )
 
                 Circle()
-                    .fill(Color(hex: "#38BDF8").opacity(0.11))
-                    .frame(width: width * 0.75, height: width * 0.75)
-                    .blur(radius: 120)
+                    .fill(
+                        RadialGradient(
+                            colors: [
+                                Color(hex: "#38BDF8").opacity(0.16),
+                                Color(hex: "#38BDF8").opacity(0.06),
+                                .clear
+                            ],
+                            center: .center,
+                            startRadius: 0,
+                            endRadius: width * 0.40
+                        )
+                    )
+                    .frame(width: width * 0.96, height: width * 0.96)
                     .offset(
                         x: drift ? width * 0.20 : -width * 0.22,
                         y: drift ? height * 0.30 : height * 0.42

@@ -131,6 +131,7 @@ struct SearchBar: View {
     @Binding var text: String
     var placeholder: String = "搜索歌曲、歌手、专辑"
     var autoFocus: Bool = false
+    var dismissFocus: Int = 0
     var onSubmit: (() -> Void)? = nil
 
     @FocusState private var isFocused: Bool
@@ -189,6 +190,9 @@ struct SearchBar: View {
             } else {
                 isFocused = false
             }
+        }
+        .onChange(of: dismissFocus) { _, _ in
+            isFocused = false
         }
     }
 }

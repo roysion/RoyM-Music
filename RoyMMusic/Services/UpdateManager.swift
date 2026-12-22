@@ -1,9 +1,17 @@
 import Foundation
 import Combine
 
+enum UpdateCheckResult {
+    case upToDate
+    case updateAvailable(AppUpdate)
+    case failed(String)
+}
+
 @MainActor
 final class UpdateManager: ObservableObject {
     @Published private(set) var prompt: AppUpdate?
+    @Published private(set) var isChecking = false
+    @Published private(set) var lastCheckResult: UpdateCheckResult?
     @Published private(set) var isDownloading = false
     @Published private(set) var downloadProgress: Double = 0
     @Published private(set) var downloadError: String?
@@ -13,7 +21,6 @@ final class UpdateManager: ObservableObject {
     private let apiSession: URLSession
     private let downloadSession: URLSession
     private var lastCheckAt: Date?
-    private var isChecking = false
     private var progressObservation: NSKeyValueObservation?
 
     private enum Keys {
@@ -64,7 +71,7 @@ final class UpdateManager: ObservableObject {
 
     /// Checks the latest public GitHub release. Automatic checks are throttled;
     /// launch checks pass `force: true` to bypass the in-memory throttle.
-    func checkForUpdate(force: Bool = false) async {
+    func checkForUpdate(force: Bool = false, interactive: Bool = false) async {
         guard !isChecking, !isDownloading else { return }
         if !force, let lastCheckAt,
            Date().timeIntervalSince(lastCheckAt) < Constants.minimumCheckInterval {
@@ -72,6 +79,7 @@ final class UpdateManager: ObservableObject {
         }
 
         isChecking = true
+        lastCheckResult = nil
         lastCheckAt = Date()
         defer { isChecking = false }
 
@@ -82,20 +90,26 @@ final class UpdateManager: ObservableObject {
                 currentVersion: currentVersionString
             ) else {
                 prompt = nil
+                lastCheckResult = .upToDate
                 return
             }
 
-            guard !isIgnored(update), !isSnoozed(update) else {
-                prompt = nil
-                return
+            if !interactive {
+                guard !isIgnored(update), !isSnoozed(update) else {
+                    prompt = nil
+                    lastCheckResult = .updateAvailable(update)
+                    return
+                }
             }
 
             if prompt?.id != update.id {
                 downloadError = nil
             }
             prompt = update
+            lastCheckResult = .updateAvailable(update)
         } catch {
             // Automatic checks stay silent; the next launch/foreground retries.
+            lastCheckResult = .failed(error.localizedDescription)
         }
     }
 

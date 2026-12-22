@@ -3,6 +3,7 @@ import SwiftUI
 struct MiniPlayerView: View {
     @EnvironmentObject private var app: AppModel
     @EnvironmentObject private var player: PlaybackController
+    @EnvironmentObject private var clock: PlaybackClock
     @EnvironmentObject private var settings: SettingsStore
 
     var body: some View {
@@ -111,8 +112,8 @@ struct MiniPlayerView: View {
     }
 
     private var progress: CGFloat {
-        guard player.duration > 0 else { return 0 }
-        return CGFloat(min(max(player.currentTime / player.duration, 0), 1))
+        guard clock.duration > 0 else { return 0 }
+        return CGFloat(min(max(clock.currentTime / clock.duration, 0), 1))
     }
 
     private var canSkip: Bool {

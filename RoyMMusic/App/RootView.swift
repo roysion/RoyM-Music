@@ -66,8 +66,11 @@ struct RootView: View {
                 .environmentObject(app.library)
                 .environmentObject(app.downloads)
                 .environmentObject(app.player)
+                .environmentObject(app.player.clock)
+                .environmentObject(app.player.visualizer)
                 .environmentObject(app.search)
                 .environmentObject(app.lyrics)
+                .environmentObject(app.updates)
         }
         .sheet(item: $app.playlistPickerTrack) { track in
             AddToPlaylistSheet(track: track)
@@ -77,6 +80,8 @@ struct RootView: View {
                 .environmentObject(app.library)
                 .environmentObject(app.downloads)
                 .environmentObject(app.player)
+                .environmentObject(app.player.clock)
+                .environmentObject(app.player.visualizer)
                 .environmentObject(app.search)
                 .environmentObject(app.lyrics)
         }
@@ -88,6 +93,8 @@ struct RootView: View {
                 .environmentObject(app.library)
                 .environmentObject(app.downloads)
                 .environmentObject(app.player)
+                .environmentObject(app.player.clock)
+                .environmentObject(app.player.visualizer)
                 .environmentObject(app.search)
                 .environmentObject(app.lyrics)
                 .preferredColorScheme(.dark)
@@ -113,7 +120,6 @@ struct RootView: View {
                 await registry.refreshHealth()
             }
         }
-        .ignoresSafeArea(.keyboard, edges: .bottom)
     }
 
     private var bottomDock: some View {

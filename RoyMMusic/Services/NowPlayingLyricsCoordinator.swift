@@ -46,7 +46,7 @@ final class NowPlayingLyricsCoordinator {
             }
             .store(in: &cancellables)
 
-        player.$currentTime
+        player.clock.$currentTime
             .throttle(for: .milliseconds(500), scheduler: DispatchQueue.main, latest: true)
             .sink { [weak self] _ in
                 Task { @MainActor [weak self] in

@@ -19,6 +19,7 @@ struct SearchView: View {
     @State private var searchToken = UUID()
     @State private var isFailuresExpanded = false
     @State private var filter = SearchFilter()
+    @State private var keyboardDismissToken = 0
     /// The trimmed term that has already been scheduled for the current text
     /// change. This lets hot-keyword chips start a search immediately without the
     /// debounced `onChange` handler scheduling the same term a second time.
@@ -43,11 +44,24 @@ struct SearchView: View {
                         .padding(.bottom, 24)
                 }
                 .scrollIndicators(.hidden)
-                .scrollDismissesKeyboard(.interactively)
+                .scrollDismissesKeyboard(.immediately)
+                .simultaneousGesture(
+                    TapGesture().onEnded {
+                        keyboardDismissToken &+= 1
+                    }
+                )
                 .background(Color.clear)
             }
             .background(Color.clear)
             .toolbar(.hidden, for: .navigationBar)
+            .toolbar {
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("完成") {
+                        keyboardDismissToken &+= 1
+                    }
+                }
+            }
             .onChange(of: query) { _, newValue in
                 guard newValue.lxTrimmed != scheduledTerm else { return }
                 scheduleSearch(newValue, debounce: 0.35)
@@ -80,12 +94,18 @@ struct SearchView: View {
                         .opacity(didSearch && !isSearching ? 1 : 0)
                 }
             }
+            .contentShape(Rectangle())
+            .onTapGesture {
+                keyboardDismissToken &+= 1
+            }
 
             SearchBar(
                 text: $query,
                 placeholder: "搜索歌曲、歌手、专辑",
                 autoFocus: app.selectedTab == .search,
+                dismissFocus: keyboardDismissToken,
                 onSubmit: {
+                    keyboardDismissToken &+= 1
                     scheduleSearch(query, debounce: 0)
                 }
             )
@@ -620,6 +640,7 @@ struct SearchView: View {
         let trimmed = raw.lxTrimmed
         guard !trimmed.isEmpty else { return }
         Haptic.light()
+        keyboardDismissToken &+= 1
         query = trimmed
         scheduleSearch(trimmed, debounce: 0)
     }

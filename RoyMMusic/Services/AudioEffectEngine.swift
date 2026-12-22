@@ -89,59 +89,59 @@ private struct AudioEffectProfile {
             return nil
         case .standard:
             return AudioEffectProfile(
-                gains: [1.5, 0.0, 0.0, 1.5, 2.0],
+                gains: [2.5, 0.0, 0.0, 2.5, 3.5],
+                reverbMix: 0,
+                surroundMix: 0,
+                surroundDelayMilliseconds: 0,
+                outputTrim: 0.97
+            )
+        case .pop:
+            return AudioEffectProfile(
+                gains: [4.5, -1.5, 1.0, 3.5, 3.0],
+                reverbMix: 0,
+                surroundMix: 0,
+                surroundDelayMilliseconds: 0,
+                outputTrim: 0.95
+            )
+        case .rock:
+            return AudioEffectProfile(
+                gains: [5.0, -2.0, 2.0, 4.0, 4.0],
                 reverbMix: 0,
                 surroundMix: 0,
                 surroundDelayMilliseconds: 0,
                 outputTrim: 0.94
             )
-        case .pop:
-            return AudioEffectProfile(
-                gains: [3.0, -1.0, 0.5, 2.5, 2.0],
-                reverbMix: 0,
-                surroundMix: 0,
-                surroundDelayMilliseconds: 0,
-                outputTrim: 0.9
-            )
-        case .rock:
-            return AudioEffectProfile(
-                gains: [3.5, -1.5, 1.5, 2.5, 2.5],
-                reverbMix: 0,
-                surroundMix: 0,
-                surroundDelayMilliseconds: 0,
-                outputTrim: 0.88
-            )
         case .vocal:
             return AudioEffectProfile(
-                gains: [-5.0, -1.5, 0.5, 4.5, 2.0],
+                gains: [-6.0, -2.0, 1.0, 6.0, 3.0],
                 reverbMix: 0,
                 surroundMix: 0,
                 surroundDelayMilliseconds: 0,
-                outputTrim: 0.9
+                outputTrim: 0.95
             )
         case .bass:
             return AudioEffectProfile(
-                gains: [6.5, 2.0, -1.0, 0.0, -0.5],
+                gains: [8.5, 3.0, -1.5, 0.0, -1.0],
                 reverbMix: 0,
                 surroundMix: 0,
                 surroundDelayMilliseconds: 0,
-                outputTrim: 0.84
+                outputTrim: 0.90
             )
         case .live:
             return AudioEffectProfile(
                 gains: [-1.0, 0.0, 1.0, 1.5, 0.5],
-                reverbMix: 0.18,
+                reverbMix: 0.24,
                 surroundMix: 0,
                 surroundDelayMilliseconds: 0,
-                outputTrim: 0.9
+                outputTrim: 0.95
             )
         case .surround:
             return AudioEffectProfile(
                 gains: [0.0, 0.0, 0.0, 1.0, 1.0],
-                reverbMix: 0.10,
-                surroundMix: 0.28,
+                reverbMix: 0.16,
+                surroundMix: 0.40,
                 surroundDelayMilliseconds: 11,
-                outputTrim: 0.88
+                outputTrim: 0.94
             )
         }
     }
@@ -167,6 +167,7 @@ final class AudioDSPContext {
     // Control-thread state, guarded by `configLock`.
     private var sampleRate: Double = 44_100
     private var pendingPreset: AudioEffectPreset = .off
+    private var pendingIntensity: Float = 1
     private var pendingNormalization = false
     private var pendingVisualizer = true
     private var pendingConfiguration = AudioDSPConfiguration()
@@ -202,7 +203,12 @@ final class AudioDSPContext {
     private var visualizerRing: UnsafeMutablePointer<Float>?
     private var visualizerWriteIndex = 0
 
-    init(preset: AudioEffectPreset, normalizationEnabled: Bool, visualizerEnabled: Bool) {
+    init(
+        preset: AudioEffectPreset,
+        normalizationEnabled: Bool,
+        visualizerEnabled: Bool,
+        intensity: Float = 1
+    ) {
         configLock = UnsafeMutablePointer<os_unfair_lock_s>.allocate(capacity: 1)
         configLock.initialize(to: os_unfair_lock_s())
         visualizerLock = UnsafeMutablePointer<os_unfair_lock_s>.allocate(capacity: 1)
@@ -214,6 +220,7 @@ final class AudioDSPContext {
         audioBands.initialize(repeating: BiquadCoefficients(), count: AudioDSPConstants.maxBands)
 
         pendingPreset = preset
+        pendingIntensity = intensity
         pendingNormalization = normalizationEnabled
         pendingVisualizer = visualizerEnabled
         recomputeConfigurationLocked()
@@ -237,9 +244,15 @@ final class AudioDSPContext {
 
     // MARK: Control thread
 
-    func update(preset: AudioEffectPreset, normalizationEnabled: Bool, visualizerEnabled: Bool) {
+    func update(
+        preset: AudioEffectPreset,
+        normalizationEnabled: Bool,
+        visualizerEnabled: Bool,
+        intensity: Float = 1
+    ) {
         os_unfair_lock_lock(configLock)
         pendingPreset = preset
+        pendingIntensity = intensity
         pendingNormalization = normalizationEnabled
         pendingVisualizer = visualizerEnabled
         recomputeConfigurationLocked()
@@ -281,19 +294,20 @@ final class AudioDSPContext {
         }
         if let profile = AudioEffectProfile.profile(for: pendingPreset) {
             let rate = Float(sampleRate)
+            let strength = min(max(pendingIntensity, 0.25), 2.0)
             let bandCount = min(profile.gains.count, AudioDSPConstants.maxBands)
             config.bypass = false
             config.bandCount = bandCount
             for index in 0..<bandCount {
                 pendingBands[index] = BiquadCoefficients.peaking(
                     frequency: AudioDSPConstants.bandFrequencies[index],
-                    gainDecibels: profile.gains[index],
+                    gainDecibels: profile.gains[index] * strength,
                     q: AudioDSPConstants.bandQ,
                     sampleRate: rate
                 )
             }
-            config.reverbMix = profile.reverbMix
-            config.surroundMix = profile.surroundMix
+            config.reverbMix = min(profile.reverbMix * strength, 0.50)
+            config.surroundMix = min(profile.surroundMix * strength, 0.65)
             config.surroundDelaySamples = profile.surroundMix > 0
                 ? Int(rate * profile.surroundDelayMilliseconds / 1_000)
                 : 0

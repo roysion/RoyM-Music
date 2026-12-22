@@ -94,6 +94,7 @@ struct AppSettings: Codable, Equatable, Sendable {
     var searchLimit: Int = 20
     var useOnlineLyrics: Bool = true
     var audioEffect: AudioEffectPreset = .off
+    var audioEffectIntensity: Double = 1.0
     var normalizationEnabled: Bool = false
     var crossfadeEnabled: Bool = false
     var crossfadeSeconds: Double = 4
@@ -110,6 +111,7 @@ struct AppSettings: Codable, Equatable, Sendable {
         case searchLimit
         case useOnlineLyrics
         case audioEffect
+        case audioEffectIntensity
         case normalizationEnabled
         case crossfadeEnabled
         case crossfadeSeconds
@@ -126,6 +128,7 @@ struct AppSettings: Codable, Equatable, Sendable {
         searchLimit = try container.decodeIfPresent(Int.self, forKey: .searchLimit) ?? 20
         useOnlineLyrics = try container.decodeIfPresent(Bool.self, forKey: .useOnlineLyrics) ?? true
         audioEffect = try container.decodeIfPresent(AudioEffectPreset.self, forKey: .audioEffect) ?? .off
+        audioEffectIntensity = try container.decodeIfPresent(Double.self, forKey: .audioEffectIntensity) ?? 1.0
         normalizationEnabled = try container.decodeIfPresent(Bool.self, forKey: .normalizationEnabled) ?? false
         crossfadeEnabled = try container.decodeIfPresent(Bool.self, forKey: .crossfadeEnabled) ?? false
         crossfadeSeconds = try container.decodeIfPresent(Double.self, forKey: .crossfadeSeconds) ?? 4
@@ -142,6 +145,7 @@ struct AppSettings: Codable, Equatable, Sendable {
         try container.encode(searchLimit, forKey: .searchLimit)
         try container.encode(useOnlineLyrics, forKey: .useOnlineLyrics)
         try container.encode(audioEffect, forKey: .audioEffect)
+        try container.encode(audioEffectIntensity, forKey: .audioEffectIntensity)
         try container.encode(normalizationEnabled, forKey: .normalizationEnabled)
         try container.encode(crossfadeEnabled, forKey: .crossfadeEnabled)
         try container.encode(crossfadeSeconds, forKey: .crossfadeSeconds)

@@ -177,6 +177,22 @@ struct TrackMenuItems: View {
             .disabled(downloads.isDownloaded(track) || downloads.isDownloading(track))
         }
 
+        if let shareURL {
+            Button {
+                do {
+                    try SharePresenter.present(fileURL: shareURL)
+                    Haptic.light()
+                } catch {
+                    app.showToast(
+                        error.localizedDescription,
+                        icon: "exclamationmark.triangle.fill"
+                    )
+                }
+            } label: {
+                Label("分享 / 导出", systemImage: "square.and.arrow.up")
+            }
+        }
+
         if let onRemoveFromPlaylist {
             Divider()
             Button(role: .destructive, action: onRemoveFromPlaylist) {
@@ -190,5 +206,18 @@ struct TrackMenuItems: View {
                 Label("从本地音乐移除", systemImage: "trash")
             }
         }
+    }
+
+    private var shareURL: URL? {
+        let url: URL
+        switch track.kind {
+        case .downloaded:
+            url = DiskStore.downloadsDirectory.appendingPathComponent(track.resource)
+        case .local:
+            url = DiskStore.localMusicDirectory.appendingPathComponent(track.resource)
+        default:
+            return nil
+        }
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
     }
 }

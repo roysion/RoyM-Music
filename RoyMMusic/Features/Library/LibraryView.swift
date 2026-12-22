@@ -616,6 +616,7 @@ private struct PlaylistCard: View {
 }
 
 private struct DownloadedRow: View {
+    @EnvironmentObject private var app: AppModel
     @EnvironmentObject private var player: PlaybackController
     @EnvironmentObject private var downloads: DownloadManager
 
@@ -665,11 +666,33 @@ private struct DownloadedRow: View {
         }
         .padding(.vertical, 7)
         .contextMenu {
+            Button {
+                share(item)
+            } label: {
+                Label("分享 / 导出", systemImage: "square.and.arrow.up")
+            }
             Button(role: .destructive) {
                 downloads.delete(item)
             } label: {
                 Label("删除下载", systemImage: "trash")
             }
+        }
+    }
+
+    private func share(_ item: DownloadedTrack) {
+        let url = downloads.fileURL(for: item)
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            app.showToast("找不到这个下载文件", icon: "exclamationmark.triangle.fill")
+            return
+        }
+        do {
+            try SharePresenter.present(fileURL: url)
+            Haptic.light()
+        } catch {
+            app.showToast(
+                error.localizedDescription,
+                icon: "exclamationmark.triangle.fill"
+            )
         }
     }
 

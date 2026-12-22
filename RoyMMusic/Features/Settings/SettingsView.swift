@@ -8,11 +8,13 @@ struct SettingsView: View {
     @EnvironmentObject private var registry: SourceRegistry
     @EnvironmentObject private var library: LibraryStore
     @EnvironmentObject private var downloads: DownloadManager
+    @EnvironmentObject private var updates: UpdateManager
 
     @State private var showResetConfirm = false
     @State private var showGuide = false
     @State private var showLegal = false
     @State private var cacheCleared = false
+    @State private var versionCheckMessage: String?
 
     private var version: String {
         let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.5.0"
@@ -367,6 +369,32 @@ struct SettingsView: View {
                 divider
 
                 SettingRow(
+                    icon: "dial.medium.fill",
+                    tint: settings.settings.accent.primary,
+                    title: "音效强度",
+                    subtitle: "增强或减弱均衡器、混响与 3D 环绕效果"
+                ) {
+                    HStack(spacing: 8) {
+                        Slider(
+                            value: $settings.settings.audioEffectIntensity,
+                            in: 0.5...1.5,
+                            step: 0.05
+                        )
+                        .frame(width: 118)
+                        .tint(settings.settings.accent.primary)
+                        .accessibilityLabel("音效强度")
+
+                        Text(String(format: "%.2f×", settings.settings.audioEffectIntensity))
+                            .font(LXFont.caption(11, weight: .semibold))
+                            .foregroundStyle(LXPalette.textSecondary)
+                            .monospacedDigit()
+                            .frame(width: 40, alignment: .trailing)
+                    }
+                }
+
+                divider
+
+                SettingRow(
                     icon: "slider.horizontal.3",
                     tint: Color(hex: "#38BDF8"),
                     title: "音量均衡",
@@ -605,21 +633,57 @@ struct SettingsView: View {
 
                 divider
 
-                SettingRow(
-                    icon: "info.circle.fill",
-                    tint: Color(hex: "#8B5CF6"),
-                    title: "版本",
-                    subtitle: "RoyM音乐 · RoyMMusic"
-                ) {
-                    Text(version)
-                        .font(LXFont.caption(12, weight: .semibold))
-                        .foregroundStyle(LXPalette.textSecondary)
-                        .monospacedDigit()
+                Button {
+                    Haptic.light()
+                    versionCheckMessage = nil
+                    Task { @MainActor in
+                        await updates.checkForUpdate(force: true, interactive: true)
+                        switch updates.lastCheckResult {
+                        case .upToDate:
+                            versionCheckMessage = "当前已是最新版本"
+                        case .updateAvailable(let update):
+                            versionCheckMessage = "发现新版本 \(update.version)，正在打开更新提示…"
+                            try? await Task.sleep(nanoseconds: 650_000_000)
+                            dismiss()
+                        case .failed(let message):
+                            versionCheckMessage = "检查更新失败：\(message)"
+                        case .none:
+                            break
+                        }
+                    }
+                } label: {
+                    SettingRow(
+                        icon: "info.circle.fill",
+                        tint: Color(hex: "#8B5CF6"),
+                        title: "版本",
+                        subtitle: "轻点检查新版本"
+                    ) {
+                        if updates.isChecking {
+                            ProgressView()
+                                .tint(LXPalette.textSecondary)
+                                .scaleEffect(0.7)
+                        } else {
+                            Text(version)
+                                .font(LXFont.caption(12, weight: .semibold))
+                                .foregroundStyle(LXPalette.textSecondary)
+                                .monospacedDigit()
+                        }
+                    }
                 }
+                .buttonStyle(.plain)
+                .disabled(updates.isChecking || updates.isDownloading)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 6)
             .lxGlass(radius: 26)
+
+            if let versionCheckMessage {
+                Text(versionCheckMessage)
+                    .font(LXFont.caption(11))
+                    .foregroundStyle(LXPalette.textSecondary)
+                    .padding(.horizontal, 8)
+                    .transition(.opacity)
+            }
         }
     }
 

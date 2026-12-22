@@ -1,8 +1,10 @@
 import SwiftUI
 import Foundation
+import MediaPlayer
 
 struct NowPlayingView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var app: AppModel
     @EnvironmentObject private var settings: SettingsStore
     @EnvironmentObject private var player: PlaybackController
@@ -16,12 +18,16 @@ struct NowPlayingView: View {
     @State private var showPlaylistPicker = false
     @State private var parsedLyrics: ParsedLyrics?
     @State private var isLoadingLyrics = false
-    @State private var scrubValue: Double?
+    @State private var verticalSwipeOffset: CGFloat = 0
 
     var body: some View {
         ZStack {
             if let track = player.currentTrack {
-                playerBackground(track)
+                PlayerBackdrop(
+                    track: track,
+                    accent: settings.settings.accent
+                )
+                .equatable()
 
                 GeometryReader { proxy in
                     playerLayout(track: track, size: proxy.size)
@@ -34,8 +40,17 @@ struct NowPlayingView: View {
         .task(id: lyricsTaskKey) {
             await loadLyricsIfNeeded()
         }
+        .onAppear {
+            player.setVisualizerVisible(scenePhase == .active)
+        }
+        .onDisappear {
+            player.setVisualizerVisible(false)
+        }
+        .onChange(of: scenePhase) { _, phase in
+            player.setVisualizerVisible(phase == .active)
+        }
         .onChange(of: player.currentTrack?.id) { _, _ in
-            scrubValue = nil
+            verticalSwipeOffset = 0
             parsedLyrics = nil
             isLoadingLyrics = true
         }
@@ -47,44 +62,6 @@ struct NowPlayingView: View {
                 AddToPlaylistSheet(track: track)
             }
         }
-    }
-
-    // MARK: - Background
-
-    private func playerBackground(_ track: Track) -> some View {
-        ZStack {
-            Color.black
-
-            GeometryReader { proxy in
-                ArtworkImage(track: track)
-                    .frame(width: proxy.size.width, height: proxy.size.height)
-                    .clipped()
-                    .scaleEffect(1.45)
-                    .blur(radius: 74)
-                    .opacity(0.8)
-            }
-            .ignoresSafeArea()
-
-            LinearGradient(
-                stops: [
-                    .init(color: Color.black.opacity(0.18), location: 0),
-                    .init(color: Color.black.opacity(0.52), location: 0.5),
-                    .init(color: Color.black.opacity(0.90), location: 1)
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-
-            RadialGradient(
-                colors: [settings.settings.accent.primary.opacity(0.24), .clear],
-                center: .topTrailing,
-                startRadius: 20,
-                endRadius: 380
-            )
-            .blendMode(.plusLighter)
-        }
-        .ignoresSafeArea()
-        .animation(.easeInOut(duration: 0.6), value: track.id)
     }
 
     private var unavailableView: some View {
@@ -116,7 +93,7 @@ struct NowPlayingView: View {
     // MARK: - Layout
 
     private func playerLayout(track: Track, size: CGSize) -> some View {
-        let bottomReserve: CGFloat = 212
+        let bottomReserve: CGFloat = 244
         let centerBudget = max(190, size.height - 40 - bottomReserve - 28)
         let previewVisible = showsLyricsPreview
         let previewBudget: CGFloat = previewVisible ? 78 : 0
@@ -130,9 +107,7 @@ struct NowPlayingView: View {
                 LyricsPane(
                     lyrics: parsedLyrics,
                     isLoading: isLoadingLyrics,
-                    currentTime: player.currentTime,
                     showTranslation: settings.settings.showTranslation,
-                    duration: player.duration,
                     onSeek: { time in
                         player.seek(to: time)
                     },
@@ -146,23 +121,28 @@ struct NowPlayingView: View {
 
                 Spacer(minLength: 6)
             } else {
-                Spacer(minLength: 4)
+                VStack(spacing: 0) {
+                    Spacer(minLength: 4)
 
-                artwork(track, size: artSize)
+                    artwork(track, size: artSize)
 
-                if previewVisible {
-                    Spacer(minLength: 10)
+                    if previewVisible {
+                        Spacer(minLength: 10)
 
-                    lyricsPreview
+                        lyricsPreview
 
-                    Spacer(minLength: 10)
-                } else {
-                    Spacer(minLength: 12)
+                        Spacer(minLength: 10)
+                    } else {
+                        Spacer(minLength: 12)
+                    }
+
+                    titleSection(track)
+
+                    Spacer(minLength: 8)
                 }
-
-                titleSection(track)
-
-                Spacer(minLength: 8)
+                .contentShape(Rectangle())
+                .simultaneousGesture(verticalSwipeGesture)
+                .offset(y: verticalSwipeOffset)
             }
 
             bottomControls(track)
@@ -171,6 +151,32 @@ struct NowPlayingView: View {
         .padding(.top, 6)
         .padding(.bottom, 4)
         .frame(width: size.width, height: size.height, alignment: .top)
+    }
+
+    private var verticalSwipeGesture: some Gesture {
+        DragGesture(minimumDistance: 28)
+            .onChanged { value in
+                let vertical = value.translation.height
+                let horizontal = value.translation.width
+                guard abs(vertical) > abs(horizontal) * 1.2 else { return }
+                verticalSwipeOffset = max(-28, min(28, vertical * 0.16))
+            }
+            .onEnded { value in
+                let vertical = value.translation.height
+                let horizontal = value.translation.width
+                withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
+                    verticalSwipeOffset = 0
+                }
+                guard abs(vertical) > 64, abs(vertical) > abs(horizontal) * 1.35 else {
+                    return
+                }
+                Haptic.light()
+                if vertical < 0 {
+                    player.next()
+                } else {
+                    player.previous()
+                }
+            }
     }
 
     // MARK: - Top bar
@@ -310,6 +316,29 @@ struct NowPlayingView: View {
         }
 
         Menu {
+            ForEach([0.6, 1.0, 1.3, 1.5], id: \.self) { value in
+                Button {
+                    settings.settings.audioEffectIntensity = value
+                    Haptic.selection()
+                } label: {
+                    if abs(settings.settings.audioEffectIntensity - value) < 0.01 {
+                        Label(String(format: "%.1f×", value), systemImage: "checkmark")
+                    } else {
+                        Text(String(format: "%.1f×", value))
+                    }
+                }
+            }
+        } label: {
+            Label(
+                String(
+                    format: "音效强度 · %.1f×",
+                    settings.settings.audioEffectIntensity
+                ),
+                systemImage: "dial.medium"
+            )
+        }
+
+        Menu {
             Button("15 分钟后停止") {
                 player.setSleepTimer(minutes: 15)
             }
@@ -358,11 +387,7 @@ struct NowPlayingView: View {
     }
 
     private var lyricsPreview: some View {
-        LyricsPreview(
-            lyrics: parsedLyrics,
-            currentTime: player.currentTime,
-            duration: player.duration
-        )
+        LyricsPreview(lyrics: parsedLyrics)
         .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         .onTapGesture {
             toggleLyrics()
@@ -414,6 +439,15 @@ struct NowPlayingView: View {
                 if let quality = player.activeQuality {
                     CapsuleTag(text: quality.shortLabel, icon: "waveform", tint: .white, filled: false)
                 }
+
+                if settings.settings.audioEffect != .off {
+                    CapsuleTag(
+                        text: settings.settings.audioEffect.title,
+                        icon: "waveform",
+                        tint: .white,
+                        filled: false
+                    )
+                }
             } else {
                 HStack(spacing: 6) {
                     ProgressView()
@@ -436,58 +470,31 @@ struct NowPlayingView: View {
     // MARK: - Bottom controls
 
     private func bottomControls(_ track: Track) -> some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 10) {
             if settings.settings.visualizerEnabled {
-                NowPlayingVisualizer(
-                    levels: player.visualizerLevels,
-                    tint: settings.settings.accent.primary
-                )
-                .frame(height: 16)
-                .accessibilityHidden(true)
+                NowPlayingVisualizer()
+                    .frame(height: 12)
+                    .accessibilityHidden(true)
             }
-            progressSection
+            PlayerProgressSection()
+            volumeSection
             transportRow
             utilityRow(track)
         }
     }
 
-    private var progressSection: some View {
-        VStack(spacing: 5) {
-            SeekBar(
-                value: Binding(
-                    get: { scrubValue ?? player.currentTime },
-                    set: { scrubValue = $0 }
-                ),
-                range: 0...max(player.duration, 0.1),
-                onEditingChanged: { editing in
-                    if !editing {
-                        if let value = scrubValue {
-                            player.seek(to: value)
-                        }
-                        scrubValue = nil
-                    }
-                }
-            )
-            .disabled(player.duration <= 0)
-
-            HStack {
-                Text(displayedTime.lxClock)
-                Spacer()
-                Text("-" + remainingTime.lxClock)
-            }
-            .font(.system(size: 11, weight: .medium))
-            .monospacedDigit()
-            .foregroundStyle(Color.white.opacity(0.48))
+    private var volumeSection: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "speaker.wave.2.fill")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Color.white.opacity(0.48))
+                .frame(width: 18)
+            SystemVolumeSlider()
+                .frame(height: 18)
         }
-    }
-
-    private var displayedTime: TimeInterval {
-        let raw = scrubValue ?? player.currentTime
-        return min(max(raw, 0), max(player.duration, 0))
-    }
-
-    private var remainingTime: TimeInterval {
-        max(0, player.duration - displayedTime)
+        .frame(height: 18)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("音量")
     }
 
     private var transportRow: some View {
@@ -722,17 +729,131 @@ struct NowPlayingView: View {
     }
 }
 
+private struct PlayerProgressSection: View {
+    @EnvironmentObject private var player: PlaybackController
+    @EnvironmentObject private var clock: PlaybackClock
+    @State private var scrubValue: Double?
+
+    var body: some View {
+        VStack(spacing: 5) {
+            SeekBar(
+                value: Binding(
+                    get: { scrubValue ?? clock.currentTime },
+                    set: { scrubValue = $0 }
+                ),
+                range: 0...max(clock.duration, 0.1),
+                onEditingChanged: { editing in
+                    if !editing {
+                        if let value = scrubValue {
+                            player.seek(to: value)
+                        }
+                        scrubValue = nil
+                    }
+                }
+            )
+            .disabled(clock.duration <= 0)
+
+            HStack {
+                Text(displayedTime.lxClock)
+                Spacer()
+                Text("-" + remainingTime.lxClock)
+            }
+            .font(.system(size: 11, weight: .medium))
+            .monospacedDigit()
+            .foregroundStyle(Color.white.opacity(0.48))
+        }
+        .onChange(of: player.currentTrack?.id) { _, _ in
+            scrubValue = nil
+        }
+    }
+
+    private var displayedTime: TimeInterval {
+        let raw = scrubValue ?? clock.currentTime
+        return min(max(raw, 0), max(clock.duration, 0))
+    }
+
+    private var remainingTime: TimeInterval {
+        max(0, clock.duration - displayedTime)
+    }
+}
+
+private struct SystemVolumeSlider: UIViewRepresentable {
+    func makeUIView(context: Context) -> MPVolumeView {
+        let view = MPVolumeView(frame: .zero)
+        view.showsRouteButton = false
+        view.showsVolumeSlider = true
+        view.tintColor = UIColor.white.withAlphaComponent(0.88)
+        view.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return view
+    }
+
+    func updateUIView(_ uiView: MPVolumeView, context: Context) {}
+}
+
+private struct PlayerBackdrop: View, Equatable {
+    let track: Track
+    let accent: AccentTheme
+
+    static func == (lhs: PlayerBackdrop, rhs: PlayerBackdrop) -> Bool {
+        lhs.track.id == rhs.track.id
+            && lhs.track.coverURL == rhs.track.coverURL
+            && lhs.track.coverAssetName == rhs.track.coverAssetName
+            && lhs.track.localCoverFile == rhs.track.localCoverFile
+            && lhs.accent == rhs.accent
+    }
+
+    var body: some View {
+        ZStack {
+            Color.black
+
+            GeometryReader { proxy in
+                ArtworkImage(track: track)
+                    .frame(width: proxy.size.width, height: proxy.size.height)
+                    .clipped()
+                    .scaleEffect(1.38)
+                    .blur(radius: 48)
+                    .opacity(0.82)
+            }
+            .ignoresSafeArea()
+
+            LinearGradient(
+                stops: [
+                    .init(color: Color.black.opacity(0.18), location: 0),
+                    .init(color: Color.black.opacity(0.54), location: 0.5),
+                    .init(color: Color.black.opacity(0.92), location: 1)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+
+            RadialGradient(
+                colors: [accent.primary.opacity(0.24), .clear],
+                center: .topTrailing,
+                startRadius: 20,
+                endRadius: 380
+            )
+            .blendMode(.plusLighter)
+        }
+        .ignoresSafeArea()
+        .animation(.easeInOut(duration: 0.5), value: track.id)
+    }
+}
+
 private struct NowPlayingVisualizer: View {
-    let levels: [CGFloat]
-    let tint: Color
+    @EnvironmentObject private var visualizer: PlaybackVisualizerStore
+    @EnvironmentObject private var settings: SettingsStore
 
     var body: some View {
         HStack(alignment: .bottom, spacing: 3) {
-            ForEach(Array(levels.enumerated()), id: \.offset) { _, level in
+            ForEach(Array(visualizer.levels.enumerated()), id: \.offset) { _, level in
                 Capsule()
                     .fill(
                         LinearGradient(
-                            colors: [tint.opacity(0.95), tint.opacity(0.35)],
+                            colors: [
+                                settings.settings.accent.primary.opacity(0.95),
+                                settings.settings.accent.primary.opacity(0.35)
+                            ],
                             startPoint: .top,
                             endPoint: .bottom
                         )
@@ -742,6 +863,6 @@ private struct NowPlayingVisualizer: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .center)
-        .animation(.easeOut(duration: 0.10), value: levels)
+        .animation(.easeOut(duration: 0.10), value: visualizer.levels)
     }
 }
