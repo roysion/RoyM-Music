@@ -521,7 +521,7 @@ struct NowPlayingView: View {
                 topBarDragOffset = 900
                 topBarDragProgress = 1
             }
-        } completion: { _ in
+        } completion: {
             dismiss()
         }
     }
