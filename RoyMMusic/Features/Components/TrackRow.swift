@@ -209,12 +209,13 @@ struct TrackMenuItems: View {
     }
 
     private var shareURL: URL? {
+        guard let resource = track.resource else { return nil }
         let url: URL
         switch track.kind {
         case .downloaded:
-            url = DiskStore.downloadsDirectory.appendingPathComponent(track.resource)
+            url = DiskStore.downloadsDirectory.appendingPathComponent(resource)
         case .local:
-            url = DiskStore.localMusicDirectory.appendingPathComponent(track.resource)
+            url = DiskStore.localMusicDirectory.appendingPathComponent(resource)
         default:
             return nil
         }
