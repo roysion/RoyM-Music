@@ -303,7 +303,7 @@ Scripts/
 Tests/             macOS 冒烟测试：LX 运行时、平台搜索、真实音源导入、SourceRegistry、首页推荐数据、真实音源探测、LRCLIB 歌词、排行榜、播放偏好/队列快照与搜索筛选持久化
 server/           参考音源服务（Node.js，无依赖）
 examples/         示例音源配置
-docs/             音源格式文档
+docs/             音源格式文档与 Instruments 性能基线说明
 .github/
   workflows/      GitHub Actions 的 CI 与 Release 构建
 ```
@@ -350,12 +350,13 @@ docs/             音源格式文档
 - 已通过 Swift 5.9 语法解析检查全部 78 个应用 Swift 文件（另含 2 个 Widget Extension Swift 文件）；
 - GitHub Actions 的 `iOS CI Build` 在 macOS arm64 Runner、Xcode 26.6、iOS Simulator 26.5 SDK 上，以 iOS 17.0 为部署目标完成完整 Debug 编译（包含全部 SwiftUI 视图、JavaScriptCore 运行时、CommonCrypto 加密辅助、五平台搜索适配与 WidgetKit Live Activity 扩展）；
 - v1.6.0 的 `iOS CI Build` 与 `Release IPA` 已通过；Release 工作流完成未签名 device archive、IPA 打包、扩展嵌入检查（`PlugIns/RoyMMusicWidgets.appex`）与发布；
-- `Lyrics Smoke` 与 `Chart Smoke` 已在 v1.5.2 通过；`LX Registry Smoke` 在 v1.5.2 重跑通过（首次运行被 GitHub Actions 取消）；v1.5.3 只删除频谱和调整播放器标签，由主构建与发布构建覆盖；
+- v1.6.0 的 `Lyrics Smoke`、`Feature Logic Smoke`、`iOS CI Build` 与 `Release IPA` 全部通过；`Chart Smoke` 已在 v1.5.2 通过；`LX Registry Smoke` 在 v1.5.2 重跑通过（首次运行被 GitHub Actions 取消）；
 - `iOS CI Build` 还会运行 `Tests/LXRuntimeSmoke.swift`，在本地 JavaScriptCore 中验证 JS 桥接、Buffer / MD5、`lx.request` / `lx.on` / `lx.send`、定时器以及 `musicUrl` 解析路径；
 - 手动工作流 `LX Search Smoke` 已实际验证五个平台的搜索接口；`LX Import Smoke` 已用真实洛雪自定义源验证下载、元数据解析、初始化与五平台声明，并用测试脚本验证管理器搜索与播放地址解析；
 - 手动工作流 `LX Registry Smoke` 已用合成洛雪脚本验证 SourceRegistry 的搜索与播放解析、坏播放地址自动回退到下一个脚本、首页推荐从导入音源自动更新、示例音源的删除 / 恢复与持久化；
 - 手动工作流 `LX Source Probe` 已用真实洛雪脚本验证：`doubao` 11.11 与 `fish` 1.10.0 可在五个平台解析并通过 Range 请求拿到真实音频；`changqing` 1.3.0 解析出的代理地址返回 HTTP 522，`qingliang` 2.1.0 部分平台返回 403 / 超时；
-- 手动工作流 `Lyrics Smoke` 已实测 LRCLIB 精确查找（`晴天`）与标题搜索回退（`屋顶` / 周杰伦、温岚、吴宗宪），并验证旧 `settings.json` 迁移和在线歌词开关持久化；
+- 手动工作流 `Lyrics Smoke` 已实测 LRCLIB 精确查找（`晴天`）与标题搜索回退（`屋顶` / 周杰伦、温岚、吴宗宪），并验证旧 `settings.json` 迁移、在线歌词开关、音频工作台范围钳制、自定义预设与歌词新设置的往返；
+- 手动工作流 `Feature Logic Smoke` 已通过：已验证按歌音源 / 音质偏好持久化与「自动」清除、队列 / 候选 / 随机 / 循环快照往返，以及保存搜索筛选的创建、同名替换、重载和删除；
 - 手动工作流 `Chart Smoke` 已实测 16 个平台官方榜接口（含封面与 LX 播放载荷）；聚合榜使用已通过 `LX Registry Smoke` 覆盖的注册表搜索链路；音频层通过 Linux DSP 运行时套件验证 5 段 EQ、混响、3D、音量均衡、限幅与格式通过 / 旁路；
 - 音乐库的 M3U / JSON 编解码、歌单导入导出、批量下载与周报数据通过独立运行时测试；音效、歌词逐字、锁屏活动等 SwiftUI / AVFoundation 行为仍以真机验证为准；
 - 封面：`LX Search Smoke` 会检查酷我搜索结果封面，`LX Import Smoke` 会检查管理器搜索映射中的酷我封面，`LX Registry Smoke` 覆盖缺失封面从备用候选补齐与旧数据回退读取；
@@ -363,7 +364,7 @@ docs/             音源格式文档
 - `project.pbxproj` 已生成并通过 plist / OpenStep 解析与目标检查（主 App、WidgetKit 扩展与嵌入关系）；
 - 参考音源服务的搜索、配置、歌词、封面、流媒体 Range 请求、两条线路均已用 `curl` 实测；
 - 音频时长、封面分辨率与 App Icon 透明度已用 ffmpeg / ImageMagick 检查；
-- **尚未在真机上运行验证，也没有做性能、后台播放、锁屏 / 灵动岛活动、音频 Tap、交叉淡入淡出、更新卡片、IPA 下载、分享菜单或洛雪 JS 自定义源的运行时的真机测试。**
+- **尚未在真机上运行验证，也没有做性能、后台播放、锁屏 / 灵动岛活动、音频 Tap、交叉淡入淡出、自定义调音台与输出设备配置、队列恢复、下载续传、更新卡片、IPA 下载、分享菜单或洛雪 JS 自定义源的运行时的真机测试。**
 
 可在 [GitHub Actions](https://github.com/roysion/RoyM-Music/actions) 查看每次编译记录。如果本地 Xcode 出现与 CI 不同的编译或链接问题，请附上具体报错继续排查。
 
