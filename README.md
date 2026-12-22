@@ -345,7 +345,7 @@ docs/             音源格式文档
 - 已通过 Swift 5.9 语法解析检查全部 71 个应用 Swift 文件（另含 2 个 Widget Extension Swift 文件）；
 - GitHub Actions 的 `iOS CI Build` 在 macOS arm64 Runner、Xcode 26.6、iOS Simulator 26.5 SDK 上，以 iOS 17.0 为部署目标完成完整 Debug 编译（包含全部 SwiftUI 视图、JavaScriptCore 运行时、CommonCrypto 加密辅助、五平台搜索适配与 WidgetKit Live Activity 扩展）；
 - v1.5.2 的 `iOS CI Build` 与 `Release IPA` 已通过；Release 工作流完成未签名 device archive、IPA 打包、扩展嵌入检查（`PlugIns/RoyMMusicWidgets.appex`）与发布；
-- v1.5.2 的 `LX Registry Smoke` 通过；`Lyrics Smoke` 已通过（包含 v1.5.2 的设置迁移）；`Chart Smoke` 已通过（排行榜代码未变）；
+- v1.5.2 的 `Lyrics Smoke` 与 `Chart Smoke` 通过；`LX Registry Smoke` 已在 v1.5.1 验证通过（v1.5.2 未改动该链路）；
 - `iOS CI Build` 还会运行 `Tests/LXRuntimeSmoke.swift`，在本地 JavaScriptCore 中验证 JS 桥接、Buffer / MD5、`lx.request` / `lx.on` / `lx.send`、定时器以及 `musicUrl` 解析路径；
 - 手动工作流 `LX Search Smoke` 已实际验证五个平台的搜索接口；`LX Import Smoke` 已用真实洛雪自定义源验证下载、元数据解析、初始化与五平台声明，并用测试脚本验证管理器搜索与播放地址解析；
 - 手动工作流 `LX Registry Smoke` 已用合成洛雪脚本验证 SourceRegistry 的搜索与播放解析、坏播放地址自动回退到下一个脚本、首页推荐从导入音源自动更新、示例音源的删除 / 恢复与持久化；
