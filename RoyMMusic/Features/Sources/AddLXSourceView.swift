@@ -86,7 +86,12 @@ struct AddLXSourceView: View {
             }
             .fileImporter(
                 isPresented: $showFileImporter,
-                allowedContentTypes: [.plainText, .sourceCode, UTType(filenameExtension: "js") ?? .plainText],
+                // Use the broad data type: some Files providers report .js
+                // scripts with a private/dynamic UTI that does not conform to
+                // public.plain-text or public.source-code, which left the
+                // document picker's files greyed out and the confirm button
+                // disabled. We validate UTF-8 and size after selection.
+                allowedContentTypes: [.data],
                 allowsMultipleSelection: false
             ) { result in
                 handleFileSelection(result)
@@ -287,7 +292,7 @@ struct AddLXSourceView: View {
                         .font(LXFont.body(15, weight: .semibold))
                         .foregroundStyle(LXPalette.textPrimary)
 
-                    Text("从「文件」App 选择 .js 或 .txt 文件，读取后会切换到「粘贴脚本」模式，确认内容后再导入。")
+                    Text("从「文件」App 选择 .js、.txt 或其他纯文本脚本，读取后会切换到「粘贴脚本」模式，确认内容后再导入。")
                         .font(LXFont.caption(12))
                         .foregroundStyle(LXPalette.textSecondary)
                         .multilineTextAlignment(.center)

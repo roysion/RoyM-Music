@@ -126,7 +126,10 @@ struct AddSourceView: View {
             }
             .fileImporter(
                 isPresented: $showFileImporter,
-                allowedContentTypes: [.json, .plainText],
+                // Some Files providers report JSON with a dynamic UTI that
+                // does not conform to public.json; accept data and validate
+                // the UTF-8/JSON content in handleFileSelection instead.
+                allowedContentTypes: [.data],
                 allowsMultipleSelection: false
             ) { result in
                 handleFileSelection(result)

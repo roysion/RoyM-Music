@@ -20,7 +20,7 @@ struct SettingsView: View {
     @State private var presetName = ""
 
     private var version: String {
-        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.6.0"
+        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.7.0"
         let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
         return "\(short) (\(build))"
     }
@@ -98,23 +98,18 @@ struct SettingsView: View {
     private var banner: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 14) {
-                ZStack {
-                    Circle()
-                        .fill(settings.settings.accent.gradient)
-                        .frame(width: 62, height: 62)
-                    Circle()
-                        .strokeBorder(Color.white.opacity(0.35), lineWidth: 1)
-                        .frame(width: 62, height: 62)
-                    Image(systemName: "music.note")
-                        .font(.system(size: 26, weight: .bold, design: .rounded))
-                        .foregroundStyle(.white)
-                        .shadow(color: Color.black.opacity(0.18), radius: 4, x: 0, y: 2)
-                    Image(systemName: "sparkles")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(Color.white.opacity(0.9))
-                        .offset(x: 22, y: -22)
-                }
-                .shadow(color: settings.settings.accent.primary.opacity(0.35), radius: 16, x: 0, y: 8)
+                Image("BrandMark")
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFit()
+                    .frame(width: 62, height: 62)
+                    .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 15, style: .continuous)
+                            .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
+                    }
+                    .shadow(color: Color.black.opacity(0.35), radius: 12, x: 0, y: 6)
+                    .accessibilityLabel("RoyM音乐")
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text("RoyM音乐")

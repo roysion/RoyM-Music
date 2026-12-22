@@ -9,7 +9,10 @@ struct HomeView: View {
     @EnvironmentObject private var downloads: DownloadManager
     @EnvironmentObject private var homeFeed: HomeFeedStore
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showCharts = false
+    @State private var carouselIndex = 0
+    @State private var recommendationOffset = 0
 
     var body: some View {
         NavigationStack {
@@ -67,6 +70,9 @@ struct HomeView: View {
             }
             .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
                 Task { await homeFeed.refreshIfNeeded(registry: registry) }
+            }
+            .onChange(of: homeFeed.playbackTracks.map(\.identityKey)) { _, _ in
+                resetHomePaging()
             }
             .sheet(isPresented: $showCharts) {
                 ChartsView(onClose: { showCharts = false })
@@ -252,17 +258,101 @@ struct HomeView: View {
         .buttonStyle(PressableButtonStyle(scale: 0.99))
     }
 
-    // MARK: - Hero / empty state
+    // MARK: - Today's Picks carousel / empty state
+
+    private static let carouselPageLimit = 5
+
+    /// The first five tracks of the feed queue drive the cover carousel. When
+    /// the queue is still short they all fit on fewer pages; the daily hero is
+    /// always available as a one-page fallback while the rest is loading.
+    private var carouselTracks: [Track] {
+        let tracks = Array(homeFeed.playbackTracks.prefix(Self.carouselPageLimit))
+        if !tracks.isEmpty { return tracks }
+        if let hero = homeFeed.hero { return [hero] }
+        return []
+    }
 
     @ViewBuilder
     private var heroSection: some View {
-        if let hero = homeFeed.hero {
-            heroCard(hero)
+        if homeFeed.hero != nil, !carouselTracks.isEmpty {
+            heroCarousel
         } else if homeFeed.isLoading {
             HomeHeroSkeleton()
         } else {
             homeEmptyCard
         }
+    }
+
+    private var heroCarousel: some View {
+        let tracks = carouselTracks
+        return VStack(spacing: 8) {
+            TabView(selection: carouselSelection) {
+                ForEach(Array(tracks.enumerated()), id: \.offset) { index, track in
+                    heroCard(track)
+                        .tag(index)
+                }
+            }
+            .tabViewStyle(.page(indexDisplayMode: .never))
+            .frame(height: 356)
+            .task(id: carouselIndex) {
+                guard carouselTracks.count > 1 else { return }
+                try? await Task.sleep(nanoseconds: 5_500_000_000)
+                guard !Task.isCancelled else { return }
+                advanceCarousel()
+            }
+
+            if tracks.count > 1 {
+                carouselDots(count: tracks.count, activeIndex: clampedCarouselIndex)
+            }
+        }
+    }
+
+    /// Keeps the page selection in range if the feed shrinks while the
+    /// carousel is showing a later page.
+    private var carouselSelection: Binding<Int> {
+        Binding(
+            get: { clampedCarouselIndex },
+            set: { carouselIndex = $0 }
+        )
+    }
+
+    private var clampedCarouselIndex: Int {
+        let count = carouselTracks.count
+        guard count > 0 else { return 0 }
+        return min(max(carouselIndex, 0), count - 1)
+    }
+
+    private func advanceCarousel() {
+        let count = carouselTracks.count
+        guard count > 1 else { return }
+        let next = (clampedCarouselIndex + 1) % count
+        if reduceMotion {
+            carouselIndex = next
+        } else {
+            withAnimation(.easeInOut(duration: 0.45)) {
+                carouselIndex = next
+            }
+        }
+    }
+
+    private func carouselDots(count: Int, activeIndex: Int) -> some View {
+        HStack(spacing: 6) {
+            ForEach(0..<count, id: \.self) { index in
+                Capsule()
+                    .fill(
+                        index == activeIndex
+                            ? settings.settings.accent.primary
+                            : LXPalette.textTertiary.opacity(0.32)
+                    )
+                    .frame(width: index == activeIndex ? 18 : 6, height: 6)
+                    .animation(
+                        reduceMotion ? nil : .easeInOut(duration: 0.25),
+                        value: activeIndex
+                    )
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityHidden(true)
     }
 
     private func heroCard(_ track: Track) -> some View {
@@ -306,7 +396,7 @@ struct HomeView: View {
                         Text(
                             homeFeed.isDemoFallback
                                 ? "内置示例音源 · 离线可用"
-                                : "\(homeFeed.dailyThemeTitle) · \(heroSourceLabel)"
+                                : "\(homeFeed.dailyThemeTitle) · \(heroSourceLabel(for: track))"
                         )
                             .font(LXFont.caption(11, weight: .semibold))
                             .foregroundStyle(Color.white.opacity(0.65))
@@ -361,9 +451,23 @@ struct HomeView: View {
         .accessibilityLabel("今日精选：\(track.title)，点击播放")
     }
 
-    private var heroSourceLabel: String {
+    private func heroSourceLabel(for track: Track) -> String {
         if homeFeed.isDemoFallback { return "内置示例音源" }
-        return homeFeed.heroSourceName ?? "RoyM音乐"
+        if let hero = homeFeed.hero, hero.identityKey == track.identityKey {
+            return homeFeed.heroSourceName ?? "RoyM音乐"
+        }
+        let name = registry.displayName(for: track.sourceID)
+        switch name {
+        case "未知音源", "不可用的音源":
+            return "RoyM音乐"
+        default:
+            return name
+        }
+    }
+
+    private func resetHomePaging() {
+        carouselIndex = 0
+        recommendationOffset = 0
     }
 
     private func playHero(_ track: Track) {
@@ -499,94 +603,307 @@ struct HomeView: View {
 
     @ViewBuilder
     private func feedSection(_ section: HomeFeedSection) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            SectionHeader(title: section.title, subtitle: section.subtitle)
-                .padding(.horizontal, 20)
-
-            switch section.style {
-            case .feed:
-                VStack(spacing: 12) {
-                    ForEach(section.tracks) { track in
-                        feedCard(track)
-                    }
-                }
-                .padding(.horizontal, 20)
-
-            case .shelf:
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(alignment: .top, spacing: 14) {
-                        ForEach(section.tracks) { track in
-                            Button {
-                                playTrack(track)
-                            } label: {
-                                shelfCard(track)
-                            }
-                            .buttonStyle(PressableButtonStyle())
-                        }
-                    }
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 4)
-                }
+        switch section.style {
+        case .feed:
+            recommendationModule(section)
+        case .shelf:
+            if section.id == "home-demo" {
+                recommendationModule(section)
+            } else {
+                shelfSection(section)
             }
         }
     }
 
-    private func feedCard(_ track: Track) -> some View {
-        Button {
+    private func shelfSection(_ section: HomeFeedSection) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SectionHeader(title: section.title, subtitle: section.subtitle)
+                .padding(.horizontal, 20)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(alignment: .top, spacing: 14) {
+                    ForEach(section.tracks) { track in
+                        Button {
+                            playTrack(track)
+                        } label: {
+                            shelfCard(track)
+                        }
+                        .buttonStyle(PressableButtonStyle())
+                    }
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 4)
+            }
+        }
+    }
+
+    // MARK: - Recommendation module
+
+    private static let recommendationBatchSize = 5
+
+    /// Everything in the feed queue except the daily hero. The store appends
+    /// the hot "为你推荐" feed section before the 新歌 shelf, so the hot picks
+    /// lead the pool and the module's first batch keeps its for-you identity.
+    /// 换一批 then rotates through the rest of the non-hero queue.
+    private var recommendationOrder: [Track] {
+        guard let heroKey = homeFeed.hero?.identityKey else {
+            return homeFeed.playbackTracks
+        }
+        return homeFeed.playbackTracks.filter { $0.identityKey != heroKey }
+    }
+
+    private var recommendationBatch: [Track] {
+        let order = recommendationOrder
+        guard !order.isEmpty else { return [] }
+        let count = min(Self.recommendationBatchSize, order.count)
+        let start = recommendationOffset % order.count
+        return (0..<count).map { order[(start + $0) % order.count] }
+    }
+
+    private var canRotateRecommendations: Bool {
+        recommendationOrder.count > Self.recommendationBatchSize
+    }
+
+    private var recommendationBatchKey: String {
+        recommendationBatch.map(\.identityKey).joined(separator: "|")
+    }
+
+    private func rotateRecommendations() {
+        guard canRotateRecommendations else { return }
+        Haptic.selection()
+        let next = recommendationOffset + Self.recommendationBatchSize
+        if reduceMotion {
+            recommendationOffset = next
+        } else {
+            withAnimation(.easeInOut(duration: 0.22)) {
+                recommendationOffset = next
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func recommendationModule(_ section: HomeFeedSection) -> some View {
+        let batch = recommendationBatch
+        VStack(alignment: .leading, spacing: 12) {
+            recommendationHeader(section)
+                .padding(.horizontal, 20)
+
+            if !batch.isEmpty {
+                VStack(spacing: 12) {
+                    if let featured = batch.first {
+                        recommendationFeatureCard(featured)
+                    }
+
+                    let compact = Array(batch.dropFirst())
+                    if !compact.isEmpty {
+                        LazyVGrid(
+                            columns: [
+                                GridItem(.flexible(), spacing: 12, alignment: .top),
+                                GridItem(.flexible(), spacing: 12, alignment: .top)
+                            ],
+                            spacing: 12
+                        ) {
+                            ForEach(compact) { track in
+                                recommendationCard(track)
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, 20)
+                .id(recommendationBatchKey)
+                .transition(.opacity)
+            }
+        }
+    }
+
+    private func recommendationHeader(_ section: HomeFeedSection) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(section.title)
+                        .font(LXFont.title(21))
+                        .foregroundStyle(LXPalette.textPrimary)
+                    CapsuleTag(
+                        text: homeFeed.isDemoFallback ? "示例推荐" : "每日推荐",
+                        icon: "sparkles",
+                        tint: settings.settings.accent.primary
+                    )
+                }
+                if let subtitle = section.subtitle {
+                    Text(subtitle)
+                        .font(LXFont.caption(12))
+                        .foregroundStyle(LXPalette.textTertiary)
+                        .lineLimit(1)
+                }
+            }
+
+            Spacer(minLength: 8)
+
+            if canRotateRecommendations {
+                Button {
+                    rotateRecommendations()
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "arrow.triangle.2.circlepath")
+                            .font(.system(size: 10, weight: .bold))
+                        Text("换一批")
+                            .font(LXFont.caption(12, weight: .semibold))
+                    }
+                    .foregroundStyle(settings.settings.accent.primary)
+                    .padding(.horizontal, 10)
+                    .frame(height: 30)
+                    .background(Capsule().fill(settings.settings.accent.primary.opacity(0.12)))
+                    .overlay {
+                        Capsule().strokeBorder(
+                            settings.settings.accent.primary.opacity(0.22),
+                            lineWidth: 0.8
+                        )
+                    }
+                }
+                .buttonStyle(PressableButtonStyle(scale: 0.96))
+                .accessibilityLabel("换一批为你推荐")
+                .accessibilityHint("在本机推荐队列中换一组，不会重新加载音源")
+            }
+        }
+    }
+
+    private func recommendationFeatureCard(_ track: Track) -> some View {
+        let isActive = player.currentTrack?.identityKey == track.identityKey
+        return Button {
             playTrack(track)
         } label: {
             ZStack(alignment: .bottomLeading) {
                 ArtworkImage(track: track)
-                    .frame(height: 154)
+                    .frame(height: 200)
                     .frame(maxWidth: .infinity)
                     .clipped()
 
                 LinearGradient(
                     stops: [
                         .init(color: Color.black.opacity(0.02), location: 0),
-                        .init(color: Color.black.opacity(0.12), location: 0.42),
-                        .init(color: Color.black.opacity(0.78), location: 1)
+                        .init(color: Color.black.opacity(0.14), location: 0.4),
+                        .init(color: Color.black.opacity(0.82), location: 1)
                     ],
                     startPoint: .top,
                     endPoint: .bottom
                 )
 
-                HStack(alignment: .bottom, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(track.title)
-                            .font(LXFont.title(21))
-                            .foregroundStyle(.white)
-                            .lineLimit(1)
-                        Text(track.artist)
-                            .font(LXFont.caption(12))
-                            .foregroundStyle(Color.white.opacity(0.78))
-                            .lineLimit(1)
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack {
+                        CapsuleTag(
+                            text: homeFeed.isDemoFallback ? "示例精选" : "今日主打",
+                            icon: "sparkles",
+                            tint: .white,
+                            filled: true
+                        )
+                        Spacer(minLength: 8)
+                        Circle()
+                            .fill(Color.white.opacity(0.94))
+                            .frame(width: 38, height: 38)
+                            .overlay {
+                                if isActive {
+                                    PlayingIndicator(isPlaying: player.isPlaying)
+                                } else {
+                                    Image(systemName: "play.fill")
+                                        .font(.system(size: 13, weight: .bold))
+                                        .foregroundStyle(Color(hex: "#16161E"))
+                                        .offset(x: 1)
+                                }
+                            }
+                            .shadow(color: Color.black.opacity(0.2), radius: 7, x: 0, y: 3)
                     }
 
-                    Spacer(minLength: 4)
+                    Spacer(minLength: 0)
 
-                    Circle()
-                        .fill(Color.white.opacity(0.94))
-                        .frame(width: 36, height: 36)
-                        .overlay {
-                            Image(systemName: "play.fill")
-                                .font(.system(size: 12, weight: .bold))
-                                .foregroundStyle(Color(hex: "#16161E"))
-                                .offset(x: 1)
-                        }
+                    Text(track.title)
+                        .font(LXFont.display(26))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                    Text("\(track.artist) · \(track.displayAlbum)")
+                        .font(LXFont.body(13, weight: .medium))
+                        .foregroundStyle(Color.white.opacity(0.74))
+                        .lineLimit(1)
+                        .padding(.top, 3)
                 }
                 .padding(16)
             }
-            .frame(height: 154)
-            .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+            .frame(height: 200)
+            .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
             .overlay {
-                RoundedRectangle(cornerRadius: 26, style: .continuous)
+                RoundedRectangle(cornerRadius: 28, style: .continuous)
                     .strokeBorder(Color.white.opacity(0.16), lineWidth: 0.8)
             }
-            .shadow(color: Color.black.opacity(0.18), radius: 16, x: 0, y: 8)
+            .shadow(color: Color.black.opacity(0.20), radius: 18, x: 0, y: 10)
         }
         .buttonStyle(PressableButtonStyle(scale: 0.985))
+        .accessibilityLabel("为你推荐主打：\(track.title)，\(track.artist)，点击播放")
+        .accessibilityValue(isActive ? "正在播放" : "")
+    }
+
+    private func recommendationCard(_ track: Track) -> some View {
+        let isActive = player.currentTrack?.identityKey == track.identityKey
+        return Button {
+            playTrack(track)
+        } label: {
+            VStack(alignment: .leading, spacing: 0) {
+                ZStack(alignment: .bottomTrailing) {
+                    ArtworkImage(track: track)
+                        .frame(height: 124)
+                        .frame(maxWidth: .infinity)
+                        .clipped()
+
+                    Circle()
+                        .fill(Color.white.opacity(0.94))
+                        .frame(width: 32, height: 32)
+                        .overlay {
+                            if isActive {
+                                PlayingIndicator(isPlaying: player.isPlaying)
+                            } else {
+                                Image(systemName: "play.fill")
+                                    .font(.system(size: 11, weight: .bold))
+                                    .foregroundStyle(Color(hex: "#16161E"))
+                                    .offset(x: 1)
+                            }
+                        }
+                        .shadow(color: Color.black.opacity(0.2), radius: 6, x: 0, y: 3)
+                        .padding(8)
+                }
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(track.title)
+                        .font(LXFont.body(14, weight: .semibold))
+                        .foregroundStyle(
+                            isActive ? settings.settings.accent.primary : LXPalette.textPrimary
+                        )
+                        .lineLimit(1)
+                    Text(track.artist)
+                        .font(LXFont.caption(11))
+                        .foregroundStyle(LXPalette.textSecondary)
+                        .lineLimit(1)
+                }
+                .padding(.horizontal, 10)
+                .padding(.top, 8)
+                .padding(.bottom, 10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .background {
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .fill(.ultraThinMaterial)
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 20, style: .continuous)
+                            .fill(LXPalette.card.opacity(0.30))
+                    }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.16), lineWidth: 0.8)
+            }
+        }
+        .buttonStyle(PressableButtonStyle(scale: 0.975))
         .accessibilityLabel("\(track.title)，\(track.artist)，点击播放")
+        .accessibilityValue(isActive ? "正在播放" : "")
     }
 
     private func shelfCard(_ track: Track) -> some View {

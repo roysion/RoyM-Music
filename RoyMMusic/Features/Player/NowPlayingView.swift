@@ -36,6 +36,12 @@ struct NowPlayingView: View {
             }
         }
         .preferredColorScheme(.dark)
+        .background(
+            EdgeSwipeBack {
+                Haptic.light()
+                dismiss()
+            }
+        )
         .task(id: lyricsTaskKey) {
             await loadLyricsIfNeeded()
         }
@@ -151,6 +157,13 @@ struct NowPlayingView: View {
                         verticalSwipeOffset = 0
                     }
                 }
+                if horizontal > 84,
+                   horizontal > abs(vertical) * 1.2,
+                   value.startLocation.x < 200 {
+                    Haptic.light()
+                    dismiss()
+                    return
+                }
                 guard abs(vertical) > 64, abs(vertical) > abs(horizontal) * 1.35 else {
                     return
                 }
@@ -175,6 +188,7 @@ struct NowPlayingView: View {
             }
             .buttonStyle(PressableButtonStyle())
             .accessibilityLabel("收起播放器")
+            .accessibilityHint("轻点收起，或从左向右滑动返回")
 
             Spacer(minLength: 4)
 

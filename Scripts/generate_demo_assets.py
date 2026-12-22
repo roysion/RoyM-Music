@@ -9,7 +9,9 @@ Generates every demo asset for the app from scratch:
 * 8 instrumental demo tracks (pure Python stdlib synthesis -> WAV -> ffmpeg/MP3)
 * 8 timed, original Chinese LRC lyric files
 * 8 original abstract cover artworks (procedural PPM -> ImageMagick JPEG)
-* 1 original 1024x1024 app icon (PGM/PPM -> ImageMagick PNG24, no alpha)
+* 1 original 1024x1024 app icon: an artistic, hand-built "RoyM" wordmark
+* 1 original 1024x1024 BrandMark imageset (the same wordmark for Settings)
+  (both: PPM -> ImageMagick PNG24, no alpha)
 * RoyMMusic/Resources/Demo/ATTRIBUTION.md
 
 Nothing is downloaded: no samples, fonts, photos or third-party artwork are
@@ -3676,84 +3678,204 @@ def art_ellipse_solid(cv, cx, cy, rx, ry, rot, color, alpha=1.0, aa=1.0, mode="o
                 B[i] += cb * a
 
 
-def make_icon(ppm_path, seed=9100):
+# --------------------------------------------------------------------------
+# RoyM wordmark - v1.7 brand identity (hand-built, no fonts)
+# --------------------------------------------------------------------------
+# "RoyM" is built only from Canvas strokes and discs: R = stem + rounded bowl
+# + diagonal leg, o = a vinyl record (ring + centre label), y = a V with a
+# straight descender, M = two stems joined by a centre V.  The silhouette is
+# filled with the app's aurora gradient (cyan #38BDF8 -> violet #A78BFA ->
+# pink #F472B6) and lit by a blurred copy of its own mask.  The app icon adds
+# an equalizer waveform beneath the wordmark; the in-app BrandMark reuses the
+# same letterforms without it.
+
+BRAND_FILL = [(0.0, "#38BDF8"), (0.55, "#A78BFA"), (1.0, "#F472B6")]
+ROYM_CENTER = (512.0, 553.5)          # centre of the wordmark's design bounds
+ROYM_BOUNDS = (63.0, 396.0, 961.0, 711.0)  # left, top, right, bottom (design px)
+
+
+def _roym_map(x, y, cx, cy, scale):
+    return (cx + (x - ROYM_CENTER[0]) * scale, cy + (y - ROYM_CENTER[1]) * scale)
+
+
+def _roym_arc(cx, cy, r, a0, a1, n=40):
+    """Sample a circular arc (degrees, 0 = +x, 90 = down) as design points."""
+    return [(cx + r * math.cos(math.radians(a0 + (a1 - a0) * k / n)),
+             cy + r * math.sin(math.radians(a0 + (a1 - a0) * k / n))) for k in range(n + 1)]
+
+
+def _roym_stroke(cv, pts, width, color, alpha=1.0, mode="over"):
+    """Round-capped, round-joined polyline made from lines and joint discs."""
+    for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+        cv.add_line(x0, y0, x1, y1, width, color, alpha, mode=mode, aa=1.15)
+    for (x, y) in pts:
+        cv.add_disc(x, y, width * 0.5, color, alpha, mode=mode, aa=1.15)
+
+
+def _draw_roym_mask(cv, cx, cy, scale, color=(1.0, 1.0, 1.0)):
+    """Draw the wordmark silhouette on a mask canvas (white ink on black)."""
+    def p(x, y):
+        return _roym_map(x, y, cx, cy, scale)
+
+    def stroke(pts, width):
+        _roym_stroke(cv, [p(x, y) for x, y in pts], width * scale, color)
+
+    def disc(x, y, r, fill):
+        sx, sy = p(x, y)
+        cv.add_disc(sx, sy, r * scale, fill, 1.0, mode="over", aa=1.15)
+
+    rx = 63.0  # left edge of the R; the other glyphs are laid out from here
+
+    # R: stem, top bar, rounded bowl, bottom bar, diagonal leg.
+    stroke([(rx + 28.0, 600.0), (rx + 28.0, 424.0)], 56.0)
+    stroke([(rx + 28.0, 424.0), (rx + 108.0, 424.0)], 56.0)
+    stroke(_roym_arc(rx + 108.0, 482.0, 58.0, -90.0, 90.0, 44), 56.0)
+    stroke([(rx + 108.0, 540.0), (rx + 28.0, 540.0)], 56.0)
+    stroke([(rx + 148.0, 542.0), (rx + 222.0, 600.0)], 56.0)
+
+    # o: a vinyl record - thick ring, dark hole, small centre label.
+    ox = rx + 372.0
+    disc(ox, 536.0, 92.0, color)
+    disc(ox, 536.0, 38.0, (0.0, 0.0, 0.0))
+    disc(ox, 536.0, 14.0, color)
+
+    # y: V shape with a straight descender.
+    stroke([(rx + 519.0, 470.0), (rx + 577.0, 574.0)], 54.0)
+    stroke([(rx + 635.0, 470.0), (rx + 577.0, 574.0)], 54.0)
+    stroke([(rx + 577.0, 574.0), (rx + 577.0, 684.0)], 54.0)
+
+    # M: two stems joined by a centre V.
+    stroke([(rx + 718.0, 600.0), (rx + 718.0, 424.0)], 56.0)
+    stroke([(rx + 718.0, 424.0), (rx + 794.0, 538.0)], 56.0)
+    stroke([(rx + 794.0, 538.0), (rx + 870.0, 424.0)], 56.0)
+    stroke([(rx + 870.0, 424.0), (rx + 870.0, 600.0)], 56.0)
+
+
+def _draw_waveform_mask(cv, cx, cy, width, scale, color=(1.0, 1.0, 1.0)):
+    """Equalizer bars under the icon wordmark (music cue, not a letter)."""
+    pattern = [0.16, 0.28, 0.52, 0.86, 0.54, 0.36, 0.70, 1.00, 0.76,
+               0.42, 0.62, 0.88, 0.50, 0.30, 0.18]
+    n = len(pattern)
+    pitch = width / float(n - 1)
+    bar_w = pitch * 0.34
+    for i, h in enumerate(pattern):
+        x = cx - width * 0.5 + i * pitch
+        half = 62.0 * h * scale
+        cv.add_line(x, cy - half, x, cy + half, bar_w * scale, color, 1.0, mode="over", aa=1.15)
+
+
+def _box_blur_plane(src, w, h, radius, passes=3):
+    """Separable box blur (3 passes ~= Gaussian) used for the neon rim light."""
+    r = int(radius)
+    if r <= 0:
+        return list(src)
+    inv = 1.0 / (2 * r + 1)
+    cur = list(src)
+    for _ in range(passes):
+        tmp = [0.0] * (w * h)
+        for y in range(h):
+            row = y * w
+            acc = 0.0
+            for dx in range(-r, r + 1):
+                acc += cur[row + (0 if dx < 0 else dx)]
+            for x in range(w):
+                tmp[row + x] = acc * inv
+                add_i = x + r + 1
+                sub_i = x - r
+                acc += cur[row + (add_i if add_i < w else w - 1)]
+                acc -= cur[row + (sub_i if sub_i >= 0 else 0)]
+        out = [0.0] * (w * h)
+        for x in range(w):
+            acc = 0.0
+            for dy in range(-r, r + 1):
+                acc += tmp[(0 if dy < 0 else dy) * w + x]
+            for y in range(h):
+                out[y * w + x] = acc * inv
+                add_y = y + r + 1
+                sub_y = y - r
+                acc += tmp[(add_y if add_y < h else h - 1) * w + x]
+                acc -= tmp[(sub_y if sub_y >= 0 else 0) * w + x]
+        cur = out
+    return cur
+
+
+def _paint_roym(cv, mask, glow, bounds, glow_strength=0.55):
+    """Fill the mask with the aurora gradient and add the blurred neon glow."""
+    W, H = cv.w, cv.h
+    x0, y0, x1, y1 = bounds
+    lut = build_lut(BRAND_FILL, 2048)
+    n = len(lut) - 1
+    invx = 1.0 / max(1e-6, x1 - x0)
+    invy = 1.0 / max(1e-6, y1 - y0)
+    M = mask.R
+    GL = glow
+    R, G, B = cv.R, cv.G, cv.B
+    for y in range(H):
+        ty = clamp01((y - y0) * invy)
+        base = y * W
+        shade = 1.08 - 0.24 * ty  # top of the glyphs catches a little more light
+        for x in range(W):
+            i = base + x
+            m = M[i]
+            g = GL[i]
+            if m <= 0.0 and g <= 0.002:
+                continue
+            tx = clamp01((x - x0) * invx)
+            t = clamp01(0.62 * tx + 0.38 * ty)
+            c = lut[int(t * n + 0.5)]
+            if g > 0.0:
+                a = g * glow_strength
+                R[i] += c[0] * a
+                G[i] += c[1] * a
+                B[i] += c[2] * a
+            if m > 0.0:
+                cr = c[0] * shade
+                cg = c[1] * shade
+                cb = c[2] * shade
+                ia = 1.0 - m
+                R[i] = R[i] * ia + cr * m
+                G[i] = G[i] * ia + cg * m
+                B[i] = B[i] * ia + cb * m
+def _make_roym_artwork(ppm_path, seed, variant):
     W = H = 1024
     rng = random.Random(seed)
     cv = Canvas(W, H, color=hex2rgb("#04050a"))
-    cv.fill_radial([(0.0, "#171b27"), (0.30, "#12151f"), (0.58, "#0b0d15"), (0.82, "#07080e"),
-                    (1.0, "#040509")], 512.0, 478.0, 880.0, 880.0)
-    cv.add_glow(0.72 * W, 0.20 * H, 0.60 * W, 0.52 * H, hex2rgb("#ff6a5c"), 0.040, 2.2)
-    cv.add_glow(0.24 * W, 0.84 * H, 0.58 * W, 0.50 * H, hex2rgb("#7a5cff"), 0.045, 2.2)
-    cv.apply_grain(0.010, seed + 1)
+    cv.fill_radial([(0.0, "#141a2c"), (0.30, "#0d1220"), (0.62, "#070a14"), (1.0, "#03040a")],
+                   512.0, 470.0, 900.0, 900.0)
+    # Aurora wash: cyan top-left, pink bottom-right, violet in the middle.
+    cv.add_glow(0.18 * W, 0.20 * H, 0.66 * W, 0.56 * H, hex2rgb("#38BDF8"), 0.100, 2.2)
+    cv.add_glow(0.84 * W, 0.82 * H, 0.66 * W, 0.56 * H, hex2rgb("#F472B6"), 0.100, 2.2)
+    cv.add_glow(0.56 * W, 0.46 * H, 0.56 * W, 0.48 * H, hex2rgb("#A78BFA"), 0.065, 2.4)
+    art_stars(cv, rng, 70, 0.03, 0.97, colors=("#bfe9ff", "#e6f4ff", "#d8c8ff", "#ffd7ef"),
+              inten=(0.03, 0.16), radii=(0.6, 1.5))
+    cv.apply_grain(0.005, seed + 1)
+    cv.apply_vignette(0.22, 2.0)
 
-    cx, cy = 512.0, 506.0
-    # aurora colour cycle: coral -> hot pink -> violet -> indigo -> back to coral
-    stops = [(20, "#ff4a8c"), (52, "#c955e2"), (90, "#765cff"), (136, "#5a50f2"),
-             (180, "#784cf0"), (225, "#cf52bd"), (270, "#ff725c"), (304, "#ff5f82"),
-             (330, "#ff4a92"), (352, "#ff4288")]
-    ring_lut = cyclic_lut(stops, 720)
-    ring_lut_light = [(min(1.0, r * 0.88 + 0.12), min(1.0, g * 0.88 + 0.12), min(1.0, b * 0.88 + 0.12))
-                      for r, g, b in ring_lut]
-    # faint coloured falloff in the ink background
-    cv.add_glow(cx, cy, 480.0, 480.0, hex2rgb("#ff3d8a"), 0.030, 2.0)
-    # luminous ring (wide glow, mid glow, crisp core, inner sheen)
-    cv.add_ring_gradient(cx, cy, 352.0, 150.0, ring_lut, 0.070, soft=60.0)
-    cv.add_ring_gradient(cx, cy, 352.0, 62.0, ring_lut, 0.27, soft=20.0)
-    cv.add_ring_gradient(cx, cy, 352.0, 27.0, ring_lut_light, 0.97, soft=1.5)
-    cv.add_ring_gradient(cx, cy, 352.0, 8.0, ring_lut_light, 0.32, soft=3.0)
-    # thin orbital ring
-    cv.add_ring_gradient(cx, cy, 404.0, 2.6, ring_lut, 0.30, soft=1.3)
-    cv.add_ring_gradient(cx, cy, 404.0, 14.0, ring_lut, 0.045, soft=8.0)
-    # aurora ribbons drifting inward from the ring
-    cv.add_arc(cx, cy, 318.0, 20.0, hex2rgb("#ff7d8f"), 0.085, 274.0, 342.0, soft=15.0, ang_soft=30.0,
-               taper=0.45, mode="add")
-    cv.add_arc(cx, cy, 300.0, 12.0, hex2rgb("#c46cff"), 0.060, 300.0, 352.0, soft=10.0, ang_soft=24.0,
-               taper=0.50, mode="add")
-    cv.add_arc(cx, cy, 334.0, 8.0, hex2rgb("#ffb08a"), 0.070, 285.0, 322.0, soft=7.0, ang_soft=20.0,
-               taper=0.50, mode="add")
-    cv.add_arc(cx, cy, 318.0, 18.0, hex2rgb("#7a8bff"), 0.050, 42.0, 102.0, soft=14.0, ang_soft=28.0,
-               taper=0.50, mode="add")
-    cv.add_arc(cx, cy, 302.0, 10.0, hex2rgb("#9f6cff"), 0.050, 62.0, 120.0, soft=9.0, ang_soft=22.0,
-               taper=0.50, mode="add")
-
-    # ---- white mark: a snow-star that is also an eighth note ------------
-    white = hex2rgb("#f9f7f2")
-    cv.add_glow(cx, cy, 214.0, 214.0, white, 0.035, 2.0)
-    arm_angles = (30.0, 150.0, 210.0)
-    for ang in arm_angles:
-        rad = math.radians(ang)
-        ux, uy = math.cos(rad), math.sin(rad)
-        cv.add_line(cx, cy, cx + 172.0 * ux, cy + 172.0 * uy, 34.0, white, 1.0, mode="over", aa=1.25)
-        bx, by = cx + 112.0 * ux, cy + 112.0 * uy
-        for s in (-1.0, 1.0):
-            a2 = rad + math.radians(s * 58.0)
-            cv.add_line(bx, by, bx + 50.0 * math.cos(a2), by + 50.0 * math.sin(a2), 20.0, white, 1.0,
-                        mode="over", aa=1.25)
-    # stem (top arm)
-    cv.add_line(cx, cy, cx, cy - 206.0, 34.0, white, 1.0, mode="over", aa=1.25)
-    for s in (-1.0, 1.0):
-        a2 = math.radians(-90.0 + s * 55.0)
-        cv.add_line(cx, cy - 112.0, cx + 42.0 * math.cos(a2), cy - 112.0 + 42.0 * math.sin(a2), 19.0,
-                    white, 1.0, mode="over", aa=1.25)
-    # lower stem: joins the snow-star boss to the note head
-    cv.add_line(cx, cy, cx + 3.0, cy + 174.0, 34.0, white, 1.0, mode="over", aa=1.25)
-    # note head at the bottom arm
-    art_ellipse_solid(cv, cx + 3.0, cy + 174.0, 73.0, 50.0, -0.32, white, 1.0, aa=1.15)
-    # flag: tapered brush stroke curling right from the top of the stem
-    flag_pts = quad_bezier((cx, cy - 196.0), (cx + 112.0, cy - 194.0), (cx + 74.0, cy - 84.0), n=64)
-    flag_r = [21.0 - 13.5 * ((k / 64.0) ** 1.2) for k in range(65)]
-    cv.add_brush_path(flag_pts, flag_r, white, alpha=1.0, mode="over")
-    # unifying center boss
-    cv.add_disc(cx, cy, 46.0, white, 1.0, mode="over", aa=1.25)
-
-    # tiny star accents between mark and ring
-    for sxp, syp, s, al in [(cx - 208.0, cy - 184.0, 14.0, 0.95), (cx + 218.0, cy + 158.0, 9.0, 0.82),
-                            (cx + 236.0, cy - 86.0, 5.0, 0.80), (cx - 218.0, cy + 118.0, 5.0, 0.72)]:
-        cv.add_streak(sxp - s, syp, sxp + s, syp, max(0.8, s * 0.095), white, al, mode="add", end_fade=0.4)
-        cv.add_streak(sxp, syp - s, sxp, syp + s, max(0.8, s * 0.095), white, al, mode="add", end_fade=0.4)
-        cv.add_glow(sxp, syp, s * 0.62, s * 0.62, white, al, 2.0)
-
+    if variant == "icon":
+        scale, cy = 0.92, 452.0
+    else:
+        scale, cy = 0.94, 512.0
+    mask = Canvas(W, H)
+    _draw_roym_mask(mask, 512.0, cy, scale)
+    if variant == "icon":
+        _draw_waveform_mask(mask, 512.0, 678.0, 600.0, scale)
+    glow = _box_blur_plane(mask.R, W, H, max(8, int(round(17.0 * scale))), passes=3)
+    bounds = (512.0 + (ROYM_BOUNDS[0] - ROYM_CENTER[0]) * scale,
+              cy + (ROYM_BOUNDS[1] - ROYM_CENTER[1]) * scale,
+              512.0 + (ROYM_BOUNDS[2] - ROYM_CENTER[0]) * scale,
+              cy + (ROYM_BOUNDS[3] - ROYM_CENTER[1]) * scale)
+    _paint_roym(cv, mask, glow, bounds, glow_strength=0.55)
     cv.save_ppm(ppm_path)
+
+
+def make_icon(ppm_path, seed=9100):
+    """App icon: aurora field + gradient RoyM wordmark + equalizer waveform."""
+    _make_roym_artwork(ppm_path, seed, "icon")
+
+
+def make_brandmark(ppm_path, seed=9100):
+    """In-app brand mark: the same RoyM wordmark on a dark rounded tile."""
+    _make_roym_artwork(ppm_path, seed, "brandmark")
 
 
 # ==========================================================================
@@ -3777,6 +3899,10 @@ COVER_CONTENTS = {
 }
 ICON_CONTENTS = {
     "images": [{"filename": "AppIcon-1024.png", "idiom": "universal", "platform": "ios", "size": "1024x1024"}],
+    "info": {"author": "xcode", "version": 1},
+}
+BRANDMARK_CONTENTS = {
+    "images": [{"filename": "BrandMark-1024.png", "idiom": "universal", "scale": "1x"}],
     "info": {"author": "xcode", "version": 1},
 }
 ROOT_CONTENTS = {"info": {"author": "xcode", "version": 1}}
@@ -3815,6 +3941,7 @@ def write_json(path, obj):
 
 def ensure_dirs():
     for d in (AUDIO_DIR, LYRIC_DIR, ASSETS_DIR, os.path.join(ASSETS_DIR, "AppIcon.appiconset"),
+              os.path.join(ASSETS_DIR, "BrandMark.imageset"),
               os.path.join(WORK_DIR, "art")):
         os.makedirs(d, exist_ok=True)
 
@@ -3831,6 +3958,9 @@ def setup_catalog_files():
     icon_dir = os.path.join(ASSETS_DIR, "AppIcon.appiconset")
     os.makedirs(icon_dir, exist_ok=True)
     write_json(os.path.join(icon_dir, "Contents.json"), ICON_CONTENTS)
+    brand_dir = os.path.join(ASSETS_DIR, "BrandMark.imageset")
+    os.makedirs(brand_dir, exist_ok=True)
+    write_json(os.path.join(brand_dir, "Contents.json"), BRANDMARK_CONTENTS)
 
 
 def cover_worker(args):
@@ -3863,31 +3993,45 @@ def cover_worker(args):
 
 
 def icon_worker(args):
+    """Render the AppIcon and the BrandMark imageset (same wordmark artwork)."""
     work_dir, force = args
-    icon_dir = os.path.join(ASSETS_DIR, "AppIcon.appiconset")
-    os.makedirs(icon_dir, exist_ok=True)
-    png = os.path.join(icon_dir, "AppIcon-1024.png")
-    if os.path.exists(png) and not force:
-        return {"status": "skipped", "path": png}
-    t0 = time.time()
-    try:
-        ppm = os.path.join(work_dir, "appicon.ppm")
-        make_icon(ppm, 9100)
-        cmd = ["convert", ppm, "-strip", "PNG24:" + png]
-        p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-        if p.returncode != 0:
-            raise RuntimeError("convert failed: " + p.stderr[-800:])
+    targets = (
+        ("icon", "AppIcon.appiconset", "AppIcon-1024.png", make_icon),
+        ("brandmark", "BrandMark.imageset", "BrandMark-1024.png", make_brandmark),
+    )
+    report = {}
+    failed = False
+    for key, dirname, filename, func in targets:
+        asset_dir = os.path.join(ASSETS_DIR, dirname)
+        os.makedirs(asset_dir, exist_ok=True)
+        png = os.path.join(asset_dir, filename)
+        if os.path.exists(png) and not force:
+            report[key] = {"status": "skipped", "path": png}
+            continue
+        t0 = time.time()
         try:
-            os.remove(ppm)
-        except OSError:
-            pass
-        info = image_identify(png)
-        return {"status": "ok", "path": png, "format": info.get("format"), "width": info.get("width"),
-                "height": info.get("height"), "colorspace": info.get("colorspace"),
-                "alpha": info.get("alpha"), "depth": info.get("depth"),
-                "size_kb": round(os.path.getsize(png) / 1000.0, 1), "seconds": round(time.time() - t0, 1)}
-    except Exception as e:  # noqa: BLE001
-        return {"status": "error", "error": "%s: %s" % (type(e).__name__, e)}
+            ppm = os.path.join(work_dir, filename[:-4] + ".ppm")
+            func(ppm, 9100)
+            cmd = ["convert", ppm, "-strip", "PNG24:" + png]
+            p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            if p.returncode != 0:
+                raise RuntimeError("convert failed: " + p.stderr[-800:])
+            try:
+                os.remove(ppm)
+            except OSError:
+                pass
+            info = image_identify(png)
+            report[key] = {"status": "ok", "path": png, "format": info.get("format"),
+                           "width": info.get("width"), "height": info.get("height"),
+                           "colorspace": info.get("colorspace"), "alpha": info.get("alpha"),
+                           "depth": info.get("depth"),
+                           "size_kb": round(os.path.getsize(png) / 1000.0, 1),
+                           "seconds": round(time.time() - t0, 1)}
+        except Exception as e:  # noqa: BLE001
+            report[key] = {"status": "error", "error": "%s: %s" % (type(e).__name__, e)}
+            failed = True
+    report["status"] = "error" if failed else "ok"
+    return report
 
 
 def image_identify(path):
@@ -3925,9 +4069,10 @@ def run_covers(force, jobs):
 
 def build_arg_parser():
     ap = argparse.ArgumentParser(description="Generate all original RoyMMusic demo assets "
-                                             "(audio, lyrics, covers, icon, attribution).")
+                                             "(audio, lyrics, covers, app icon + brand mark, attribution).")
     ap.add_argument("--only", default="audio,lyrics,covers,icon,attribution",
-                    help="comma list of: audio,lyrics,covers,icon,attribution")
+                    help="comma list of: audio,lyrics,covers,icon,attribution "
+                         "(icon also writes BrandMark.imageset)")
     ap.add_argument("--force", action="store_true", help="regenerate outputs even if they already exist")
     ap.add_argument("--jobs", type=int, default=min(2, os.cpu_count() or 1),
                     help="parallel worker processes for audio / covers (default: up to 2)")
@@ -3986,15 +4131,17 @@ def main(argv=None):
             else:
                 print("[covers] %-12s %s %s" % (r["stem"], r["status"], r.get("error", "")), flush=True)
     if "icon" in steps:
-        print("[icon] rendering app icon...", flush=True)
+        print("[icon] rendering app icon and brand mark...", flush=True)
         r = icon_worker((os.path.join(WORK_DIR, "art"), args.force))
         report["icon"] = r
-        if r["status"] == "ok":
-            print("[icon] %sx%s %s %s alpha=%s depth=%s  %.1f KB  (%.1fs)" % (
-                r["width"], r["height"], r["format"], r["colorspace"], r["alpha"], r["depth"],
-                r["size_kb"], r["seconds"]), flush=True)
-        else:
-            print("[icon] %s %s" % (r["status"], r.get("error", "")), flush=True)
+        for key in ("icon", "brandmark"):
+            rr = r.get(key, {})
+            if rr.get("status") == "ok":
+                print("[icon] %-9s %sx%s %s %s alpha=%s depth=%s  %.1f KB  (%.1fs)" % (
+                    key, rr["width"], rr["height"], rr["format"], rr["colorspace"], rr["alpha"],
+                    rr["depth"], rr["size_kb"], rr["seconds"]), flush=True)
+            else:
+                print("[icon] %-9s %s %s" % (key, rr.get("status"), rr.get("error", "")), flush=True)
     if "attribution" in steps:
         path = os.path.join(DEMO_DIR, "ATTRIBUTION.md")
         with open(path, "w", encoding="utf-8", newline="\n") as f:

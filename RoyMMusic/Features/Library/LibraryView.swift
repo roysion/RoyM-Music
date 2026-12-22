@@ -524,14 +524,10 @@ struct LibraryView: View {
     // MARK: - Import
 
     private var importableTypes: [UTType] {
-        var types: [UTType] = [.json, .plainText]
-        if let m3u = UTType(filenameExtension: "m3u", conformingTo: .plainText), !types.contains(m3u) {
-            types.append(m3u)
-        }
-        if let m3u8 = UTType(filenameExtension: "m3u8", conformingTo: .plainText), !types.contains(m3u8) {
-            types.append(m3u8)
-        }
-        return types
+        // Files providers can report .m3u/.json with private UTIs that do not
+        // conform to the declared text types; accept all data and validate the
+        // actual playlist content in importFiles(_:).
+        [.data]
     }
 
     private var importingOverlay: some View {

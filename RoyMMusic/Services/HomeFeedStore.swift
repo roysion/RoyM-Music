@@ -216,10 +216,12 @@ final class HomeFeedStore: ObservableObject {
         }
 
         var seen: Set<String> = [hero.identityKey]
+        // Keep a deeper hot pool than the four carousel cards need so the home
+        // 为你推荐 module has fresh hot picks to rotate into with 换一批.
         let feedTracks = Array(
             hotTracks.filter { track in
                 track.identityKey != hero.identityKey && seen.insert(track.identityKey).inserted
-            }.prefix(4)
+            }.prefix(8)
         )
         let shelfTracks = Array(
             newTracks.filter { seen.insert($0.identityKey).inserted }.prefix(10)
