@@ -69,6 +69,9 @@ enum AudioEffectPreset: String, Codable, CaseIterable, Identifiable, Sendable {
     case bass
     case live
     case surround
+    /// Custom workbench mode. Uses the values stored in
+    /// `AppSettings.audioWorkbenchValues` instead of a fixed tone template.
+    case custom
 
     var id: String { rawValue }
 
@@ -82,6 +85,7 @@ enum AudioEffectPreset: String, Codable, CaseIterable, Identifiable, Sendable {
         case .bass: return "重低音"
         case .live: return "现场"
         case .surround: return "3D 环绕"
+        case .custom: return "自定义"
         }
     }
 }
@@ -91,10 +95,25 @@ struct AppSettings: Codable, Equatable, Sendable {
     var appearance: AppearanceMode = .system
     var accent: AccentTheme = .aurora
     var showTranslation: Bool = true
+    var showTranslationInPreview: Bool = true
+    var coverLyricsLineCount: Int = 2
+    var lyricsOffset: Double = 0
     var searchLimit: Int = 20
     var useOnlineLyrics: Bool = true
     var audioEffect: AudioEffectPreset = .off
     var audioEffectIntensity: Double = 1.0
+    /// Live custom workbench values (5-band EQ, preamp, reverb, surround).
+    /// Used by the engine when `audioEffect == .custom`.
+    var audioWorkbenchValues: AudioWorkbenchValues = .flat
+    /// Saved workbench profiles keyed by `AudioOutputProfileKey.rawValue`.
+    var audioWorkbenchProfiles: [String: AudioWorkbenchValues] = [:]
+    /// Output-device slot currently selected in the workbench UI.
+    var audioWorkbenchActiveProfile: AudioOutputProfileKey = .other
+    /// Persisted A/B bypass: auditions the unprocessed signal while still
+    /// running loudness normalization and the output limiter.
+    var audioWorkbenchBypassed: Bool = false
+    /// User-named custom workbench presets.
+    var audioEffectCustomPresets: [AudioCustomPreset] = []
     var normalizationEnabled: Bool = false
     var crossfadeEnabled: Bool = false
     var crossfadeSeconds: Double = 4
@@ -107,10 +126,18 @@ struct AppSettings: Codable, Equatable, Sendable {
         case appearance
         case accent
         case showTranslation
+        case showTranslationInPreview
+        case coverLyricsLineCount
+        case lyricsOffset
         case searchLimit
         case useOnlineLyrics
         case audioEffect
         case audioEffectIntensity
+        case audioWorkbenchValues
+        case audioWorkbenchProfiles
+        case audioWorkbenchActiveProfile
+        case audioWorkbenchBypassed
+        case audioEffectCustomPresets
         case normalizationEnabled
         case crossfadeEnabled
         case crossfadeSeconds
@@ -123,10 +150,35 @@ struct AppSettings: Codable, Equatable, Sendable {
         appearance = try container.decodeIfPresent(AppearanceMode.self, forKey: .appearance) ?? .system
         accent = try container.decodeIfPresent(AccentTheme.self, forKey: .accent) ?? .aurora
         showTranslation = try container.decodeIfPresent(Bool.self, forKey: .showTranslation) ?? true
+        showTranslationInPreview = try container.decodeIfPresent(Bool.self, forKey: .showTranslationInPreview) ?? true
+        coverLyricsLineCount = try container.decodeIfPresent(Int.self, forKey: .coverLyricsLineCount) ?? 2
+        lyricsOffset = try container.decodeIfPresent(Double.self, forKey: .lyricsOffset) ?? 0
         searchLimit = try container.decodeIfPresent(Int.self, forKey: .searchLimit) ?? 20
         useOnlineLyrics = try container.decodeIfPresent(Bool.self, forKey: .useOnlineLyrics) ?? true
         audioEffect = try container.decodeIfPresent(AudioEffectPreset.self, forKey: .audioEffect) ?? .off
         audioEffectIntensity = try container.decodeIfPresent(Double.self, forKey: .audioEffectIntensity) ?? 1.0
+        // Newer workbench fields are decoded tolerantly so settings written by
+        // older builds, or a partially corrupt entry, still migrate cleanly.
+        audioWorkbenchValues = (try? container.decodeIfPresent(
+            AudioWorkbenchValues.self,
+            forKey: .audioWorkbenchValues
+        )) ?? .flat
+        audioWorkbenchProfiles = (try? container.decodeIfPresent(
+            [String: AudioWorkbenchValues].self,
+            forKey: .audioWorkbenchProfiles
+        )) ?? [:]
+        audioWorkbenchActiveProfile = (try? container.decodeIfPresent(
+            AudioOutputProfileKey.self,
+            forKey: .audioWorkbenchActiveProfile
+        )) ?? .other
+        audioWorkbenchBypassed = (try? container.decodeIfPresent(
+            Bool.self,
+            forKey: .audioWorkbenchBypassed
+        )) ?? false
+        audioEffectCustomPresets = (try? container.decodeIfPresent(
+            [AudioCustomPreset].self,
+            forKey: .audioEffectCustomPresets
+        )) ?? []
         normalizationEnabled = try container.decodeIfPresent(Bool.self, forKey: .normalizationEnabled) ?? false
         crossfadeEnabled = try container.decodeIfPresent(Bool.self, forKey: .crossfadeEnabled) ?? false
         crossfadeSeconds = try container.decodeIfPresent(Double.self, forKey: .crossfadeSeconds) ?? 4
@@ -139,10 +191,18 @@ struct AppSettings: Codable, Equatable, Sendable {
         try container.encode(appearance, forKey: .appearance)
         try container.encode(accent, forKey: .accent)
         try container.encode(showTranslation, forKey: .showTranslation)
+        try container.encode(showTranslationInPreview, forKey: .showTranslationInPreview)
+        try container.encode(coverLyricsLineCount, forKey: .coverLyricsLineCount)
+        try container.encode(lyricsOffset, forKey: .lyricsOffset)
         try container.encode(searchLimit, forKey: .searchLimit)
         try container.encode(useOnlineLyrics, forKey: .useOnlineLyrics)
         try container.encode(audioEffect, forKey: .audioEffect)
         try container.encode(audioEffectIntensity, forKey: .audioEffectIntensity)
+        try container.encode(audioWorkbenchValues, forKey: .audioWorkbenchValues)
+        try container.encode(audioWorkbenchProfiles, forKey: .audioWorkbenchProfiles)
+        try container.encode(audioWorkbenchActiveProfile, forKey: .audioWorkbenchActiveProfile)
+        try container.encode(audioWorkbenchBypassed, forKey: .audioWorkbenchBypassed)
+        try container.encode(audioEffectCustomPresets, forKey: .audioEffectCustomPresets)
         try container.encode(normalizationEnabled, forKey: .normalizationEnabled)
         try container.encode(crossfadeEnabled, forKey: .crossfadeEnabled)
         try container.encode(crossfadeSeconds, forKey: .crossfadeSeconds)

@@ -7,6 +7,7 @@ struct LocalMusicView: View {
     @EnvironmentObject private var library: LibraryStore
 
     @State private var showImporter = false
+    @State private var editingTrack: Track?
 
     var body: some View {
         ZStack {
@@ -30,14 +31,29 @@ struct LocalMusicView: View {
 
                         VStack(spacing: 0) {
                             ForEach(Array(library.localTracks.enumerated()), id: \.element.id) { index, track in
-                                TrackRow(
-                                    track: track,
-                                    context: library.localTracks,
-                                    onDeleteLocal: {
-                                        library.deleteLocalTrack(track)
-                                        app.showToast("已移除《\(track.title)》", icon: "trash")
+                                HStack(spacing: 2) {
+                                    TrackRow(
+                                        track: track,
+                                        context: library.localTracks,
+                                        onDeleteLocal: {
+                                            library.deleteLocalTrack(track)
+                                            app.showToast("已移除《\(track.title)》", icon: "trash")
+                                        }
+                                    )
+
+                                    Button {
+                                        Haptic.light()
+                                        editingTrack = track
+                                    } label: {
+                                        Image(systemName: "pencil")
+                                            .font(.system(size: 13, weight: .semibold))
+                                            .foregroundStyle(LXPalette.textTertiary)
+                                            .frame(width: 34, height: 34)
+                                            .contentShape(Rectangle())
                                     }
-                                )
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel("编辑《\(track.title)》的信息")
+                                }
                                 if index < library.localTracks.count - 1 {
                                     Divider()
                                         .overlay(LXPalette.divider)
@@ -103,6 +119,9 @@ struct LocalMusicView: View {
             allowsMultipleSelection: true
         ) { result in
             handleImport(result)
+        }
+        .sheet(item: $editingTrack) { track in
+            TrackMetadataEditSheet(target: .local(track))
         }
     }
 

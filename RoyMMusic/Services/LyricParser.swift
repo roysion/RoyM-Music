@@ -17,7 +17,16 @@ enum LyricParser {
             return ParsedLyrics(lines: lines, isSynced: false)
         }
 
-        let translated = timedEntries(in: translation ?? "")
+        // Pair each original line with the closest still-unused translation
+        // line. Choosing the nearest (instead of the first within tolerance)
+        // keeps translations aligned when two timestamps are close together,
+        // and consuming the pair prevents one translation from being attached
+        // to several original lines.
+        var availableTranslations = timedEntries(in: translation ?? "")
+        availableTranslations.sort { lhs, rhs in
+            if lhs.time == rhs.time { return lhs.order < rhs.order }
+            return lhs.time < rhs.time
+        }
         entries.sort { lhs, rhs in
             if lhs.time == rhs.time { return lhs.order < rhs.order }
             return lhs.time < rhs.time
@@ -27,8 +36,9 @@ enum LyricParser {
         lines.reserveCapacity(entries.count)
         for (index, entry) in entries.enumerated() {
             var matchedTranslation: String?
-            if !translated.isEmpty {
-                matchedTranslation = translated.first { abs($0.time - entry.time) <= 0.12 }?.text
+            if let match = closestTranslation(to: entry.time, in: availableTranslations) {
+                matchedTranslation = availableTranslations[match].text
+                availableTranslations.remove(at: match)
             }
             lines.append(
                 LyricsLine(
@@ -41,6 +51,27 @@ enum LyricParser {
             )
         }
         return ParsedLyrics(lines: lines, isSynced: true)
+    }
+
+    /// Index of the translation line nearest to `time`, within the LRC
+    /// centisecond tolerance. Ties prefer the earlier translation line.
+    private static func closestTranslation(
+        to time: TimeInterval,
+        in translations: [TimedEntry]
+    ) -> Int? {
+        guard !translations.isEmpty else { return nil }
+        let tolerance: TimeInterval = 0.12
+        var bestIndex: Int?
+        var bestDelta = tolerance
+        for (index, translation) in translations.enumerated() {
+            let delta = abs(translation.time - time)
+            guard delta <= tolerance else { continue }
+            if bestIndex == nil || delta < bestDelta {
+                bestIndex = index
+                bestDelta = delta
+            }
+        }
+        return bestIndex
     }
 
     // MARK: - Standard / enhanced LRC

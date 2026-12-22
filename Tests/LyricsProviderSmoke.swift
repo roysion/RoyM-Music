@@ -53,13 +53,55 @@ struct LyricsProviderSmoke {
         )
         guard decoded.useOnlineLyrics,
               decoded.preferredQuality == .high,
-              decoded.searchLimit == 20 else {
+              decoded.searchLimit == 20,
+              decoded.showTranslationInPreview,
+              decoded.coverLyricsLineCount == 2,
+              decoded.lyricsOffset == 0,
+              decoded.audioEffect == .off,
+              decoded.audioWorkbenchValues == .flat,
+              !decoded.audioWorkbenchBypassed else {
             throw LyricsSmokeError("Legacy settings did not migrate with online lyrics enabled")
         }
         let encoded = try JSONEncoder().encode(decoded)
         let roundTripped = try JSONDecoder().decode(AppSettings.self, from: encoded)
         guard roundTripped.useOnlineLyrics else {
             throw LyricsSmokeError("Online lyrics setting did not survive a settings round trip")
+        }
+        let clamped = AudioWorkbenchValues(
+            gains: [99, -99, 0, 4, -4],
+            preamp: 30,
+            reverbMix: 3,
+            surroundMix: -3
+        )
+        guard clamped.gains[0] == 12,
+              clamped.gains[1] == -12,
+              clamped.preamp == 12,
+              clamped.reverbMix == 0.5,
+              clamped.surroundMix == 0,
+              clamped.normalized == clamped else {
+            throw LyricsSmokeError("Audio workbench did not clamp its documented ranges")
+        }
+        var workbenchSettings = decoded
+        workbenchSettings.audioEffect = .custom
+        workbenchSettings.audioWorkbenchValues = clamped
+        workbenchSettings.audioWorkbenchBypassed = true
+        workbenchSettings.audioEffectCustomPresets = [
+            AudioCustomPreset(name: " 夜航 ", values: clamped)
+        ]
+        workbenchSettings.coverLyricsLineCount = 3
+        workbenchSettings.lyricsOffset = 1.5
+        workbenchSettings.showTranslationInPreview = false
+        let workbenchData = try JSONEncoder().encode(workbenchSettings)
+        let restored = try JSONDecoder().decode(AppSettings.self, from: workbenchData)
+        guard restored.audioEffect == .custom,
+              restored.audioWorkbenchValues == clamped,
+              restored.audioWorkbenchBypassed,
+              restored.audioEffectCustomPresets.first?.name == "夜航",
+              restored.audioEffectCustomPresets.first?.values == clamped,
+              restored.coverLyricsLineCount == 3,
+              restored.lyricsOffset == 1.5,
+              !restored.showTranslationInPreview else {
+            throw LyricsSmokeError("Audio workbench and lyric settings did not round trip")
         }
         print("LYRICS_SETTINGS_MIGRATION_OK")
     }

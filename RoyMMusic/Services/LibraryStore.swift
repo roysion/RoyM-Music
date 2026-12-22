@@ -12,6 +12,104 @@ struct LocalImportOutcome: Sendable {
     let failures: [String]
 }
 
+enum TrackMetadataError: LocalizedError {
+    case emptyTitle
+    case duplicateIdentity(String)
+    case notFound
+
+    var errorDescription: String? {
+        switch self {
+        case .emptyTitle:
+            return "标题不能为空。"
+        case .duplicateIdentity(let title):
+            return "已有歌曲使用「\(title)」这个标题和歌手，请修改后再保存。"
+        case .notFound:
+            return "找不到这首歌，它可能已经被移除。"
+        }
+    }
+}
+
+/// One playlist that contains a duplicated song. `count` is how many copies that
+/// playlist holds; values above one are the actionable duplicates.
+struct PlaylistDuplicateOccurrence: Identifiable, Sendable {
+    let playlistID: String
+    let playlistName: String
+    let count: Int
+
+    var id: String { playlistID }
+    var duplicateCount: Int { max(0, count - 1) }
+}
+
+/// A song identity that appears more than once inside a collection, or as both a
+/// local file and a completed download. Cross-collection references (for example
+/// a song that is both favourited and downloaded) are normal and are not flagged
+/// on their own.
+struct DuplicateSongGroup: Identifiable, Sendable {
+    var identityKey: String
+    var title: String
+    var artist: String
+    var album: String
+    var localTracks: [Track]
+    var downloadedTracks: [Track]
+    var favoriteTracks: [Track]
+    var playlistOccurrences: [PlaylistDuplicateOccurrence]
+
+    var id: String { identityKey }
+    var localCount: Int { localTracks.count }
+    var downloadedCount: Int { downloadedTracks.count }
+    var favoriteCount: Int { favoriteTracks.count }
+    var playlistDuplicateCount: Int {
+        playlistOccurrences.reduce(0) { $0 + $1.duplicateCount }
+    }
+    var playlistReferenceCount: Int {
+        playlistOccurrences.filter { $0.count > 0 }.count
+    }
+    var hasUnresolvedDownloadDuplicates: Bool { downloadedTracks.count > 1 }
+
+    var duplicateSummary: String {
+        var parts: [String] = []
+        if localCount > 1 {
+            parts.append("本地 \(localCount) 个文件")
+        } else if localCount == 1, downloadedCount > 0 {
+            parts.append("本地副本")
+        }
+        if downloadedCount > 1 {
+            parts.append("下载 \(downloadedCount) 条")
+        }
+        if favoriteCount > 1 {
+            parts.append("收藏 \(favoriteCount) 条")
+        }
+        if playlistDuplicateCount > 0 {
+            parts.append("歌单重复 \(playlistDuplicateCount) 条")
+        }
+        if playlistReferenceCount > 0 {
+            parts.append("\(playlistReferenceCount) 个歌单")
+        }
+        return parts.joined(separator: " · ")
+    }
+}
+
+struct DuplicateMergeReport: Sendable {
+    var groupCount: Int = 0
+    var changedGroups: Int = 0
+    var localRecordsRemoved: Int = 0
+    var favoriteDuplicatesRemoved: Int = 0
+    var playlistDuplicatesRemoved: Int = 0
+    var referencesUpdated: Int = 0
+    var archivedFiles: Int = 0
+    var archivedBytes: Int64 = 0
+    var missingLocalFiles: Int = 0
+    var failures: [String] = []
+
+    var hasChanges: Bool {
+        localRecordsRemoved > 0
+            || favoriteDuplicatesRemoved > 0
+            || playlistDuplicatesRemoved > 0
+            || referencesUpdated > 0
+            || archivedFiles > 0
+    }
+}
+
 /// One playback event. `history` only keeps the most recent play of each song,
 /// so the weekly report keeps a separate capped log with timestamps.
 struct PlayLogEntry: Codable, Hashable, Sendable, Identifiable {
@@ -100,6 +198,16 @@ final class LibraryStore: ObservableObject {
     @Published private(set) var localTracks: [Track] = []
     @Published private(set) var playLog: [PlayLogEntry] = []
     @Published private(set) var isImporting = false
+
+    /// Local files copied by an in-progress import but not yet attached to a
+    /// `localTracks` record. Stale-file cleanup must never remove them.
+    private var importingLocalResources: Set<String> = []
+
+    /// Duplicate local files merged out of the library are archived here, under
+    /// Documents, so a cleanup can never silently delete the only copy.
+    nonisolated static var duplicateArchiveDirectory: URL {
+        DiskStore.documentsDirectory.appendingPathComponent("DuplicateBackup", isDirectory: true)
+    }
 
     private struct Snapshot: Codable {
         var favorites: [Track] = []
@@ -338,6 +446,8 @@ final class LibraryStore: ObservableObject {
 
         var imported: [Track] = []
         var failures: [String] = []
+        var copiedResources = Set<String>()
+        defer { importingLocalResources.subtract(copiedResources) }
 
         for url in urls {
             let scoped = url.startAccessingSecurityScopedResource()
@@ -350,6 +460,8 @@ final class LibraryStore: ObservableObject {
                 let fileName = "\(UUID().uuidString).\(ext)"
                 let destination = DiskStore.localMusicDirectory.appendingPathComponent(fileName)
                 try FileManager.default.copyItem(at: url, to: destination)
+                copiedResources.insert(fileName)
+                importingLocalResources.insert(fileName)
 
                 let asset = AVURLAsset(url: destination)
                 let loadedDuration = try? await asset.load(.duration)
@@ -416,6 +528,456 @@ final class LibraryStore: ObservableObject {
             playlists[index].tracks.removeAll { $0.identityKey == key }
         }
         persist()
+    }
+
+    /// Deletes every imported local audio file and removes its references from
+    /// favourites, history and playlists. Downloaded music and online favourites
+    /// are not touched.
+    func deleteAllLocalTracks() {
+        let tracks = localTracks
+        for track in tracks {
+            if let resource = track.resource, !resource.isEmpty {
+                DiskStore.removeFile(at: DiskStore.localMusicDirectory.appendingPathComponent(resource))
+            }
+        }
+        let keys = Set(tracks.map(\.identityKey))
+        localTracks = []
+        favorites.removeAll { keys.contains($0.identityKey) }
+        history.removeAll { keys.contains($0.identityKey) }
+        playLog.removeAll { keys.contains($0.track.identityKey) }
+        for index in playlists.indices {
+            playlists[index].tracks.removeAll { keys.contains($0.identityKey) }
+        }
+        persist()
+    }
+
+    // MARK: - Local metadata editing
+
+    /// True when a title+artist identity is already used by a local file, a
+    /// favourite or a playlist. History is deliberately ignored because it is
+    /// only a recency list. `excludingOldKey` permits edits that keep the identity.
+    func hasIdentityConflict(_ identityKey: String, excludingOldKey: String? = nil) -> Bool {
+        if let excludingOldKey, identityKey == excludingOldKey { return false }
+        if localTracks.contains(where: { $0.identityKey == identityKey }) { return true }
+        if favorites.contains(where: { $0.identityKey == identityKey }) { return true }
+        if playlists.contains(where: { playlist in
+            playlist.tracks.contains { $0.identityKey == identityKey }
+        }) {
+            return true
+        }
+        return false
+    }
+
+    /// Edits metadata for a local track while preserving its file and id. The
+    /// title is required; an empty artist falls back to "未知歌手" so the song
+    /// always has a stable identity. Favourite, history, weekly-report and
+    /// playlist references are updated (their existing kind/resource/candidate
+    /// data is kept, only title/artist/album change).
+    @discardableResult
+    func updateLocalTrackMetadata(
+        _ track: Track,
+        title: String,
+        artist: String,
+        album: String
+    ) throws -> Track {
+        let trimmedTitle = title.lxTrimmed
+        guard !trimmedTitle.isEmpty else { throw TrackMetadataError.emptyTitle }
+        let trimmedArtist = artist.lxTrimmed.isEmpty ? "未知歌手" : artist.lxTrimmed
+        let trimmedAlbum = album.lxTrimmed
+
+        guard let index = localTracks.firstIndex(where: { $0.id == track.id }) else {
+            throw TrackMetadataError.notFound
+        }
+        let oldKey = localTracks[index].identityKey
+        let newKey = Track.identityKey(title: trimmedTitle, artist: trimmedArtist)
+        if newKey != oldKey, hasIdentityConflict(newKey, excludingOldKey: oldKey) {
+            throw TrackMetadataError.duplicateIdentity(trimmedTitle)
+        }
+
+        var updated = localTracks[index]
+        updated.title = trimmedTitle
+        updated.artist = trimmedArtist
+        updated.album = trimmedAlbum
+        localTracks[index] = updated
+        rewriteReferences(from: oldKey, to: updated)
+        persist()
+        return updated
+    }
+
+    /// Propagates a downloaded track's metadata change to favourite, history and
+    /// playlist references. The caller validates identity collisions first.
+    @discardableResult
+    func updateReferencesAfterMetadataChange(from oldKey: String, to updated: Track) -> Int {
+        let changed = rewriteReferences(from: oldKey, to: updated)
+        if changed > 0 {
+            persist()
+        }
+        return changed
+    }
+
+    @discardableResult
+    private func rewriteReferences(from oldKey: String, to updated: Track) -> Int {
+        var changed = 0
+        func rewrite(_ track: Track) -> Track {
+            guard track.identityKey == oldKey else { return track }
+            changed += 1
+            return metadataApplied(updated, to: track)
+        }
+
+        favorites = favorites.map(rewrite)
+        for index in playlists.indices {
+            playlists[index].tracks = playlists[index].tracks.map(rewrite)
+            if playlists[index].tracks.contains(where: { $0.identityKey == updated.identityKey }) {
+                playlists[index].updatedAt = Date()
+            }
+        }
+        history = deduplicated(history.map(rewrite))
+        playLog = playLog.map { entry in
+            var updatedEntry = entry
+            updatedEntry.track = rewrite(entry.track)
+            return updatedEntry
+        }
+        return changed
+    }
+
+    /// Copies display metadata only, preserving kind, resource and candidate
+    /// lists. This is what keeps remote alternates and local file references
+    /// intact while a song's title/artist/album changes.
+    private func metadataApplied(_ metadata: Track, to track: Track) -> Track {
+        var result = track
+        result.title = metadata.title
+        result.artist = metadata.artist
+        result.album = metadata.album
+        return result
+    }
+
+    private func deduplicated(_ tracks: [Track]) -> [Track] {
+        var result: [Track] = []
+        var indexByKey: [String: Int] = [:]
+        for track in tracks {
+            if let index = indexByKey[track.identityKey] {
+                mergeCandidates(into: &result[index], from: track)
+            } else {
+                indexByKey[track.identityKey] = result.count
+                result.append(track)
+            }
+        }
+        return result
+    }
+
+    // MARK: - Duplicate cleanup
+
+    /// Finds duplicate songs by identity (folded title + artist) inside local
+    /// music, downloads, favourites and individual playlists, as well as local
+    /// files that duplicate a completed download. References across different
+    /// collections are normal and are not flagged on their own.
+    func duplicateSongGroups(downloadedTracks: [Track] = []) -> [DuplicateSongGroup] {
+        var duplicateKeys = Set<String>()
+        func collect(_ tracks: [Track]) {
+            var counts: [String: Int] = [:]
+            for track in tracks {
+                counts[track.identityKey, default: 0] += 1
+            }
+            for (key, count) in counts where count > 1 {
+                duplicateKeys.insert(key)
+            }
+        }
+
+        collect(localTracks)
+        collect(downloadedTracks)
+        collect(favorites)
+        for playlist in playlists {
+            var counts: [String: Int] = [:]
+            for track in playlist.tracks {
+                counts[track.identityKey, default: 0] += 1
+            }
+            for (key, count) in counts where count > 1 {
+                duplicateKeys.insert(key)
+            }
+        }
+
+        let localKeys = Set(localTracks.map(\.identityKey))
+        let downloadKeys = Set(downloadedTracks.map(\.identityKey))
+        duplicateKeys.formUnion(localKeys.intersection(downloadKeys))
+        guard !duplicateKeys.isEmpty else { return [] }
+
+        let allTracks = localTracks + downloadedTracks + favorites + playlists.flatMap { $0.tracks }
+        var firstIndex: [String: Int] = [:]
+        for (index, track) in allTracks.enumerated() where firstIndex[track.identityKey] == nil {
+            firstIndex[track.identityKey] = index
+        }
+        let orderedKeys = duplicateKeys.sorted { left, right in
+            (firstIndex[left] ?? Int.max) < (firstIndex[right] ?? Int.max)
+        }
+
+        return orderedKeys.map { key in
+            let local = localTracks.filter { $0.identityKey == key }
+            let downloaded = downloadedTracks.filter { $0.identityKey == key }
+            let favorite = favorites.filter { $0.identityKey == key }
+            let playlistOccurrences = playlists.compactMap { playlist -> PlaylistDuplicateOccurrence? in
+                let count = playlist.tracks.filter { $0.identityKey == key }.count
+                guard count > 0 else { return nil }
+                return PlaylistDuplicateOccurrence(
+                    playlistID: playlist.id,
+                    playlistName: playlist.name,
+                    count: count
+                )
+            }
+            let canonical = downloaded.first
+                ?? local.first
+                ?? favorite.first
+                ?? firstPlaylistTrack(for: key)
+            return DuplicateSongGroup(
+                identityKey: key,
+                title: canonical?.title ?? "未知歌曲",
+                artist: canonical?.artist ?? "未知歌手",
+                album: canonical?.album ?? "",
+                localTracks: local,
+                downloadedTracks: downloaded,
+                favoriteTracks: favorite,
+                playlistOccurrences: playlistOccurrences
+            )
+        }
+    }
+
+    /// Safely merges duplicate groups.
+    ///
+    /// - The library keeps one canonical metadata record per identity.
+    /// - Extra local files are **moved** (never deleted) to
+    ///   `Documents/RoyMMusic/DuplicateBackup`; if a move fails its record is
+    ///   left untouched.
+    /// - Downloads are owned by `DownloadManager` and are never removed here.
+    ///   A local file duplicating a download is archived, with the download
+    ///   becoming the canonical track.
+    /// - Favourites, playlists, history and the weekly-report log are rewritten
+    ///   to the canonical metadata. Existing remote candidates on those
+    ///   references are preserved because only title/artist/album are changed.
+    @discardableResult
+    func mergeDuplicateSongs(
+        downloadedTracks: [Track] = [],
+        archiveDirectory: URL = LibraryStore.duplicateArchiveDirectory
+    ) -> DuplicateMergeReport {
+        let groups = duplicateSongGroups(downloadedTracks: downloadedTracks)
+        var report = DuplicateMergeReport(groupCount: groups.count)
+        guard !groups.isEmpty else { return report }
+
+        try? FileManager.default.createDirectory(at: archiveDirectory, withIntermediateDirectories: true)
+
+        var removedLocalIDs = Set<String>()
+        var canonicalByKey: [String: Track] = [:]
+        var keptLocalResourceByKey: [String: String] = [:]
+        var mutatedKeys = Set<String>()
+
+        for group in groups {
+            let key = group.identityKey
+            let keepLocal: Track?
+            if group.downloadedTracks.isEmpty {
+                keepLocal = group.localTracks.first(where: { track in
+                    guard let resource = track.resource, !resource.isEmpty else { return false }
+                    return FileManager.default.fileExists(
+                        atPath: DiskStore.localMusicDirectory.appendingPathComponent(resource).path
+                    )
+                }) ?? group.localTracks.first
+            } else {
+                keepLocal = nil
+            }
+            guard let canonical = keepLocal
+                ?? group.downloadedTracks.first
+                ?? group.favoriteTracks.first
+                ?? firstPlaylistTrack(for: key) else {
+                continue
+            }
+            canonicalByKey[key] = canonical
+            if let resource = keepLocal?.resource, !resource.isEmpty {
+                keptLocalResourceByKey[key] = resource
+            }
+
+            for track in group.localTracks where track.id != keepLocal?.id {
+                guard let resource = track.resource, !resource.isEmpty else {
+                    removedLocalIDs.insert(track.id)
+                    report.localRecordsRemoved += 1
+                    mutatedKeys.insert(key)
+                    continue
+                }
+                let source = DiskStore.localMusicDirectory.appendingPathComponent(resource)
+                if FileManager.default.fileExists(atPath: source.path) {
+                    let size = StorageMaintenance.fileSize(at: source)
+                    let archiveName = "\(UUID().uuidString)_\(resource)"
+                    let destination = archiveDirectory.appendingPathComponent(archiveName)
+                    do {
+                        try FileManager.default.moveItem(at: source, to: destination)
+                        report.archivedFiles += 1
+                        report.archivedBytes += size
+                        removedLocalIDs.insert(track.id)
+                        report.localRecordsRemoved += 1
+                        mutatedKeys.insert(key)
+                    } catch {
+                        // Keep the record when the file could not be moved, so no
+                        // reference is left pointing at a missing/reserved path.
+                        report.failures.append("无法归档本地文件 \(resource)：\(error.localizedDescription)")
+                        continue
+                    }
+                } else {
+                    report.missingLocalFiles += 1
+                    removedLocalIDs.insert(track.id)
+                    report.localRecordsRemoved += 1
+                    mutatedKeys.insert(key)
+                }
+            }
+        }
+
+        if !removedLocalIDs.isEmpty {
+            localTracks.removeAll { removedLocalIDs.contains($0.id) }
+        }
+
+        var referenceChanges = 0
+        func rewriteForMerge(_ track: Track) -> Track {
+            guard let canonical = canonicalByKey[track.identityKey] else { return track }
+            if track.kind == .local {
+                if let keptResource = keptLocalResourceByKey[track.identityKey] {
+                    if track.resource == keptResource {
+                        let updated = metadataApplied(canonical, to: track)
+                        if updated != track {
+                            referenceChanges += 1
+                            mutatedKeys.insert(track.identityKey)
+                        }
+                        return updated
+                    }
+                    referenceChanges += 1
+                    mutatedKeys.insert(track.identityKey)
+                    return canonical
+                }
+                referenceChanges += 1
+                mutatedKeys.insert(track.identityKey)
+                return canonical
+            }
+            let updated = metadataApplied(canonical, to: track)
+            if updated != track {
+                referenceChanges += 1
+                mutatedKeys.insert(track.identityKey)
+            }
+            return updated
+        }
+
+        if !favorites.isEmpty {
+            var newFavorites: [Track] = []
+            var indexByKey: [String: Int] = [:]
+            for track in favorites {
+                let rewritten = rewriteForMerge(track)
+                if let index = indexByKey[rewritten.identityKey] {
+                    mergeCandidates(into: &newFavorites[index], from: rewritten)
+                    report.favoriteDuplicatesRemoved += 1
+                    mutatedKeys.insert(rewritten.identityKey)
+                } else {
+                    indexByKey[rewritten.identityKey] = newFavorites.count
+                    newFavorites.append(rewritten)
+                }
+            }
+            favorites = newFavorites
+        }
+
+        for playlistIndex in playlists.indices {
+            let original = playlists[playlistIndex].tracks
+            var newTracks: [Track] = []
+            var indexByKey: [String: Int] = [:]
+            var removed = 0
+            var changed = false
+            for track in original {
+                let rewritten = rewriteForMerge(track)
+                if let index = indexByKey[rewritten.identityKey] {
+                    mergeCandidates(into: &newTracks[index], from: rewritten)
+                    removed += 1
+                    mutatedKeys.insert(rewritten.identityKey)
+                } else {
+                    indexByKey[rewritten.identityKey] = newTracks.count
+                    newTracks.append(rewritten)
+                }
+                if rewritten != track { changed = true }
+            }
+            if changed || removed > 0 {
+                playlists[playlistIndex].tracks = newTracks
+                playlists[playlistIndex].updatedAt = Date()
+                report.playlistDuplicatesRemoved += removed
+            }
+        }
+
+        if !history.isEmpty {
+            var newHistory: [Track] = []
+            var seen = Set<String>()
+            for track in history {
+                let rewritten = rewriteForMerge(track)
+                guard seen.insert(rewritten.identityKey).inserted else { continue }
+                newHistory.append(rewritten)
+            }
+            history = newHistory
+        }
+
+        for index in playLog.indices {
+            let rewritten = rewriteForMerge(playLog[index].track)
+            if rewritten != playLog[index].track {
+                playLog[index].track = rewritten
+            }
+        }
+
+        report.referencesUpdated = referenceChanges
+        report.changedGroups = mutatedKeys.count
+        if !mutatedKeys.isEmpty {
+            persist()
+        }
+        return report
+    }
+
+    private func firstPlaylistTrack(for identityKey: String) -> Track? {
+        for playlist in playlists {
+            if let track = playlist.tracks.first(where: { $0.identityKey == identityKey }) {
+                return track
+            }
+        }
+        return nil
+    }
+
+    // MARK: - Storage cleanup
+
+    /// Every resource/cover filename referenced anywhere in the library. Used
+    /// by stale-file cleanup so files that are still reachable from favourites,
+    /// playlists or history are never removed.
+    var allReferencedFileNames: Set<String> {
+        var names = Set<String>()
+        func add(_ track: Track) {
+            if let resource = track.resource, !resource.isEmpty {
+                names.insert(resource)
+            }
+            if let cover = track.localCoverFile, !cover.isEmpty {
+                names.insert(cover)
+            }
+        }
+        localTracks.forEach(add)
+        favorites.forEach(add)
+        playlists.forEach { playlist in playlist.tracks.forEach(add) }
+        history.forEach(add)
+        playLog.forEach { entry in add(entry.track) }
+        return names
+    }
+
+    func cleanupPreview(referencedFileNames: Set<String> = []) -> StorageCleanupSummary {
+        var keep = allReferencedFileNames
+        keep.formUnion(referencedFileNames)
+        keep.formUnion(importingLocalResources)
+        return StorageMaintenance.cleanupPreview(
+            in: DiskStore.localMusicDirectory,
+            keeping: keep
+        )
+    }
+
+    @discardableResult
+    func cleanupStaleLocalFiles(referencedFileNames: Set<String> = []) -> StorageCleanupSummary {
+        var keep = allReferencedFileNames
+        keep.formUnion(referencedFileNames)
+        keep.formUnion(importingLocalResources)
+        return StorageMaintenance.cleanupStaleFiles(
+            in: DiskStore.localMusicDirectory,
+            keeping: keep
+        )
     }
 
     // MARK: - Weekly listening report

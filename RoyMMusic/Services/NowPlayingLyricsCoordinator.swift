@@ -70,6 +70,20 @@ final class NowPlayingLyricsCoordinator {
                 }
             }
             .store(in: &cancellables)
+
+        // The user offset is normally picked up on the next clock tick, but a
+        // paused player produces no ticks. Push immediately so the Lock Screen
+        // line follows the offset even while playback is paused.
+        settings.$settings
+            .map(\.lyricsOffset)
+            .removeDuplicates()
+            .dropFirst()
+            .sink { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.push(force: true)
+                }
+            }
+            .store(in: &cancellables)
     }
 
     func stop() {
@@ -122,7 +136,13 @@ final class NowPlayingLyricsCoordinator {
         }
 
         let lines = (parsedLyrics?.isSynced == true) ? (parsedLyrics?.lines ?? []) : []
-        let index = lines.lastIndex { $0.time <= player.currentTime + 0.15 }
+        let index = parsedLyrics.flatMap { lyrics in
+            LyricsTimeline.activeIndex(
+                in: lyrics,
+                at: player.currentTime,
+                offset: settings.settings.lyricsOffset
+            )
+        }
         let lineChanged = index != lastLineIndex
         let now = Date()
 

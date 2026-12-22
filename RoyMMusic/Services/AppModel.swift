@@ -88,7 +88,12 @@ final class AppModel: ObservableObject {
         let library = LibraryStore()
         let downloads = DownloadManager(registry: registry, settings: settings)
         let resolver = MediaResolver(registry: registry, downloads: downloads)
-        let player = PlaybackController(resolver: resolver, library: library, settings: settings)
+        let player = PlaybackController(
+            resolver: resolver,
+            library: library,
+            settings: settings,
+            registry: registry
+        )
         let search = SearchService(registry: registry)
         let lyrics = LyricsService(registry: registry, settings: settings)
         let lyricsActivity = NowPlayingLyricsCoordinator(
@@ -169,6 +174,7 @@ final class AppModel: ObservableObject {
     func resetAllData() {
         toastTask?.cancel()
         player.stop()
+        player.clearAllPlaybackPreferences()
         downloads.reset()
         library.reset()
         registry.reset()

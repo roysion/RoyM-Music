@@ -176,6 +176,9 @@ struct QueueView: View {
                 }
                 .padding(.leading, 4)
             } else if !editing {
+                if let badge = cacheBadge(for: track, index: index) {
+                    badge
+                }
                 Menu {
                     Button {
                         player.jump(toQueueIndex: index)
@@ -212,5 +215,65 @@ struct QueueView: View {
                 }
             }
         }
+    }
+
+    /// Prepared/解析中/failed lookahead indicator for the next three tracks and
+    /// the immediate previous track. Rows outside the lookahead window stay
+    /// visually unchanged.
+    private func cacheBadge(for track: Track, index: Int) -> QueueCacheBadge? {
+        guard let current = player.currentIndex else { return nil }
+        if index > current, let state = player.prefetchStates[track.id] {
+            return QueueCacheBadge(state: state, isPrevious: false)
+        }
+        if player.previousPrefetchTrackID == track.id,
+           let state = player.previousPrefetchState {
+            return QueueCacheBadge(state: state, isPrevious: true)
+        }
+        return nil
+    }
+}
+
+private struct QueueCacheBadge: View {
+    let state: PlaybackCacheState
+    let isPrevious: Bool
+
+    private var title: String {
+        switch state {
+        case .preparing: return "解析中"
+        case .ready: return isPrevious ? "上一首已预载" : "已预载"
+        case .failed: return "预载失败"
+        }
+    }
+
+    private var tint: Color {
+        switch state {
+        case .ready: return LXPalette.textSecondary
+        case .preparing: return LXPalette.textTertiary
+        case .failed: return LXPalette.danger
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 4) {
+            if state == .preparing {
+                ProgressView()
+                    .controlSize(.mini)
+                    .tint(tint)
+            } else {
+                Image(systemName: state == .failed
+                      ? "exclamationmark.triangle.fill"
+                      : (isPrevious ? "arrow.uturn.backward.circle.fill" : "checkmark.circle.fill"))
+                    .font(.system(size: 9, weight: .bold))
+            }
+            Text(title)
+                .font(LXFont.caption(9, weight: .semibold))
+                .lineLimit(1)
+        }
+        .foregroundStyle(tint)
+        .padding(.horizontal, 7)
+        .padding(.vertical, 4)
+        .background(Capsule().fill(tint.opacity(0.10)))
+        .overlay(Capsule().strokeBorder(tint.opacity(0.18), lineWidth: 0.6))
+        .accessibilityLabel(title)
     }
 }

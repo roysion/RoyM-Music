@@ -3,6 +3,7 @@ import Foundation
 
 struct NowPlayingView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @EnvironmentObject private var app: AppModel
     @EnvironmentObject private var settings: SettingsStore
     @EnvironmentObject private var player: PlaybackController
@@ -143,8 +144,12 @@ struct NowPlayingView: View {
             .onEnded { value in
                 let vertical = value.translation.height
                 let horizontal = value.translation.width
-                withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
+                if reduceMotion {
                     verticalSwipeOffset = 0
+                } else {
+                    withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
+                        verticalSwipeOffset = 0
+                    }
                 }
                 guard abs(vertical) > 64, abs(vertical) > abs(horizontal) * 1.35 else {
                     return
@@ -317,6 +322,18 @@ struct NowPlayingView: View {
             )
         }
 
+        Button {
+            settings.settings.audioWorkbenchBypassed.toggle()
+            Haptic.selection()
+        } label: {
+            Label(
+                settings.settings.audioWorkbenchBypassed
+                    ? "A/B 对比 · 当前原声"
+                    : "A/B 对比 · 当前处理",
+                systemImage: "arrow.left.arrow.right.circle"
+            )
+        }
+
         Menu {
             Button("15 分钟后停止") {
                 player.setSleepTimer(minutes: 15)
@@ -372,7 +389,10 @@ struct NowPlayingView: View {
             .accessibilityAction {
                 toggleLyrics()
             }
-            .animation(.easeInOut(duration: 0.2), value: showsLyricsPreview)
+            .animation(
+                reduceMotion ? nil : .easeInOut(duration: 0.2),
+                value: showsLyricsPreview
+            )
     }
 
     private func titleSection(_ track: Track) -> some View {
@@ -404,54 +424,78 @@ struct NowPlayingView: View {
                     filled: true
                 )
             } else if let source = player.activeSourceName {
-                let candidates = track.allCandidates
+                let sourceOptions = player.sourceOptions(for: track)
+                let savedPreference = player.savedPreference(for: track)
+                let hasSavedSource = savedPreference?.sourceID != nil
                 let sourceTag = CapsuleTag(
                     text: shortSourceName(source),
                     icon: registry.autoRoute ? "bolt.fill" : "dot.radiowaves.left.and.right",
                     tint: .white,
                     filled: true
                 )
-                if candidates.count > 1 {
+                if sourceOptions.count > 1 || hasSavedSource {
                     Menu {
-                        ForEach(candidates) { candidate in
+                        if hasSavedSource {
                             Button {
-                                player.switchCurrentSource(to: candidate)
+                                player.reloadCurrentTrackUsingAutomaticSource()
                                 Haptic.selection()
                             } label: {
-                                let isCurrent = track.primaryCandidate?.id == candidate.id
-                                if isCurrent {
+                                Label("自动选择音源", systemImage: "arrow.triangle.2.circlepath")
+                            }
+                            Divider()
+                        }
+                        ForEach(sourceOptions) { option in
+                            Button {
+                                player.switchCurrentSource(to: option.candidate)
+                                Haptic.selection()
+                            } label: {
+                                let label = sourceOptionLabel(option)
+                                if option.isSaved || (!hasSavedSource && option.isCurrent) {
                                     Label(
-                                        registry.displayName(for: candidate.sourceID),
+                                        label,
                                         systemImage: "checkmark"
                                     )
                                 } else {
-                                    Text(registry.displayName(for: candidate.sourceID))
+                                    Text(label)
                                 }
                             }
                         }
                     } label: {
                         sourceTag
                     }
+                    .accessibilityLabel("音源 \(source)，点击切换")
                 } else {
                     sourceTag
                 }
 
                 if let quality = player.activeQuality {
                     let qualities = availableQualities(for: track)
+                    let savedQuality = player.savedQuality(for: track)
+                    let hasSavedQuality = savedQuality != nil
                     let qualityTag = CapsuleTag(
                         text: quality.shortLabel,
                         icon: "waveform",
                         tint: .white,
                         filled: false
                     )
-                    if qualities.count > 1 {
+                    if qualities.count > 1 || hasSavedQuality {
                         Menu {
+                            if hasSavedQuality {
+                                Button {
+                                    player.reloadCurrentTrackUsingAutomaticQuality()
+                                    Haptic.selection()
+                                } label: {
+                                    Label("自动选择音质", systemImage: "arrow.triangle.2.circlepath")
+                                }
+                                Divider()
+                            }
                             ForEach(qualities, id: \.self) { option in
                                 Button {
                                     player.switchCurrentQuality(to: option)
                                     Haptic.selection()
                                 } label: {
-                                    if player.activeQuality == option {
+                                    if savedQuality == option
+                                        || (!hasSavedQuality && player.activeQuality == option) {
                                         Label(
                                             "\(option.title) · \(option.shortLabel)",
                                             systemImage: "checkmark"
@@ -464,6 +508,7 @@ struct NowPlayingView: View {
                         } label: {
                             qualityTag
                         }
+                        .accessibilityLabel("音质 \(quality.shortLabel)，点击切换")
                     } else {
                         qualityTag
                     }
@@ -493,6 +538,7 @@ struct NowPlayingView: View {
                         filled: false
                     )
                 }
+                .accessibilityLabel("音效 \(effectTitle)，点击切换")
             } else {
                 HStack(spacing: 6) {
                     ProgressView()
@@ -521,6 +567,21 @@ struct NowPlayingView: View {
 
     private func shortSourceName(_ value: String) -> String {
         value.count > 16 ? String(value.prefix(15)) + "…" : value
+    }
+
+    private func sourceOptionLabel(_ option: PlaybackSourceOption) -> String {
+        var parts = [option.sourceName]
+        if let high = option.qualities.first, let low = option.qualities.last {
+            parts.append(
+                high == low
+                    ? high.shortLabel
+                    : "\(low.shortLabel)–\(high.shortLabel)"
+            )
+        }
+        if let latency = option.recentLatencyMs {
+            parts.append("\(latency)ms")
+        }
+        return parts.joined(separator: " · ")
     }
 
     // MARK: - Bottom controls
@@ -725,16 +786,24 @@ struct NowPlayingView: View {
 
     private func toggleLyrics() {
         Haptic.light()
-        withAnimation(.spring(response: 0.4, dampingFraction: 0.86)) {
+        if reduceMotion {
             showLyrics.toggle()
+        } else {
+            withAnimation(.spring(response: 0.4, dampingFraction: 0.86)) {
+                showLyrics.toggle()
+            }
         }
     }
 
     private func dismissLyrics() {
         guard showLyrics else { return }
         Haptic.light()
-        withAnimation(.spring(response: 0.4, dampingFraction: 0.86)) {
+        if reduceMotion {
             showLyrics = false
+        } else {
+            withAnimation(.spring(response: 0.4, dampingFraction: 0.86)) {
+                showLyrics = false
+            }
         }
     }
 
@@ -814,6 +883,7 @@ private struct PlayerProgressSection: View {
 }
 
 private struct PlayerBackdrop: View, Equatable {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let track: Track
     let accent: AccentTheme
 
@@ -858,6 +928,9 @@ private struct PlayerBackdrop: View, Equatable {
             .blendMode(.plusLighter)
         }
         .ignoresSafeArea()
-        .animation(.easeInOut(duration: 0.5), value: track.id)
+        .animation(
+            reduceMotion ? nil : .easeInOut(duration: 0.5),
+            value: track.id
+        )
     }
 }

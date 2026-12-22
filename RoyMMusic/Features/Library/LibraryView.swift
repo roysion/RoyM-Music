@@ -20,6 +20,7 @@ struct LibraryView: View {
     @State private var transferReport: PlaylistTransferReport?
     @State private var showWeeklyReport = false
     @State private var showBatchDownload = false
+    @State private var showDuplicateCleanup = false
     @State private var batchTitle = ""
     @State private var batchTracks: [Track] = []
 
@@ -108,12 +109,12 @@ struct LibraryView: View {
                 titleVisibility: .visible
             ) {
                 Button("清空", role: .destructive) {
-                    downloads.clearAll()
+                    downloads.clearAllDownloads()
                     app.showToast("已清空全部下载", icon: "trash")
                 }
                 Button("取消", role: .cancel) {}
             } message: {
-                Text("将删除所有离线音频文件，歌单和收藏不受影响。")
+                Text("将删除所有离线音频文件、停止进行中的下载并清除续传数据；歌单和收藏不受影响。")
             }
             .fileImporter(
                 isPresented: $showImporter,
@@ -135,6 +136,9 @@ struct LibraryView: View {
             }
             .sheet(isPresented: $showBatchDownload) {
                 BatchDownloadView(title: batchTitle, tracks: batchTracks)
+            }
+            .sheet(isPresented: $showDuplicateCleanup) {
+                DuplicateCleanupView()
             }
             .overlay {
                 if isImportingFiles {
@@ -179,10 +183,21 @@ struct LibraryView: View {
                 } label: {
                     Label("本周收听报告", systemImage: "chart.bar.xaxis")
                 }
+                Divider()
+                NavigationLink {
+                    StorageManagementView()
+                } label: {
+                    Label("存储管理", systemImage: "internaldrive")
+                }
+                Button {
+                    showDuplicateCleanup = true
+                } label: {
+                    Label("清理重复歌曲", systemImage: "square.on.square")
+                }
             } label: {
                 headerIcon("ellipsis")
             }
-            .accessibilityLabel("导入与收听报告")
+            .accessibilityLabel("导入、报告、存储与重复歌曲清理")
 
             LXIconButton(systemName: "plus", size: 40) {
                 showNewPlaylist = true
@@ -200,8 +215,22 @@ struct LibraryView: View {
         case .recent:
             return "\(library.history.count) 条播放记录"
         case .downloads:
-            return "\(downloads.items.count) 首 · \(downloads.totalBytes.lxByteCount)"
+            var summary = "\(downloads.items.count) 首 · \(downloads.totalBytes.lxByteCount)"
+            if !downloads.transfers.isEmpty {
+                summary += " · \(downloads.transfers.count) 个任务"
+            }
+            return summary
         }
+    }
+
+    private var totalStorageBytes: Int64 {
+        let localBytes = library.localTracks.reduce(Int64(0)) { total, track in
+            guard let resource = track.resource, !resource.isEmpty else { return total }
+            return total + StorageMaintenance.fileSize(
+                at: DiskStore.localMusicDirectory.appendingPathComponent(resource)
+            )
+        }
+        return downloads.totalBytes + localBytes
     }
 
     private func headerIcon(_ systemName: String) -> some View {
@@ -253,6 +282,30 @@ struct LibraryView: View {
                 .lxGlass(radius: 24)
             }
             .buttonStyle(PressableButtonStyle(scale: 0.99))
+
+            NavigationLink {
+                StorageManagementView()
+            } label: {
+                HStack(spacing: 14) {
+                    SourceIcon(symbol: "internaldrive.fill", tint: Color(hex: "#A78BFA"), size: 44)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("存储管理")
+                            .font(LXFont.body(15, weight: .semibold))
+                            .foregroundStyle(LXPalette.textPrimary)
+                        Text("\(downloads.items.count + library.localTracks.count) 个文件 · \(totalStorageBytes.lxByteCount)")
+                            .font(LXFont.caption(12))
+                            .foregroundStyle(LXPalette.textSecondary)
+                    }
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(LXPalette.textTertiary)
+                }
+                .padding(16)
+                .lxGlass(radius: 24)
+            }
+            .buttonStyle(PressableButtonStyle(scale: 0.99))
+            .accessibilityLabel("存储管理，共 \(downloads.items.count + library.localTracks.count) 个文件")
 
             if library.playlists.isEmpty {
                 EmptyStateView(
@@ -365,7 +418,7 @@ struct LibraryView: View {
 
     private var downloadsContent: some View {
         Group {
-            if downloads.items.isEmpty {
+            if downloads.items.isEmpty && downloads.transfers.isEmpty {
                 EmptyStateView(
                     icon: "arrow.down.circle",
                     title: "还没有下载",
@@ -374,43 +427,81 @@ struct LibraryView: View {
                     action: { app.selectedTab = .search }
                 )
             } else {
-                VStack(alignment: .leading, spacing: 14) {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("\(downloads.items.count) 首离线歌曲")
-                                .font(LXFont.caption(12, weight: .semibold))
-                                .foregroundStyle(LXPalette.textPrimary)
-                            Text("共占用 \(downloads.totalBytes.lxByteCount)")
-                                .font(LXFont.caption(11))
-                                .foregroundStyle(LXPalette.textTertiary)
-                        }
-                        Spacer()
-                        Button("清空") {
-                            showClearDownloads = true
-                        }
-                        .font(LXFont.caption(12, weight: .semibold))
-                        .foregroundStyle(LXPalette.textSecondary)
-                        .buttonStyle(.plain)
+                VStack(alignment: .leading, spacing: 18) {
+                    if !downloads.transfers.isEmpty {
+                        transferSection
                     }
 
-                    VStack(spacing: 0) {
-                        ForEach(Array(downloads.items.enumerated()), id: \.element.id) { index, item in
-                            DownloadedRow(
-                                item: item,
-                                context: downloads.items.map { $0.track }
-                            )
-                            if index < downloads.items.count - 1 {
-                                Divider()
-                                    .overlay(LXPalette.divider)
-                                    .padding(.leading, 64)
+                    if !downloads.items.isEmpty {
+                        VStack(alignment: .leading, spacing: 14) {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("\(downloads.items.count) 首离线歌曲")
+                                        .font(LXFont.caption(12, weight: .semibold))
+                                        .foregroundStyle(LXPalette.textPrimary)
+                                    Text("共占用 \(downloads.totalBytes.lxByteCount)")
+                                        .font(LXFont.caption(11))
+                                        .foregroundStyle(LXPalette.textTertiary)
+                                }
+                                Spacer()
+                                Button("清空") {
+                                    showClearDownloads = true
+                                }
+                                .font(LXFont.caption(12, weight: .semibold))
+                                .foregroundStyle(LXPalette.textSecondary)
+                                .buttonStyle(.plain)
                             }
+
+                            VStack(spacing: 0) {
+                                ForEach(Array(downloads.items.enumerated()), id: \.element.id) { index, item in
+                                    DownloadedRow(
+                                        item: item,
+                                        context: downloads.items.map { $0.track }
+                                    )
+                                    if index < downloads.items.count - 1 {
+                                        Divider()
+                                            .overlay(LXPalette.divider)
+                                            .padding(.leading, 64)
+                                    }
+                                }
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .lxGlass(radius: 26)
                         }
                     }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .lxGlass(radius: 26)
                 }
             }
+        }
+    }
+
+    private var transferSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .center) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("下载队列")
+                        .font(LXFont.caption(12, weight: .semibold))
+                        .foregroundStyle(LXPalette.textPrimary)
+                    Text("\(downloads.transfers.count) 个任务 · 可暂停、继续或重试")
+                        .font(LXFont.caption(11))
+                        .foregroundStyle(LXPalette.textTertiary)
+                }
+                Spacer()
+            }
+
+            VStack(spacing: 0) {
+                ForEach(Array(downloads.transfers.enumerated()), id: \.element.id) { index, transfer in
+                    DownloadTransferRow(transfer: transfer)
+                    if index < downloads.transfers.count - 1 {
+                        Divider()
+                            .overlay(LXPalette.divider)
+                            .padding(.leading, 64)
+                    }
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .lxGlass(radius: 26)
         }
     }
 
@@ -620,6 +711,8 @@ private struct DownloadedRow: View {
     @EnvironmentObject private var player: PlaybackController
     @EnvironmentObject private var downloads: DownloadManager
 
+    @State private var editingItem: DownloadedTrack?
+
     let item: DownloadedTrack
     let context: [Track]
 
@@ -650,6 +743,11 @@ private struct DownloadedRow: View {
             Menu {
                 TrackMenuItems(track: item.track, context: context.isEmpty ? [item.track] : context)
                 Divider()
+                Button {
+                    editingItem = item
+                } label: {
+                    Label("编辑信息", systemImage: "pencil")
+                }
                 Button(role: .destructive) {
                     downloads.delete(item)
                 } label: {
@@ -667,6 +765,11 @@ private struct DownloadedRow: View {
         .padding(.vertical, 7)
         .contextMenu {
             Button {
+                editingItem = item
+            } label: {
+                Label("编辑信息", systemImage: "pencil")
+            }
+            Button {
                 share(item)
             } label: {
                 Label("分享 / 导出", systemImage: "square.and.arrow.up")
@@ -676,6 +779,9 @@ private struct DownloadedRow: View {
             } label: {
                 Label("删除下载", systemImage: "trash")
             }
+        }
+        .sheet(item: $editingItem) { item in
+            TrackMetadataEditSheet(target: .downloaded(item))
         }
     }
 
@@ -703,6 +809,150 @@ private struct DownloadedRow: View {
         }
         parts.append(item.fileSize.lxByteCount)
         return parts.joined(separator: " · ")
+    }
+}
+
+private struct DownloadTransferRow: View {
+    @EnvironmentObject private var app: AppModel
+    @EnvironmentObject private var settings: SettingsStore
+    @EnvironmentObject private var downloads: DownloadManager
+
+    let transfer: DownloadTransfer
+
+    var body: some View {
+        HStack(spacing: 8) {
+            ArtworkView(track: transfer.track, size: 46, cornerRadius: 13, shadow: false)
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(transfer.track.title)
+                    .font(LXFont.body(14, weight: .semibold))
+                    .foregroundStyle(LXPalette.textPrimary)
+                    .lineLimit(1)
+                Text(subtitle)
+                    .font(LXFont.caption(11))
+                    .foregroundStyle(LXPalette.textSecondary)
+                    .lineLimit(1)
+
+                if transfer.state == .downloading {
+                    ProgressView(value: transfer.progress ?? 0)
+                        .tint(settings.settings.accent.primary)
+                        .accessibilityLabel("《\(transfer.track.title)》下载进度")
+                        .accessibilityValue(progressText)
+                } else if let message = transfer.message, !message.isEmpty {
+                    Text(message)
+                        .font(LXFont.caption(10))
+                        .foregroundStyle(transfer.state == .failed ? LXPalette.warning : LXPalette.textTertiary)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else if transfer.hasResumeData {
+                    Text("已保存续传数据，可继续下载。")
+                        .font(LXFont.caption(10))
+                        .foregroundStyle(LXPalette.textTertiary)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            Button {
+                primaryAction()
+            } label: {
+                Image(systemName: primaryIcon)
+                    .font(.system(size: 22, weight: .semibold))
+                    .foregroundStyle(settings.settings.accent.primary)
+                    .frame(width: 32, height: 32)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(primaryAccessibilityLabel)
+
+            Menu {
+                Button {
+                    Haptic.light()
+                    downloads.pauseDownload(transfer.track)
+                } label: {
+                    Label("暂停下载", systemImage: "pause.circle")
+                }
+                .disabled(transfer.state != .downloading)
+
+                Button {
+                    Haptic.light()
+                    downloads.resumeDownload(transfer.track)
+                } label: {
+                    Label("继续下载", systemImage: "play.circle")
+                }
+                .disabled(transfer.state != .paused)
+
+                Button {
+                    Haptic.light()
+                    downloads.retryDownload(transfer.track)
+                } label: {
+                    Label("重试下载", systemImage: "arrow.clockwise.circle")
+                }
+                .disabled(transfer.state == .downloading)
+
+                Divider()
+
+                Button(role: .destructive) {
+                    downloads.cancelDownload(transfer.track)
+                    app.showToast("已移除下载任务《\(transfer.track.title)》", icon: "xmark.circle")
+                } label: {
+                    Label("移除任务", systemImage: "xmark.circle")
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(LXPalette.textTertiary)
+                    .frame(width: 28, height: 32)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("更多下载操作")
+        }
+        .padding(.vertical, 7)
+    }
+
+    private var subtitle: String {
+        var parts = [transfer.track.artist]
+        switch transfer.state {
+        case .downloading:
+            parts.append("正在下载")
+        case .paused:
+            parts.append(transfer.hasResumeData ? "已暂停 · 可续传" : "已暂停 · 无续传数据")
+        case .failed:
+            parts.append(transfer.hasResumeData ? "下载失败 · 可续传" : "下载失败")
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    private var progressText: String {
+        guard let progress = transfer.progress else { return "未知" }
+        return "\(Int((progress * 100).rounded()))%"
+    }
+
+    private var primaryIcon: String {
+        switch transfer.state {
+        case .downloading: return "pause.circle.fill"
+        case .paused: return "play.circle.fill"
+        case .failed: return "arrow.clockwise.circle.fill"
+        }
+    }
+
+    private var primaryAccessibilityLabel: String {
+        switch transfer.state {
+        case .downloading: return "暂停《\(transfer.track.title)》的下载"
+        case .paused: return "继续下载《\(transfer.track.title)》"
+        case .failed: return "重试下载《\(transfer.track.title)》"
+        }
+    }
+
+    private func primaryAction() {
+        Haptic.light()
+        switch transfer.state {
+        case .downloading:
+            downloads.pauseDownload(transfer.track)
+        case .paused:
+            downloads.resumeDownload(transfer.track)
+        case .failed:
+            downloads.retryDownload(transfer.track)
+        }
     }
 }
 

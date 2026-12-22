@@ -19,6 +19,10 @@ struct SearchView: View {
     @State private var searchToken = UUID()
     @State private var isFailuresExpanded = false
     @State private var filter = SearchFilter()
+    @State private var grouping: SearchGrouping = .none
+    @State private var showSaveFilter = false
+    @State private var filterNameDraft = ""
+    @State private var showSavedFilters = false
     @State private var keyboardDismissToken = 0
     /// The trimmed term that has already been scheduled for the current text
     /// change. This lets hot-keyword chips start a search immediately without the
@@ -69,6 +73,23 @@ struct SearchView: View {
             .onChange(of: registry.homeSourceSignature) { _, _ in
                 guard !query.lxTrimmed.isEmpty else { return }
                 scheduleSearch(query, debounce: 0.25)
+            }
+            .alert("保存当前筛选", isPresented: $showSaveFilter) {
+                TextField("筛选名称", text: $filterNameDraft)
+                Button("取消", role: .cancel) {
+                    filterNameDraft = ""
+                }
+                Button("保存") {
+                    saveCurrentFilter()
+                }
+                .disabled(filterNameDraft.lxTrimmed.isEmpty)
+            } message: {
+                Text("保存当前的音源、音质、时长筛选和分组方式，之后可一键套用。")
+            }
+            .sheet(isPresented: $showSavedFilters) {
+                SavedSearchFiltersView { saved in
+                    applySavedFilter(saved)
+                }
             }
         }
     }
@@ -169,6 +190,55 @@ struct SearchView: View {
                                     search.removeRecent(term)
                                 } label: {
                                     Label("移除这条记录", systemImage: "trash")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if !search.savedFilters.isEmpty {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack {
+                        Text("已保存筛选")
+                            .font(LXFont.title(19))
+                            .foregroundStyle(LXPalette.textPrimary)
+                        Spacer()
+                        Button("管理") {
+                            Haptic.light()
+                            showSavedFilters = true
+                        }
+                        .font(LXFont.caption(12, weight: .semibold))
+                        .foregroundStyle(LXPalette.textSecondary)
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("管理已保存的筛选")
+                    }
+
+                    FlowLayout(spacing: 8, lineSpacing: 8) {
+                        ForEach(search.savedFilters) { saved in
+                            Button {
+                                applySavedFilter(saved)
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "bookmark.fill")
+                                        .font(.system(size: 10, weight: .semibold))
+                                    Text(saved.name)
+                                        .font(LXFont.caption(12, weight: .medium))
+                                        .lineLimit(1)
+                                }
+                                .foregroundStyle(LXPalette.textSecondary)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 8)
+                                .background(Capsule().fill(.ultraThinMaterial))
+                                .overlay(Capsule().strokeBorder(Color.white.opacity(0.15), lineWidth: 0.8))
+                            }
+                            .buttonStyle(PressableButtonStyle(scale: 0.96))
+                            .accessibilityLabel("应用筛选 \(saved.name)")
+                            .contextMenu {
+                                Button(role: .destructive) {
+                                    search.deleteSavedFilter(id: saved.id)
+                                } label: {
+                                    Label("删除筛选", systemImage: "trash")
                                 }
                             }
                         }
@@ -309,6 +379,16 @@ struct SearchView: View {
                 emptyResults
             } else if visible.isEmpty {
                 filteredEmptyResults
+            } else if grouping != .none, !groupedResults.isEmpty {
+                groupedResultList
+
+                Text(
+                    "结果来自 \(totalSearchedSourceCount) 个音源\(registry.isBuiltinSourceEnabled ? "（含内置示例音源）" : "")，已按「\(grouping.title)」分组。点击歌曲即可播放。"
+                )
+                    .font(LXFont.caption(11))
+                    .foregroundStyle(LXPalette.textTertiary)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .padding(.top, 2)
             } else {
                 VStack(spacing: 0) {
                     ForEach(Array(visible.enumerated()), id: \.element.id) { index, track in
@@ -337,6 +417,134 @@ struct SearchView: View {
 
     private var filteredResults: [Track] {
         filter.isActive ? results.filter { filter.matches($0) } : results
+    }
+
+    private var groupedResults: [SearchResultGroup] {
+        guard grouping != .none else { return [] }
+        let visible = filteredResults
+        var order: [String] = []
+        var buckets: [String: [Track]] = [:]
+
+        for track in visible {
+            let key: String
+            switch grouping {
+            case .none:
+                return []
+            case .artist:
+                let artist = track.artist.lxTrimmed
+                key = "artist::" + (artist.isEmpty ? "未知歌手" : artist.lxFolded)
+            case .album:
+                key = "album::" + track.displayAlbum.lxFolded
+            case .source:
+                key = "source::" + sourceGroupTitle(for: track).lxFolded
+            }
+            if buckets[key] == nil {
+                order.append(key)
+                buckets[key] = []
+            }
+            buckets[key]?.append(track)
+        }
+
+        return order.compactMap { key in
+            guard let tracks = buckets[key], let first = tracks.first else { return nil }
+            switch grouping {
+            case .none:
+                return nil
+            case .artist:
+                let title = first.artist.lxTrimmed.isEmpty ? "未知歌手" : first.artist.lxTrimmed
+                return SearchResultGroup(
+                    id: key,
+                    title: title,
+                    subtitle: "\(tracks.count) 首歌曲",
+                    tracks: tracks
+                )
+            case .album:
+                let artist = first.artist.lxTrimmed.isEmpty ? "未知歌手" : first.artist.lxTrimmed
+                return SearchResultGroup(
+                    id: key,
+                    title: first.displayAlbum,
+                    subtitle: "\(artist) · \(tracks.count) 首歌曲",
+                    tracks: tracks
+                )
+            case .source:
+                return SearchResultGroup(
+                    id: key,
+                    title: sourceGroupTitle(for: first),
+                    subtitle: "\(tracks.count) 首歌曲",
+                    tracks: tracks
+                )
+            }
+        }
+    }
+
+    private func sourceGroupTitle(for track: Track) -> String {
+        switch track.kind {
+        case .demo:
+            return "内置示例音源"
+        case .local:
+            return "本地音乐"
+        case .downloaded:
+            return "已下载"
+        case .remote:
+            if let sourceID = track.sourceID, !sourceID.isEmpty {
+                return registry.displayName(for: sourceID)
+            }
+            if let sourceID = track.searchableSourceIDs.first {
+                return registry.displayName(for: sourceID)
+            }
+            return "未知音源"
+        }
+    }
+
+    private var groupedResultList: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            ForEach(groupedResults) { group in
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(alignment: .center, spacing: 8) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(group.title)
+                                .font(LXFont.title(18))
+                                .foregroundStyle(LXPalette.textPrimary)
+                                .lineLimit(1)
+                            Text(group.subtitle)
+                                .font(LXFont.caption(11))
+                                .foregroundStyle(LXPalette.textTertiary)
+                        }
+                        Spacer(minLength: 4)
+                        Button {
+                            Haptic.light()
+                            guard let first = group.tracks.first else { return }
+                            player.play(first, in: group.tracks)
+                            app.openPlayer()
+                        } label: {
+                            Image(systemName: "play.fill")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundStyle(settings.settings.accent.primary)
+                                .frame(width: 32, height: 32)
+                                .background(Circle().fill(.ultraThinMaterial))
+                                .overlay(Circle().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.8))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("播放\(group.title)的\(group.tracks.count)首歌曲")
+                    }
+                    .padding(.horizontal, 6)
+
+                    VStack(spacing: 0) {
+                        ForEach(Array(group.tracks.enumerated()), id: \.element.id) { index, track in
+                            TrackRow(track: track, context: group.tracks)
+                            if index < group.tracks.count - 1 {
+                                Divider()
+                                    .overlay(LXPalette.divider)
+                                    .padding(.leading, 74)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .lxGlass(radius: 26)
+                }
+            }
+        }
     }
 
     private var availableSourceIDs: [String] {
@@ -404,11 +612,79 @@ struct SearchView: View {
                     )
                 }
 
-                if filter.isActive {
+                Menu {
+                    ForEach(SearchGrouping.allCases) { option in
+                        filterOptionButton(option.title, selected: grouping == option) {
+                            grouping = option
+                        }
+                    }
+                } label: {
+                    filterPill(
+                        icon: "rectangle.3.group",
+                        title: grouping == .none ? "分组" : grouping.title,
+                        active: grouping != .none
+                    )
+                }
+                .accessibilityLabel("结果分组方式")
+
+                Menu {
+                    if search.savedFilters.isEmpty {
+                        Button("还没有保存的筛选") {}
+                            .disabled(true)
+                        Divider()
+                    } else {
+                        ForEach(search.savedFilters) { saved in
+                            Button {
+                                applySavedFilter(saved)
+                            } label: {
+                                Label(saved.name, systemImage: "bookmark")
+                            }
+                        }
+                        Divider()
+                    }
+                    Button {
+                        Haptic.light()
+                        showSavedFilters = true
+                    } label: {
+                        Label("管理已保存筛选", systemImage: "bookmark.circle")
+                    }
+                } label: {
+                    filterPill(
+                        icon: "bookmark",
+                        title: search.savedFilters.isEmpty ? "已保存" : "已保存 \(search.savedFilters.count)",
+                        active: false
+                    )
+                }
+                .accessibilityLabel("已保存的搜索筛选")
+
+                if filter.isActive || grouping != .none {
+                    Button {
+                        Haptic.light()
+                        filterNameDraft = ""
+                        showSaveFilter = true
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "bookmark.badge.plus")
+                                .font(.system(size: 10, weight: .semibold))
+                            Text("保存")
+                                .font(LXFont.caption(12, weight: .semibold))
+                        }
+                        .foregroundStyle(LXPalette.textSecondary)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(Capsule().fill(.ultraThinMaterial))
+                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.15), lineWidth: 0.8))
+                    }
+                    .buttonStyle(PressableButtonStyle(scale: 0.96))
+                    .accessibilityLabel("保存当前筛选")
+                }
+
+                if filter.isActive || grouping != .none {
                     Button {
                         Haptic.light()
                         withAnimation(.easeInOut(duration: 0.2)) {
                             filter.reset()
+                            grouping = .none
                         }
                     } label: {
                         HStack(spacing: 4) {
@@ -424,7 +700,7 @@ struct SearchView: View {
                         .overlay(Capsule().strokeBorder(Color.white.opacity(0.15), lineWidth: 0.8))
                     }
                     .buttonStyle(PressableButtonStyle(scale: 0.96))
-                    .accessibilityLabel("重置筛选")
+                    .accessibilityLabel("重置筛选与分组")
                 }
             }
             .padding(.vertical, 1)
@@ -524,6 +800,9 @@ struct SearchView: View {
         var text = "耗时 \(Int(elapsed * 1000)) ms · 已搜索 \(totalSearchedSourceCount) 个音源"
         if filter.isActive, !results.isEmpty {
             text += " · 已筛选 \(filter.activeCount) 项"
+        }
+        if grouping != .none, !results.isEmpty {
+            text += " · 分组：\(grouping.title)"
         }
         return text
     }
@@ -675,7 +954,6 @@ struct SearchView: View {
             isSearching = true
             didSearch = true
             isFailuresExpanded = false
-            filter.reset()
 
             let outcome = await search.search(query: trimmed)
 
@@ -687,6 +965,172 @@ struct SearchView: View {
             isSearching = false
             search.remember(trimmed)
         }
+    }
+
+    // MARK: - Saved filters
+
+    private func saveCurrentFilter() {
+        guard let saved = search.saveFilter(
+            named: filterNameDraft,
+            filter: filter,
+            grouping: grouping
+        ) else {
+            app.showToast("请输入筛选名称", icon: "exclamationmark.triangle.fill")
+            return
+        }
+        Haptic.success()
+        app.showToast("已保存筛选「\(saved.name)」", icon: "bookmark.fill")
+        filterNameDraft = ""
+    }
+
+    private func applySavedFilter(_ saved: SavedSearchFilter) {
+        Haptic.selection()
+        withAnimation(.easeInOut(duration: 0.2)) {
+            filter = saved.filter
+            grouping = saved.grouping
+        }
+        app.showToast("已应用筛选「\(saved.name)」", icon: "bookmark.fill")
+    }
+}
+
+private struct SearchResultGroup: Identifiable {
+    let id: String
+    let title: String
+    let subtitle: String
+    let tracks: [Track]
+}
+
+private struct SavedSearchFiltersView: View {
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var search: SearchService
+    @EnvironmentObject private var settings: SettingsStore
+
+    let onApply: (SavedSearchFilter) -> Void
+
+    @State private var pendingDeletion: SavedSearchFilter?
+
+    init(onApply: @escaping (SavedSearchFilter) -> Void) {
+        self.onApply = onApply
+    }
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                AuroraBackground()
+
+                ScrollView {
+                    if search.savedFilters.isEmpty {
+                        EmptyStateView(
+                            icon: "bookmark",
+                            title: "还没有保存的筛选",
+                            message: "在搜索结果上方设置音源、音质、时长或分组后，点击「保存」就能在这里一键套用。"
+                        )
+                        .padding(.top, 60)
+                        .padding(.horizontal, 20)
+                    } else {
+                        VStack(alignment: .leading, spacing: 12) {
+                            ForEach(search.savedFilters) { saved in
+                                savedRow(saved)
+                            }
+
+                            Text("筛选保存在这台设备上，只记录筛选条件与分组方式，不会保存搜索关键词。")
+                                .font(LXFont.caption(11))
+                                .foregroundStyle(LXPalette.textTertiary)
+                                .lineSpacing(3)
+                                .padding(.horizontal, 4)
+                                .padding(.top, 2)
+                        }
+                        .padding(.horizontal, 20)
+                        .padding(.top, 8)
+                        .padding(.bottom, 26)
+                    }
+                }
+                .scrollIndicators(.hidden)
+            }
+            .navigationTitle("已保存的筛选")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(.hidden, for: .navigationBar)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("完成") {
+                        dismiss()
+                    }
+                    .font(LXFont.body(15, weight: .semibold))
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        .presentationCornerRadius(32)
+        .confirmationDialog(
+            "删除已保存的筛选？",
+            isPresented: Binding(
+                get: { pendingDeletion != nil },
+                set: { if !$0 { pendingDeletion = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("删除", role: .destructive) {
+                if let saved = pendingDeletion {
+                    Haptic.light()
+                    search.deleteSavedFilter(id: saved.id)
+                }
+                pendingDeletion = nil
+            }
+            Button("取消", role: .cancel) {
+                pendingDeletion = nil
+            }
+        } message: {
+            if let pendingDeletion {
+                Text("将删除筛选「\(pendingDeletion.name)」。")
+            }
+        }
+    }
+
+    private func savedRow(_ saved: SavedSearchFilter) -> some View {
+        HStack(alignment: .center, spacing: 10) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(saved.name)
+                    .font(LXFont.body(15, weight: .semibold))
+                    .foregroundStyle(LXPalette.textPrimary)
+                    .lineLimit(1)
+                Text(saved.summary)
+                    .font(LXFont.caption(11))
+                    .foregroundStyle(LXPalette.textSecondary)
+                    .lineLimit(2)
+            }
+            Spacer(minLength: 4)
+
+            Button {
+                Haptic.selection()
+                onApply(saved)
+                dismiss()
+            } label: {
+                Text("应用")
+                    .font(LXFont.caption(12, weight: .semibold))
+                    .foregroundStyle(settings.settings.accent.primary)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(Capsule().fill(settings.settings.accent.primary.opacity(0.14)))
+                    .overlay(Capsule().strokeBorder(settings.settings.accent.primary.opacity(0.28), lineWidth: 0.8))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("应用筛选 \(saved.name)")
+
+            Button(role: .destructive) {
+                pendingDeletion = saved
+            } label: {
+                Image(systemName: "trash")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(LXPalette.danger)
+                    .frame(width: 32, height: 32)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("删除筛选 \(saved.name)")
+        }
+        .padding(14)
+        .lxGlass(radius: 20)
     }
 }
 

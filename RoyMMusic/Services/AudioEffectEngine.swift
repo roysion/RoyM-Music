@@ -12,6 +12,9 @@ enum AudioDSPConstants {
     static let maxChannels = 2
     static let bandFrequencies: [Float] = [80, 250, 1_000, 3_000, 8_000]
     static let bandQ: Float = 0.9
+    /// Fixed cross-feed delay used by custom-mode 3D/surround. The workbench
+    /// exposes only the mix amount; the delay matches the "3D 环绕" preset.
+    static let workbenchSurroundDelayMilliseconds: Float = 11
 
     /// Delay lengths (in milliseconds) for the two stereo reverb channels.
     /// Order: four comb filters for channel 0, four for channel 1, then two
@@ -67,6 +70,10 @@ struct AudioDSPConfiguration {
     var bypass: Bool = true
     var bandCount: Int = 0
     var outputTrim: Float = 1
+    /// Linear preamp gain from the custom workbench. Multiplied into the
+    /// output trim, so the existing normalization/limiter stage still guards
+    /// the result. Stays 1 for fixed presets.
+    var preampGain: Float = 1
     var reverbMix: Float = 0
     var surroundMix: Float = 0
     var surroundDelaySamples: Int = 0
@@ -86,6 +93,10 @@ private struct AudioEffectProfile {
     static func profile(for preset: AudioEffectPreset) -> AudioEffectProfile? {
         switch preset {
         case .off:
+            return nil
+        case .custom:
+            // Custom mode is driven by `AudioWorkbenchValues`, not a fixed
+            // template. It is resolved in `recomputeConfigurationLocked()`.
             return nil
         case .standard:
             return AudioEffectProfile(
@@ -168,6 +179,8 @@ final class AudioDSPContext {
     private var sampleRate: Double = 44_100
     private var pendingPreset: AudioEffectPreset = .off
     private var pendingIntensity: Float = 1
+    private var pendingWorkbench: AudioWorkbenchValues = .flat
+    private var pendingWorkbenchBypassed = false
     private var pendingNormalization = false
     private var pendingVisualizer = false
     private var pendingConfiguration = AudioDSPConfiguration()
@@ -207,7 +220,9 @@ final class AudioDSPContext {
         preset: AudioEffectPreset,
         normalizationEnabled: Bool,
         visualizerEnabled: Bool,
-        intensity: Float = 1
+        intensity: Float = 1,
+        workbench: AudioWorkbenchValues = .flat,
+        workbenchBypassed: Bool = false
     ) {
         configLock = UnsafeMutablePointer<os_unfair_lock_s>.allocate(capacity: 1)
         configLock.initialize(to: os_unfair_lock_s())
@@ -221,10 +236,25 @@ final class AudioDSPContext {
 
         pendingPreset = preset
         pendingIntensity = intensity
+        pendingWorkbench = workbench.normalized
+        pendingWorkbenchBypassed = workbenchBypassed
         pendingNormalization = normalizationEnabled
         pendingVisualizer = visualizerEnabled
         recomputeConfigurationLocked()
         audioConfiguration = pendingConfiguration
+    }
+
+    /// Convenience initializer for the app: reads every audio setting from
+    /// `AppSettings`, including the custom workbench and A/B bypass.
+    convenience init(settings: AppSettings, visualizerEnabled: Bool = false) {
+        self.init(
+            preset: settings.audioEffect,
+            normalizationEnabled: settings.normalizationEnabled,
+            visualizerEnabled: visualizerEnabled,
+            intensity: Float(settings.audioEffectIntensity),
+            workbench: settings.audioWorkbenchValues,
+            workbenchBypassed: settings.audioWorkbenchBypassed
+        )
     }
 
     deinit {
@@ -248,15 +278,32 @@ final class AudioDSPContext {
         preset: AudioEffectPreset,
         normalizationEnabled: Bool,
         visualizerEnabled: Bool,
-        intensity: Float = 1
+        intensity: Float = 1,
+        workbench: AudioWorkbenchValues = .flat,
+        workbenchBypassed: Bool = false
     ) {
         os_unfair_lock_lock(configLock)
         pendingPreset = preset
         pendingIntensity = intensity
+        pendingWorkbench = workbench.normalized
+        pendingWorkbenchBypassed = workbenchBypassed
         pendingNormalization = normalizationEnabled
         pendingVisualizer = visualizerEnabled
         recomputeConfigurationLocked()
         os_unfair_lock_unlock(configLock)
+    }
+
+    /// Convenience update that mirrors the whole audio-related portion of
+    /// `AppSettings`. Call this from the settings sink in `PlaybackController`.
+    func update(settings: AppSettings, visualizerEnabled: Bool = false) {
+        update(
+            preset: settings.audioEffect,
+            normalizationEnabled: settings.normalizationEnabled,
+            visualizerEnabled: visualizerEnabled,
+            intensity: Float(settings.audioEffectIntensity),
+            workbench: settings.audioWorkbenchValues,
+            workbenchBypassed: settings.audioWorkbenchBypassed
+        )
     }
 
     /// Sample rate used for the visualizer analysis (read by the control thread).
@@ -292,9 +339,37 @@ final class AudioDSPContext {
         for index in 0..<AudioDSPConstants.maxBands {
             pendingBands[index] = BiquadCoefficients()
         }
-        if let profile = AudioEffectProfile.profile(for: pendingPreset) {
-            let rate = Float(sampleRate)
-            let strength = min(max(pendingIntensity, 0.25), 2.0)
+        let rate = Float(sampleRate)
+        let strength = min(max(pendingIntensity, 0.25), 2.0)
+        // Precedence, highest first:
+        // 1. A/B bypass: skip every creative effect; normalization/limiter
+        //    still run so the comparison does not simply get much louder.
+        // 2. `.custom`: apply the workbench values (EQ adjusted by intensity,
+        //    wet amounts adjusted by intensity, preamp applied as-is).
+        // 3. Fixed presets: unchanged template behaviour, scaled by intensity.
+        // 4. `.off`: true pass-through unless normalization is enabled.
+        if !pendingWorkbenchBypassed, pendingPreset == .custom {
+            let workbench = pendingWorkbench.normalized
+            let bandCount = min(workbench.gains.count, AudioDSPConstants.maxBands)
+            config.bypass = false
+            config.bandCount = bandCount
+            for index in 0..<bandCount {
+                pendingBands[index] = BiquadCoefficients.peaking(
+                    frequency: AudioDSPConstants.bandFrequencies[index],
+                    gainDecibels: Float(workbench.gains[index]) * strength,
+                    q: AudioDSPConstants.bandQ,
+                    sampleRate: rate
+                )
+            }
+            config.reverbMix = min(max(Float(workbench.reverbMix) * strength, 0), 0.50)
+            config.surroundMix = min(max(Float(workbench.surroundMix) * strength, 0), 0.65)
+            config.surroundDelaySamples = config.surroundMix > 0
+                ? Int(rate * AudioDSPConstants.workbenchSurroundDelayMilliseconds / 1_000)
+                : 0
+            config.preampGain = powf(10, Float(workbench.preamp) / 20)
+            config.outputTrim = 1
+        } else if !pendingWorkbenchBypassed,
+                  let profile = AudioEffectProfile.profile(for: pendingPreset) {
             let bandCount = min(profile.gains.count, AudioDSPConstants.maxBands)
             config.bypass = false
             config.bandCount = bandCount
@@ -690,7 +765,7 @@ final class AudioDSPContext {
         sumSquares: Float,
         config: AudioDSPConfiguration
     ) {
-        let trim = config.outputTrim
+        let trim = config.outputTrim * config.preampGain
         var gainStart = trim
         var gainEnd = trim
         if config.normalizationEnabled {

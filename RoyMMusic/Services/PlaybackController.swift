@@ -5,7 +5,7 @@ import MediaPlayer
 import MediaToolbox
 import UIKit
 
-enum RepeatMode: String, CaseIterable, Sendable {
+enum RepeatMode: String, CaseIterable, Codable, Sendable {
     case off
     case all
     case one
@@ -74,6 +74,216 @@ private struct PrefetchedTrack {
     let dspContext: AudioDSPContext?
 }
 
+/// Compact state of a lookahead item, published so the queue UI can show what
+/// is already prepared.
+enum PlaybackCacheState: String, Equatable, Sendable {
+    case preparing
+    case ready
+    case failed
+}
+
+/// A source the user can choose for a song, together with the metadata the
+/// Now Playing menus need. `recentLatencyMs` is the last successful resolve
+/// latency recorded for this song on the same source, when available.
+struct PlaybackSourceOption: Identifiable, Equatable, Sendable {
+    let id: String
+    /// The candidate to pass to `switchCurrentSource(to:)`.
+    let candidate: TrackCandidate
+    let sourceID: String
+    let sourceName: String
+    let qualities: [AudioQuality]
+    let isCurrent: Bool
+    let isSaved: Bool
+    let recentLatencyMs: Int?
+}
+
+/// User choice for a single song. A nil source or quality field means
+/// "automatic" for that dimension.
+struct SongPlaybackPreference: Codable, Equatable, Sendable {
+    var sourceID: String? = nil
+    var candidateID: String? = nil
+    var sourceName: String? = nil
+    var quality: AudioQuality? = nil
+    var updatedAt: Date
+
+    var isAutomatic: Bool { sourceID == nil && quality == nil }
+}
+
+/// Latest successful resolution for a song, kept only as diagnostics for the
+/// source menu (for example "最近解析 320ms").
+struct PlaybackResolutionStats: Codable, Equatable, Sendable {
+    var sourceName: String
+    var quality: AudioQuality?
+    var latencyMs: Int
+    var recordedAt: Date
+}
+
+private struct PlaybackPreferenceSnapshot: Codable {
+    var version: Int = 1
+    var preferences: [String: SongPlaybackPreference] = [:]
+    var resolutionStats: [String: PlaybackResolutionStats] = [:]
+}
+
+/// Persisted per-song source/quality choices keyed by `Track.identityKey`.
+/// The store is intentionally independent from the global quality setting:
+/// a saved per-song choice wins, otherwise playback keeps the automatic
+/// behavior driven by `AppSettings.preferredQuality`.
+@MainActor
+final class PlaybackPreferenceStore: ObservableObject {
+    @Published private(set) var preferences: [String: SongPlaybackPreference] = [:]
+    @Published private(set) var resolutionStats: [String: PlaybackResolutionStats] = [:]
+
+    static let fileName = "playback-preferences.json"
+
+    init() {
+        guard let snapshot = DiskStore.load(PlaybackPreferenceSnapshot.self, from: Self.fileName) else { return }
+        preferences = snapshot.preferences
+        resolutionStats = snapshot.resolutionStats
+    }
+
+    func preference(for identityKey: String) -> SongPlaybackPreference? {
+        preferences[identityKey]
+    }
+
+    func quality(for identityKey: String) -> AudioQuality? {
+        preferences[identityKey]?.quality
+    }
+
+    func stats(for identityKey: String) -> PlaybackResolutionStats? {
+        resolutionStats[identityKey]
+    }
+
+    /// The candidate matching the saved source choice, preferring the exact
+    /// candidate that was chosen and falling back to its source ID.
+    func matchingCandidate(
+        for track: Track,
+        preference: SongPlaybackPreference? = nil
+    ) -> TrackCandidate? {
+        guard let pref = preference ?? preferences[track.identityKey],
+              let sourceID = pref.sourceID else { return nil }
+        let candidates = track.allCandidates
+        if let candidateID = pref.candidateID,
+           let exact = candidates.first(where: { $0.id == candidateID }) {
+            return exact
+        }
+        return candidates.first(where: { $0.sourceID == sourceID })
+    }
+
+    /// Returns `track` with the saved source candidate promoted to primary,
+    /// preserving every candidate as an alternate so fallback still works.
+    func applyingSourcePreference(to track: Track) -> Track {
+        guard track.kind == .remote,
+              let pref = preference(for: track.identityKey),
+              let candidate = matchingCandidate(for: track, preference: pref),
+              candidate.id != track.primaryCandidate?.id else { return track }
+        var updated = Track.from(candidate: candidate)
+        updated.alternates = track.allCandidates.filter { $0.id != candidate.id }
+        return updated
+    }
+
+    func setSource(identityKey: String, candidate: TrackCandidate, sourceName: String?) {
+        var pref = preferences[identityKey] ?? SongPlaybackPreference(updatedAt: Date())
+        pref.sourceID = candidate.sourceID
+        pref.candidateID = candidate.id
+        if let sourceName, !sourceName.isEmpty {
+            pref.sourceName = sourceName
+        }
+        pref.updatedAt = Date()
+        preferences[identityKey] = pref
+        persist()
+    }
+
+    func setQuality(identityKey: String, quality: AudioQuality) {
+        var pref = preferences[identityKey] ?? SongPlaybackPreference(updatedAt: Date())
+        pref.quality = quality
+        pref.updatedAt = Date()
+        preferences[identityKey] = pref
+        persist()
+    }
+
+    /// Removes only the source choice; the quality choice is kept when present.
+    func clearSource(identityKey: String) {
+        guard var pref = preferences[identityKey] else { return }
+        pref.sourceID = nil
+        pref.candidateID = nil
+        pref.sourceName = nil
+        pref.updatedAt = Date()
+        if pref.quality == nil {
+            preferences.removeValue(forKey: identityKey)
+        } else {
+            preferences[identityKey] = pref
+        }
+        persist()
+    }
+
+    func clearQuality(identityKey: String) {
+        guard var pref = preferences[identityKey] else { return }
+        pref.quality = nil
+        pref.updatedAt = Date()
+        if pref.sourceID == nil {
+            preferences.removeValue(forKey: identityKey)
+        } else {
+            preferences[identityKey] = pref
+        }
+        persist()
+    }
+
+    /// "自动": forget both the source and quality choice for this song.
+    func clear(identityKey: String) {
+        guard preferences.removeValue(forKey: identityKey) != nil else { return }
+        persist()
+    }
+
+    func clearAll() {
+        preferences.removeAll()
+        resolutionStats.removeAll()
+        DiskStore.remove(Self.fileName)
+    }
+
+    func recordResolution(
+        identityKey: String,
+        sourceName: String,
+        quality: AudioQuality?,
+        latencyMs: Int
+    ) {
+        resolutionStats[identityKey] = PlaybackResolutionStats(
+            sourceName: sourceName,
+            quality: quality,
+            latencyMs: max(1, latencyMs),
+            recordedAt: Date()
+        )
+        // Fill in a missing display name for a chosen source without changing
+        // the user's actual choice.
+        if var pref = preferences[identityKey], pref.sourceName == nil, !sourceName.isEmpty {
+            pref.sourceName = sourceName
+            preferences[identityKey] = pref
+        }
+        persist()
+    }
+
+    private func persist() {
+        DiskStore.save(
+            PlaybackPreferenceSnapshot(preferences: preferences, resolutionStats: resolutionStats),
+            to: Self.fileName
+        )
+    }
+}
+
+/// Everything needed to restore the last playback session. The queue keeps
+/// each `Track`'s source, quality list and alternates because `Track` is
+/// Codable, and `originalQueue` preserves the unshuffled order.
+private struct PlaybackStateSnapshot: Codable {
+    var version: Int = 1
+    var queue: [Track]
+    var originalQueue: [Track]
+    var currentIndex: Int?
+    var isShuffled: Bool
+    var repeatMode: RepeatMode
+    var currentTime: TimeInterval
+    var duration: TimeInterval?
+    var savedAt: Date
+}
+
 @MainActor
 final class PlaybackController: ObservableObject {
     @Published private(set) var currentTrack: Track?
@@ -90,6 +300,25 @@ final class PlaybackController: ObservableObject {
     @Published private(set) var sleepTimerMode: SleepTimerMode?
     @Published private(set) var sleepTimerEndDate: Date?
     @Published private(set) var sleepTimerDescription: String?
+    /// Lookahead cache status keyed by `Track.id`, for the next three queue
+    /// items. Views can render a compact prepared/failed badge.
+    @Published private(set) var prefetchStates: [String: PlaybackCacheState] = [:]
+    /// State of the immediate previous queue item's lookahead cache.
+    @Published private(set) var previousPrefetchState: PlaybackCacheState?
+    @Published private(set) var previousPrefetchTrackID: String?
+    /// True after a session was restored from disk and until playback starts.
+    @Published private(set) var isRestoredSession = false
+
+    /// Queue item IDs whose lookahead item finished resolving/preparing.
+    var readyPrefetchTrackIDs: Set<String> {
+        Set(prefetchStates.filter { $0.value == .ready }.keys)
+    }
+
+    /// True when the immediate previous queue item is prepared for instant
+    /// manual/wrapped previous playback.
+    var isPreviousTrackReady: Bool {
+        previousPrefetchState == PlaybackCacheState.ready
+    }
 
     /// High-frequency playback values live in dedicated small stores so views
     /// that only need track/queue state are not invalidated every tick.
@@ -135,13 +364,26 @@ final class PlaybackController: ObservableObject {
     private var preloadToken = UUID()
     private var failedPreloadIndex: Int?
 
-    // Prepared upcoming items: the next three queue tracks.
+    // Prepared upcoming items: the next three queue tracks, plus the immediate
+    // previous track so going back does not need network resolution.
     private var prefetchedTracks: [String: PrefetchedTrack] = [:]
     private var prefetchTask: Task<Void, Never>?
     private var prefetchToken = UUID()
     private var prefetchUpcomingIDs: [String] = []
     private let prefetchLookahead = 3
+    private var previousCachedTrack: PrefetchedTrack?
+    private var previousPrefetchTask: Task<Void, Never>?
+    private var previousPrefetchToken = UUID()
+    private var previousPrefetchTargetID: String?
     private var lastAudioSettings: AppSettings?
+
+    // Session persistence, resume-on-play and per-song source/quality policy.
+    private static let playbackStateFileName = "playback-state.json"
+    private let preferences = PlaybackPreferenceStore()
+    private let registry: SourceRegistry?
+    private var pendingResumePosition: TimeInterval?
+    private var lastPlaybackStateSave = Date.distantPast
+    private let playbackStateSaveInterval: TimeInterval = 5
 
     // Overlapping crossfade state: both players are audible while these are set.
     private var isCrossfading = false
@@ -154,14 +396,22 @@ final class PlaybackController: ObservableObject {
     private var sleepTimerToken = UUID()
     private var sleepTimerFadesOut = true
 
-    init(resolver: MediaResolver, library: LibraryStore, settings: SettingsStore) {
+    init(
+        resolver: MediaResolver,
+        library: LibraryStore,
+        settings: SettingsStore,
+        registry: SourceRegistry? = nil
+    ) {
         self.resolver = resolver
         self.library = library
         self.settings = settings
+        self.registry = registry
         configureAudioSession()
         configureRemoteCommands()
         observePlayer()
         observeSettings()
+        observePreferences()
+        restorePlaybackState()
     }
 
     // MARK: - Setup
@@ -180,6 +430,7 @@ final class PlaybackController: ObservableObject {
 
     private func activateAudioSession() {
         try? AVAudioSession.sharedInstance().setActive(true)
+        settings.settings.applyCurrentAudioRouteProfile()
     }
 
     private func observePlayer() {
@@ -243,27 +494,43 @@ final class PlaybackController: ObservableObject {
             .store(in: &playerCancellables)
     }
 
+    private func observePreferences() {
+        preferences.objectWillChange
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.objectWillChange.send()
+                }
+            }
+            .store(in: &playerCancellables)
+
+        // Best-effort persistence when the app leaves the foreground. The
+        // periodic save during playback covers termination without background time.
+        for name in [UIApplication.didEnterBackgroundNotification, UIApplication.willTerminateNotification] {
+            NotificationCenter.default.publisher(for: name)
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] _ in
+                    Task { @MainActor [weak self] in
+                        self?.persistPlaybackState()
+                    }
+                }
+                .store(in: &playerCancellables)
+        }
+    }
+
     private func applySettings(_ newSettings: AppSettings) {
         let previous = lastAudioSettings
         let audioChanged = previous == nil
             || previous?.preferredQuality != newSettings.preferredQuality
             || previous?.audioEffect != newSettings.audioEffect
             || previous?.audioEffectIntensity != newSettings.audioEffectIntensity
+            || previous?.audioWorkbenchValues != newSettings.audioWorkbenchValues
+            || previous?.audioWorkbenchBypassed != newSettings.audioWorkbenchBypassed
             || previous?.normalizationEnabled != newSettings.normalizationEnabled
         lastAudioSettings = newSettings
 
-        currentDSPContext?.update(
-            preset: newSettings.audioEffect,
-            normalizationEnabled: newSettings.normalizationEnabled,
-            visualizerEnabled: false,
-            intensity: Float(newSettings.audioEffectIntensity)
-        )
-        preloadedTrack?.dspContext?.update(
-            preset: newSettings.audioEffect,
-            normalizationEnabled: newSettings.normalizationEnabled,
-            visualizerEnabled: false,
-            intensity: Float(newSettings.audioEffectIntensity)
-        )
+        currentDSPContext?.update(settings: newSettings)
+        preloadedTrack?.dspContext?.update(settings: newSettings)
         if !newSettings.crossfadeEnabled {
             cancelCrossfade(restoreVolume: true)
         } else {
@@ -331,6 +598,9 @@ final class PlaybackController: ObservableObject {
         }
         guard !unique.isEmpty else { return }
 
+        // Promote each song's saved source candidate so the queue and the
+        // rebuilt prefetch cache agree on which source will be used.
+        unique = unique.map { preferences.applyingSourcePreference(to: $0) }
         invalidatePrefetchCache()
         prepareForUserInitiatedTrackChange()
         let requested = unique.first { $0.identityKey == track.identityKey } ?? track
@@ -345,6 +615,7 @@ final class PlaybackController: ObservableObject {
             queue = unique
             currentIndex = unique.firstIndex { $0.identityKey == requested.identityKey } ?? 0
         }
+        persistPlaybackState()
         loadAndPlay(requested)
     }
 
@@ -368,6 +639,7 @@ final class PlaybackController: ObservableObject {
         player.pause()
         isPlaying = false
         updateNowPlayingInfo()
+        persistPlaybackState()
     }
 
     func resume() {
@@ -426,6 +698,14 @@ final class PlaybackController: ObservableObject {
         }
         let upper = duration > 0 ? duration : max(0, time)
         let clamped = min(max(time, 0), upper)
+        if player.currentItem == nil {
+            // A restored (or failed) session has no player item yet; remember
+            // the new position so the next play starts here.
+            clock.currentTime = clamped
+            updateNowPlayingInfo()
+            persistPlaybackState()
+            return
+        }
         player.seek(
             to: CMTime(seconds: clamped, preferredTimescale: 600),
             toleranceBefore: .zero,
@@ -433,6 +713,7 @@ final class PlaybackController: ObservableObject {
         )
         clock.currentTime = clamped
         updateNowPlayingInfo()
+        persistPlaybackState()
     }
 
     func jump(toQueueIndex index: Int) {
@@ -443,26 +724,28 @@ final class PlaybackController: ObservableObject {
 
     /// Adds a song to the queue only if it isn't already queued.
     func playNext(_ track: Track) {
-        guard !queue.contains(where: { $0.identityKey == track.identityKey }) else { return }
+        let preferredTrack = preferences.applyingSourcePreference(to: track)
+        guard !queue.contains(where: { $0.identityKey == preferredTrack.identityKey }) else { return }
         if queue.isEmpty || currentTrack == nil {
-            play(track, in: [track])
+            play(preferredTrack, in: [preferredTrack])
             return
         }
         cancelCrossfade(restoreVolume: true)
         if let index = currentIndex, index < queue.count {
-            queue.insert(track, at: index + 1)
+            queue.insert(preferredTrack, at: index + 1)
         } else {
-            queue.append(track)
+            queue.append(preferredTrack)
         }
-        if !originalQueue.contains(where: { $0.identityKey == track.identityKey }) {
+        if !originalQueue.contains(where: { $0.identityKey == preferredTrack.identityKey }) {
             if let current = currentTrack,
                let originalIndex = originalQueue.firstIndex(where: { $0.identityKey == current.identityKey }) {
-                originalQueue.insert(track, at: min(originalIndex + 1, originalQueue.count))
+                originalQueue.insert(preferredTrack, at: min(originalIndex + 1, originalQueue.count))
             } else {
-                originalQueue.append(track)
+                originalQueue.append(preferredTrack)
             }
         }
         invalidatePrefetchCache()
+        persistPlaybackState()
         prefetchUpcomingTracks()
     }
 
@@ -483,21 +766,24 @@ final class PlaybackController: ObservableObject {
             }
         }
         invalidatePrefetchCache()
+        persistPlaybackState()
         prefetchUpcomingTracks()
     }
 
     func enqueue(_ track: Track) {
-        guard !queue.contains(where: { $0.identityKey == track.identityKey }) else { return }
+        let preferredTrack = preferences.applyingSourcePreference(to: track)
+        guard !queue.contains(where: { $0.identityKey == preferredTrack.identityKey }) else { return }
         if currentTrack == nil || queue.isEmpty {
-            play(track, in: [track])
+            play(preferredTrack, in: [preferredTrack])
             return
         }
         cancelCrossfade(restoreVolume: true)
-        queue.append(track)
-        if !originalQueue.contains(where: { $0.identityKey == track.identityKey }) {
-            originalQueue.append(track)
+        queue.append(preferredTrack)
+        if !originalQueue.contains(where: { $0.identityKey == preferredTrack.identityKey }) {
+            originalQueue.append(preferredTrack)
         }
         invalidatePrefetchCache()
+        persistPlaybackState()
         prefetchUpcomingTracks()
     }
 
@@ -510,6 +796,7 @@ final class PlaybackController: ObservableObject {
         }
         originalQueue.removeAll { $0.identityKey == removed.identityKey }
         invalidatePrefetchCache()
+        persistPlaybackState()
         prefetchUpcomingTracks()
     }
 
@@ -520,6 +807,7 @@ final class PlaybackController: ObservableObject {
         let kept = Set(queue.map { $0.identityKey })
         originalQueue.removeAll { !kept.contains($0.identityKey) }
         invalidatePrefetchCache()
+        persistPlaybackState()
         prefetchUpcomingTracks()
     }
 
@@ -547,6 +835,7 @@ final class PlaybackController: ObservableObject {
                 currentIndex = 0
             }
         }
+        persistPlaybackState()
         prefetchUpcomingTracks()
     }
 
@@ -554,12 +843,14 @@ final class PlaybackController: ObservableObject {
         cancelCrossfade(restoreVolume: true)
         repeatMode = repeatMode.next
         invalidatePrefetchCache()
+        persistPlaybackState()
         prefetchUpcomingTracks()
     }
 
     /// Re-resolves the current remote track at another available quality.
     func switchCurrentQuality(to quality: AudioQuality) {
         guard let track = currentTrack, track.kind == .remote else { return }
+        preferences.setQuality(identityKey: track.identityKey, quality: quality)
         invalidatePrefetchCache()
         loadAndPlay(track, preferredQuality: quality)
     }
@@ -572,6 +863,11 @@ final class PlaybackController: ObservableObject {
         guard candidates.contains(where: { $0.id == candidate.id }) else { return }
         guard track.primaryCandidate?.id != candidate.id else { return }
 
+        preferences.setSource(
+            identityKey: track.identityKey,
+            candidate: candidate,
+            sourceName: displayName(for: candidate, track: track)
+        )
         var updated = Track.from(candidate: candidate)
         updated.alternates = candidates.filter { $0.id != candidate.id }
         if let index = currentIndex, queue.indices.contains(index) {
@@ -584,6 +880,115 @@ final class PlaybackController: ObservableObject {
         }
         invalidatePrefetchCache()
         loadAndPlay(updated)
+    }
+
+    // MARK: - Per-song source/quality policy
+
+    /// The saved source/quality choice for a song, or nil when it is automatic.
+    func savedPreference(for track: Track) -> SongPlaybackPreference? {
+        preferences.preference(for: track.identityKey)
+    }
+
+    /// The candidate selected by the saved source choice, if any.
+    func savedSourceCandidate(for track: Track) -> TrackCandidate? {
+        preferences.matchingCandidate(for: track)
+    }
+
+    /// The quality chosen for this song, if any. Nil keeps the global setting.
+    func savedQuality(for track: Track) -> AudioQuality? {
+        preferences.quality(for: track.identityKey)
+    }
+
+    /// Latest successful resolution observation for a song (source name,
+    /// resolved quality and latency), when available.
+    func recentResolution(for track: Track) -> PlaybackResolutionStats? {
+        preferences.stats(for: track.identityKey)
+    }
+
+    /// Every candidate source with names, available quality range, current and
+    /// saved markers and the most recent latency for the active source.
+    func sourceOptions(for track: Track) -> [PlaybackSourceOption] {
+        let preference = preferences.preference(for: track.identityKey)
+        let stats = preferences.stats(for: track.identityKey)
+        let primaryID = track.primaryCandidate?.id
+        return track.allCandidates.map { candidate in
+            let name = displayName(for: candidate, track: track)
+            var qualities = candidate.qualities
+            if qualities.isEmpty, let payload = candidate.lx {
+                qualities = registry?.lxSources?.qualities(for: payload.platform) ?? []
+            }
+            if qualities.isEmpty { qualities = track.qualities }
+            let isSaved = preference?.sourceID == candidate.sourceID
+                && (preference?.candidateID == nil || preference?.candidateID == candidate.id)
+            let latency = stats?.sourceName == name ? stats?.latencyMs : nil
+            return PlaybackSourceOption(
+                id: candidate.id,
+                candidate: candidate,
+                sourceID: candidate.sourceID,
+                sourceName: name,
+                qualities: qualities.sorted(by: >),
+                isCurrent: candidate.id == primaryID,
+                isSaved: isSaved,
+                recentLatencyMs: latency
+            )
+        }
+    }
+
+    /// "自动" for source only: remove the saved source and keep any saved quality.
+    func clearSourcePreference(for track: Track) {
+        preferences.clearSource(identityKey: track.identityKey)
+    }
+
+    /// "自动" for quality only: remove the saved quality and keep any saved source.
+    func clearQualityPreference(for track: Track) {
+        preferences.clearQuality(identityKey: track.identityKey)
+    }
+
+    /// "自动": remove both source and quality preferences for this song.
+    func clearSavedPreference(for track: Track) {
+        preferences.clear(identityKey: track.identityKey)
+    }
+
+    /// "自动" for the song that is playing now. The current audio is left alone;
+    /// the next load (or `reloadCurrentTrackUsingAutomaticSettings()`) resolves
+    /// automatically again.
+    func clearSavedPreferenceForCurrentTrack() {
+        guard let track = currentTrack else { return }
+        clearSavedPreference(for: track)
+    }
+
+    /// Re-resolves the current song with automatic source routing and the global
+    /// quality setting after the saved preference has been cleared.
+    func reloadCurrentTrackUsingAutomaticSettings() {
+        guard let track = currentTrack, track.kind == .remote else { return }
+        clearSavedPreferenceForCurrentTrack()
+        invalidatePrefetchCache()
+        // Passing the global setting explicitly bypasses any stale saved quality.
+        loadAndPlay(track, preferredQuality: settings.settings.preferredQuality)
+    }
+
+    /// "自动" source with immediate effect: forget the source choice and
+    /// re-resolve the current song through normal automatic routing.
+    func reloadCurrentTrackUsingAutomaticSource() {
+        guard let track = currentTrack, track.kind == .remote else { return }
+        clearSourcePreference(for: track)
+        invalidatePrefetchCache()
+        loadAndPlay(track)
+    }
+
+    /// "自动" quality with immediate effect: forget the quality choice and
+    /// re-resolve at the global quality setting, keeping any saved source.
+    func reloadCurrentTrackUsingAutomaticQuality() {
+        guard let track = currentTrack, track.kind == .remote else { return }
+        clearQualityPreference(for: track)
+        invalidatePrefetchCache()
+        loadAndPlay(track, preferredQuality: settings.settings.preferredQuality)
+    }
+
+    /// Clears every per-song source/quality preference. Called by reset-all-data
+    /// integrations; queue state is cleared separately by `stop()`.
+    func clearAllPlaybackPreferences() {
+        preferences.clearAll()
     }
 
     /// True whenever a sleep timer (minute or end-of-track) is armed.
@@ -693,10 +1098,162 @@ final class PlaybackController: ObservableObject {
         activeQuality = nil
         artworkImage = nil
         errorMessage = nil
+        pendingResumePosition = nil
+        isRestoredSession = false
+        clearPersistedPlaybackState()
         updateNowPlayingInfo()
     }
 
+    // MARK: - Session persistence
+
+    private func persistPlaybackState() {
+        guard let track = currentTrack,
+              let index = currentIndex,
+              queue.indices.contains(index) else {
+            clearPersistedPlaybackState()
+            return
+        }
+        let snapshot = PlaybackStateSnapshot(
+            queue: queue,
+            originalQueue: originalQueue.isEmpty ? queue : originalQueue,
+            currentIndex: index,
+            isShuffled: isShuffled,
+            repeatMode: repeatMode,
+            currentTime: max(0, clock.currentTime),
+            duration: clock.duration > 0 ? clock.duration : track.duration,
+            savedAt: Date()
+        )
+        DiskStore.save(snapshot, to: Self.playbackStateFileName)
+    }
+
+    private func clearPersistedPlaybackState() {
+        DiskStore.remove(Self.playbackStateFileName)
+    }
+
+    /// Restores the last session as a paused, ready-to-resume state. Nothing is
+    /// resolved, downloaded or played here; pressing play starts from
+    /// `clock.currentTime`. Locally vanished files are dropped gracefully.
+    private func restorePlaybackState() {
+        guard let snapshot = DiskStore.load(PlaybackStateSnapshot.self, from: Self.playbackStateFileName) else {
+            return
+        }
+        let normalizedQueue = snapshot.queue.map { preferences.applyingSourcePreference(to: $0) }
+        let playable = normalizedQueue.enumerated().filter { isRestorableTrack($0.element) }
+        guard !playable.isEmpty else {
+            clearPersistedPlaybackState()
+            return
+        }
+        let restoredQueue = playable.map(\.element)
+
+        var chosenIndex = 0
+        if let savedIndex = snapshot.currentIndex, snapshot.queue.indices.contains(savedIndex) {
+            if let exact = playable.firstIndex(where: { $0.offset == savedIndex }) {
+                chosenIndex = exact
+            } else if let next = playable.first(where: { $0.offset > savedIndex }) {
+                chosenIndex = playable.firstIndex(where: { $0.offset == next.offset }) ?? 0
+            } else if let previous = playable.last(where: { $0.offset < savedIndex }) {
+                chosenIndex = playable.firstIndex(where: { $0.offset == previous.offset }) ?? 0
+            }
+        }
+        let restoredCurrent = restoredQueue[chosenIndex]
+
+        var restoredOriginal = snapshot.originalQueue
+            .map { preferences.applyingSourcePreference(to: $0) }
+            .filter { isRestorableTrack($0) }
+        if !restoredOriginal.contains(where: { $0.identityKey == restoredCurrent.identityKey }) {
+            restoredOriginal.insert(restoredCurrent, at: min(chosenIndex, restoredOriginal.count))
+        }
+        if restoredOriginal.isEmpty {
+            restoredOriginal = restoredQueue
+        }
+
+        queue = restoredQueue
+        originalQueue = restoredOriginal
+        currentIndex = chosenIndex
+        currentTrack = restoredCurrent
+        isShuffled = snapshot.isShuffled
+        repeatMode = snapshot.repeatMode
+        isRestoredSession = true
+        isPlaying = false
+        isLoading = false
+        isBuffering = false
+        errorMessage = nil
+        pendingResumePosition = nil
+
+        let savedDuration = snapshot.duration ?? 0
+        let restoredDuration = savedDuration > 0 ? savedDuration : (restoredCurrent.duration ?? 0)
+        clock.duration = restoredDuration
+        let savedTime = max(0, snapshot.currentTime)
+        if restoredDuration > 0, savedTime >= restoredDuration - 0.5 {
+            clock.currentTime = 0
+        } else if restoredDuration > 0 {
+            clock.currentTime = min(savedTime, restoredDuration)
+        } else {
+            clock.currentTime = savedTime
+        }
+        loadArtwork(for: restoredCurrent)
+        updateNowPlayingInfo()
+    }
+
+    /// Local and downloaded tracks are validated synchronously so a deleted
+    /// file never resurrects a broken session. Remote tracks are validated when
+    /// they are actually resolved, which keeps launch offline-friendly.
+    private func isRestorableTrack(_ track: Track) -> Bool {
+        switch track.kind {
+        case .demo:
+            return DemoLibrary.shared.audioURL(for: track) != nil
+        case .local:
+            guard let resource = track.resource else { return false }
+            let url = DiskStore.localMusicDirectory.appendingPathComponent(resource)
+            return FileManager.default.fileExists(atPath: url.path)
+        case .downloaded:
+            guard let resource = track.resource else { return false }
+            let url = DiskStore.downloadsDirectory.appendingPathComponent(resource)
+            return FileManager.default.fileExists(atPath: url.path)
+        case .remote:
+            return !track.allCandidates.isEmpty
+        }
+    }
+
     // MARK: - Loading
+
+    /// Position to continue from when a restored or failed session has no
+    /// player item yet. Scoped to the same song so selecting another queue item
+    /// always starts at zero.
+    private func resumePositionIfNeeded(for track: Track) -> TimeInterval {
+        guard player.currentItem == nil,
+              let current = currentTrack,
+              current.identityKey == track.identityKey,
+              !isPlaying,
+              clock.currentTime > 0 else { return 0 }
+        let upper = clock.duration > 0 ? clock.duration : (track.duration ?? 0)
+        guard upper <= 0 || clock.currentTime < upper - 0.5 else { return 0 }
+        return upper > 0 ? min(max(0, clock.currentTime), upper) : max(0, clock.currentTime)
+    }
+
+    /// Applies the seek deferred while a restored item becomes ready, then
+    /// starts (or leaves paused) playback according to `isPlaying`.
+    private func applyPendingResumeIfNeeded() {
+        guard let resume = pendingResumePosition else { return }
+        pendingResumePosition = nil
+        let upper = clock.duration > 0 ? clock.duration : (currentTrack?.duration ?? 0)
+        let target: TimeInterval
+        if upper > 0, resume >= upper - 0.5 {
+            target = 0
+        } else {
+            target = upper > 0 ? min(max(0, resume), upper) : max(0, resume)
+        }
+        player.seek(
+            to: CMTime(seconds: target, preferredTimescale: 600),
+            toleranceBefore: .zero,
+            toleranceAfter: .zero
+        )
+        clock.currentTime = target
+        if isPlaying {
+            player.play()
+        }
+        updateNowPlayingInfo()
+    }
 
     private func startQueueItem(at index: Int) {
         guard queue.indices.contains(index) else { return }
@@ -707,8 +1264,19 @@ final class PlaybackController: ObservableObject {
     private func loadAndPlay(
         _ track: Track,
         allowingAudioProcessing: Bool = true,
-        preferredQuality: AudioQuality? = nil
+        preferredQuality: AudioQuality? = nil,
+        resumeAtOverride: TimeInterval? = nil
     ) {
+        // A saved source choice is promoted before resolving/prefetching. The
+        // queue entry is updated too so badges and persistence stay consistent.
+        let targetTrack = preferences.applyingSourcePreference(to: track)
+        if targetTrack.id != track.id {
+            replaceQueueTrack(with: targetTrack)
+        }
+        // Restored sessions have no AVPlayerItem yet; remember the displayed
+        // position so pressing play resumes there instead of at zero.
+        let resumePosition = resumeAtOverride ?? resumePositionIfNeeded(for: targetTrack)
+
         cancelCrossfade(restoreVolume: true)
         if activeFadePurpose == .sleepTimerMinutes || activeFadePurpose == .sleepTimerEndOfTrack {
             cancelSleepTimer()
@@ -719,24 +1287,34 @@ final class PlaybackController: ObservableObject {
         currentLoadAllowsAudioProcessing = allowingAudioProcessing
         failedPreloadIndex = nil
         var cachedTrack: PrefetchedTrack?
-        if preferredQuality == nil,
-           allowingAudioProcessing,
-           let cached = prefetchedTracks[track.id],
-           cached.item.status != .failed {
-            cachedTrack = cached
+        if preferredQuality == nil, allowingAudioProcessing {
+            if let cached = prefetchedTracks[targetTrack.id],
+               cached.item.status != .failed {
+                cachedTrack = cached
+            } else if let cached = previousCachedTrack,
+                      cached.track.id == targetTrack.id,
+                      cached.item.status != .failed {
+                // The immediate previous track was resolved and prepared while
+                // the current one played. Consume it once, then rebuild the
+                // previous lookahead for the new queue position.
+                cachedTrack = cached
+                clearPreviousPrefetch()
+            }
         }
-        prefetchedTracks.removeValue(forKey: track.id)
+        prefetchedTracks.removeValue(forKey: targetTrack.id)
 
         isLoading = true
         isPlaying = false
+        isRestoredSession = false
         isBuffering = false
         errorMessage = nil
-        clock.currentTime = 0
-        clock.duration = track.duration ?? 0
+        pendingResumePosition = nil
+        clock.currentTime = resumePosition
+        clock.duration = targetTrack.duration ?? 0
         activeSourceName = nil
         activeQuality = nil
         artworkImage = nil
-        currentTrack = track
+        currentTrack = targetTrack
 
         player.pause()
         player.volume = 1
@@ -744,6 +1322,7 @@ final class PlaybackController: ObservableObject {
         player.replaceCurrentItem(with: nil)
         currentDSPContext = nil
         updateNowPlayingInfo()
+        persistPlaybackState()
 
         loadTask = Task { @MainActor [weak self] in
             guard let self else { return }
@@ -754,10 +1333,9 @@ final class PlaybackController: ObservableObject {
                     resolved = cachedTrack.resolved
                     prepared = (cachedTrack.item, cachedTrack.dspContext)
                 } else {
-                    resolved = try await self.resolver.resolve(
-                        track: track,
+                    resolved = try await self.resolvePlaybackWithPreferences(
+                        track: targetTrack,
                         preferredQuality: preferredQuality
-                            ?? self.settings.settings.preferredQuality
                     )
                     try Task.checkCancellation()
                     guard self.loadToken == token else { return }
@@ -769,10 +1347,11 @@ final class PlaybackController: ObservableObject {
                 try Task.checkCancellation()
                 guard self.loadToken == token else { return }
                 self.beginPlayback(
-                    track: track,
+                    track: targetTrack,
                     resolved: resolved,
                     item: prepared.item,
-                    dspContext: prepared.context
+                    dspContext: prepared.context,
+                    resumeAt: resumePosition
                 )
             } catch is CancellationError {
                 // A newer load superseded this one.
@@ -789,6 +1368,7 @@ final class PlaybackController: ObservableObject {
                 self.isBuffering = false
                 self.errorMessage = error.localizedDescription
                 self.updateNowPlayingInfo()
+                self.persistPlaybackState()
             }
         }
     }
@@ -815,12 +1395,7 @@ final class PlaybackController: ObservableObject {
             try Task.checkCancellation()
             guard let audioTrack = audioTracks.first else { return (item, nil) }
             let currentSettings = settings.settings
-            let context = AudioDSPContext(
-                preset: currentSettings.audioEffect,
-                normalizationEnabled: currentSettings.normalizationEnabled,
-                visualizerEnabled: false,
-                intensity: Float(currentSettings.audioEffectIntensity)
-            )
+            let context = AudioDSPContext(settings: currentSettings)
             guard let tap = AudioTapFactory.makeProcessingTap(context: context) else {
                 return (item, nil)
             }
@@ -841,18 +1416,14 @@ final class PlaybackController: ObservableObject {
         track: Track,
         resolved: ResolvedPlayback,
         item: AVPlayerItem,
-        dspContext: AudioDSPContext?
+        dspContext: AudioDSPContext?,
+        resumeAt: TimeInterval = 0
     ) {
         observe(item: item)
         currentDSPContext = dspContext
         if let dspContext {
             let currentSettings = settings.settings
-            dspContext.update(
-                preset: currentSettings.audioEffect,
-                normalizationEnabled: currentSettings.normalizationEnabled,
-                visualizerEnabled: false,
-                intensity: Float(currentSettings.audioEffectIntensity)
-            )
+            dspContext.update(settings: currentSettings)
         }
         player.replaceCurrentItem(with: item)
 
@@ -865,10 +1436,22 @@ final class PlaybackController: ObservableObject {
         }
         player.volume = 1
         activateAudioSession()
-        player.play()
+        if resumeAt > 0 {
+            // Wait for the item to become ready, then seek before starting so
+            // restored playback does not briefly play from the beginning.
+            pendingResumePosition = resumeAt
+            clock.currentTime = resumeAt
+            if item.status == .readyToPlay {
+                applyPendingResumeIfNeeded()
+            }
+        } else {
+            pendingResumePosition = nil
+            player.play()
+        }
         library.recordPlayed(track)
         loadArtwork(for: track)
         updateNowPlayingInfo()
+        persistPlaybackState()
         prefetchUpcomingTracks()
     }
 
@@ -911,6 +1494,7 @@ final class PlaybackController: ObservableObject {
                 clock.duration = loadedDuration
             }
             isLoading = false
+            applyPendingResumeIfNeeded()
             updateNowPlayingInfo()
             prepareNextTrackForCrossfadeIfNeeded()
             maybeStartOverlapCrossfade()
@@ -963,7 +1547,15 @@ final class PlaybackController: ObservableObject {
     /// item fail: reload the same track with plain, unprocessed playback.
     private func retryLoadWithoutAudioProcessing(_ track: Track) {
         cancelCrossfade(restoreVolume: true)
-        loadAndPlay(track, allowingAudioProcessing: false)
+        // Keep the position if the item was already resuming/playing; the
+        // audio-tap fallback should never cost the user their place.
+        let resumeAt = pendingResumePosition
+            ?? (clock.currentTime > 0 ? clock.currentTime : nil)
+        loadAndPlay(
+            track,
+            allowingAudioProcessing: false,
+            resumeAtOverride: resumeAt
+        )
     }
 
     private func handleTrackEnded() {
@@ -989,6 +1581,7 @@ final class PlaybackController: ObservableObject {
         guard !queue.isEmpty, let index = currentIndex else {
             isPlaying = false
             updateNowPlayingInfo()
+            persistPlaybackState()
             return
         }
         if index < queue.count - 1 {
@@ -999,11 +1592,14 @@ final class PlaybackController: ObservableObject {
             isPlaying = false
             clock.currentTime = duration
             updateNowPlayingInfo()
+            persistPlaybackState()
         }
     }
 
     private func handleTimeUpdate(_ seconds: TimeInterval) {
-        guard currentTrack != nil else { return }
+        // During a restored/loading gap there is no item; stale time callbacks
+        // must not overwrite the saved position shown in the mini player.
+        guard currentTrack != nil, player.currentItem != nil else { return }
         if duration <= 0 {
             let loaded = player.currentItem?.duration.seconds ?? .nan
             if loaded.isFinite, loaded > 0 {
@@ -1021,6 +1617,10 @@ final class PlaybackController: ObservableObject {
         let now = Date()
         if now.timeIntervalSince(lastNowPlayingUpdate) >= 1 {
             updateNowPlayingInfo()
+        }
+        if now.timeIntervalSince(lastPlaybackStateSave) >= playbackStateSaveInterval {
+            lastPlaybackStateSave = now
+            persistPlaybackState()
         }
     }
 
@@ -1216,6 +1816,8 @@ final class PlaybackController: ObservableObject {
         prefetchToken = UUID()
         prefetchUpcomingIDs = []
         prefetchedTracks.removeAll()
+        if !prefetchStates.isEmpty { prefetchStates = [:] }
+        clearPreviousPrefetch()
     }
 
     /// Keeps the next three queue items resolved, validated and prepared. The
@@ -1244,12 +1846,18 @@ final class PlaybackController: ObservableObject {
         let ids = upcoming.map(\.id)
         prefetchedTracks = prefetchedTracks.filter { ids.contains($0.key) }
         prefetchUpcomingIDs = ids
+        prefetchStates = Dictionary(uniqueKeysWithValues: ids.map { id in
+            (id, prefetchedTracks[id] != nil ? .ready : .preparing)
+        })
         prefetchTask?.cancel()
         prefetchTask = nil
         prefetchToken = UUID()
 
         let missing = upcoming.filter { prefetchedTracks[$0.id] == nil }
-        guard !missing.isEmpty else { return }
+        guard !missing.isEmpty else {
+            updatePreviousPrefetchIfNeeded()
+            return
+        }
 
         let token = prefetchToken
         prefetchTask = Task { @MainActor [weak self] in
@@ -1257,9 +1865,9 @@ final class PlaybackController: ObservableObject {
             for track in missing {
                 if Task.isCancelled || self.prefetchToken != token { break }
                 do {
-                    let resolved = try await self.resolver.resolve(
+                    let resolved = try await self.resolvePlaybackWithPreferences(
                         track: track,
-                        preferredQuality: self.settings.settings.preferredQuality
+                        preferredQuality: nil
                     )
                     try Task.checkCancellation()
                     guard self.prefetchToken == token,
@@ -1277,12 +1885,7 @@ final class PlaybackController: ObservableObject {
                     }
                     if let context = prepared.context {
                         let current = self.settings.settings
-                        context.update(
-                            preset: current.audioEffect,
-                            normalizationEnabled: current.normalizationEnabled,
-                            visualizerEnabled: false,
-                            intensity: Float(current.audioEffectIntensity)
-                        )
+                        context.update(settings: current)
                     }
                     self.prefetchedTracks[track.id] = PrefetchedTrack(
                         track: track,
@@ -1290,17 +1893,180 @@ final class PlaybackController: ObservableObject {
                         item: prepared.item,
                         dspContext: prepared.context
                     )
+                    self.prefetchStates[track.id] = .ready
                 } catch is CancellationError {
                     break
                 } catch {
                     // A failed lookahead item is resolved normally when it is
                     // actually selected.
+                    if self.prefetchToken == token {
+                        self.prefetchStates[track.id] = .failed
+                    }
                     continue
                 }
             }
             if self.prefetchToken == token {
                 self.prefetchTask = nil
             }
+        }
+        updatePreviousPrefetchIfNeeded()
+    }
+
+    // MARK: - Previous lookahead and source policy helpers
+
+    private func previousPrefetchTargetIndex() -> Int? {
+        guard let index = currentIndex, queue.indices.contains(index) else { return nil }
+        if index > 0 { return index - 1 }
+        if repeatMode == .all, queue.count > 1 { return queue.count - 1 }
+        return nil
+    }
+
+    private func clearPreviousPrefetch() {
+        previousPrefetchTask?.cancel()
+        previousPrefetchTask = nil
+        previousPrefetchToken = UUID()
+        previousCachedTrack = nil
+        previousPrefetchTargetID = nil
+        if previousPrefetchState != nil { previousPrefetchState = nil }
+        if previousPrefetchTrackID != nil { previousPrefetchTrackID = nil }
+    }
+
+    /// Keeps the immediate previous queue item resolved and prepared so manual
+    /// (or repeat-all wrapped) previous transitions skip network resolution.
+    /// Uses the same resolver quality policy as upcoming prefetch.
+    private func updatePreviousPrefetchIfNeeded() {
+        guard let index = currentIndex,
+              queue.indices.contains(index),
+              let targetIndex = previousPrefetchTargetIndex() else {
+            clearPreviousPrefetch()
+            return
+        }
+        let track = queue[targetIndex]
+        guard track.id != queue[index].id else {
+            clearPreviousPrefetch()
+            return
+        }
+        // Already built, in flight, or failed for this target. Queue/source/
+        // quality changes invalidate the cache, which allows a retry.
+        if previousPrefetchTargetID == track.id { return }
+
+        previousPrefetchTask?.cancel()
+        previousPrefetchTask = nil
+        previousPrefetchToken = UUID()
+        previousCachedTrack = nil
+        previousPrefetchTargetID = track.id
+        if previousPrefetchTrackID != track.id { previousPrefetchTrackID = track.id }
+        if previousPrefetchState != PlaybackCacheState.preparing {
+            previousPrefetchState = .preparing
+        }
+
+        let token = previousPrefetchToken
+        previousPrefetchTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                let resolved = try await self.resolvePlaybackWithPreferences(
+                    track: track,
+                    preferredQuality: nil
+                )
+                try Task.checkCancellation()
+                guard self.previousPrefetchToken == token else { return }
+                let prepared = await self.makePlayerItem(
+                    for: resolved,
+                    allowingAudioProcessing: true
+                )
+                try Task.checkCancellation()
+                guard self.previousPrefetchToken == token,
+                      let currentIndex = self.currentIndex,
+                      let expected = self.previousPrefetchTargetIndex(),
+                      self.queue.indices.contains(expected),
+                      self.queue[expected].id == track.id,
+                      expected != currentIndex else { return }
+                if let context = prepared.context {
+                    context.update(settings: self.settings.settings)
+                }
+                self.previousCachedTrack = PrefetchedTrack(
+                    track: track,
+                    resolved: resolved,
+                    item: prepared.item,
+                    dspContext: prepared.context
+                )
+                self.previousPrefetchState = .ready
+                self.previousPrefetchTask = nil
+            } catch is CancellationError {
+                // A newer target superseded this lookahead.
+            } catch {
+                guard self.previousPrefetchToken == token else { return }
+                self.previousPrefetchTask = nil
+                self.previousPrefetchState = .failed
+            }
+        }
+    }
+
+    /// Resolves with the per-song quality/source policy applied. A saved
+    /// source is tried first as a constrained candidate, then the normal
+    /// multi-source fallback runs if that source is unavailable.
+    private func resolvePlaybackWithPreferences(
+        track: Track,
+        preferredQuality: AudioQuality?
+    ) async throws -> ResolvedPlayback {
+        let identityKey = track.identityKey
+        let quality = preferredQuality
+            ?? preferences.quality(for: identityKey)
+            ?? settings.settings.preferredQuality
+        let startedAt = Date()
+        let resolved: ResolvedPlayback
+
+        if track.kind == .remote,
+           let preference = preferences.preference(for: identityKey),
+           let candidate = preferences.matchingCandidate(for: track, preference: preference) {
+            var forced = Track.from(candidate: candidate)
+            forced.alternates = []
+            do {
+                resolved = try await resolver.resolve(track: forced, preferredQuality: quality)
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                if Task.isCancelled { throw CancellationError() }
+                // The saved source is gone or failed validation: keep the user's
+                // quality choice but let automatic routing find another source.
+                resolved = try await resolver.resolve(track: track, preferredQuality: quality)
+            }
+        } else {
+            resolved = try await resolver.resolve(track: track, preferredQuality: quality)
+        }
+        try Task.checkCancellation()
+        let latencyMs = max(1, Int(Date().timeIntervalSince(startedAt) * 1000))
+        preferences.recordResolution(
+            identityKey: identityKey,
+            sourceName: resolved.sourceName,
+            quality: resolved.quality,
+            latencyMs: latencyMs
+        )
+        return resolved
+    }
+
+    private func displayName(for candidate: TrackCandidate, track: Track) -> String {
+        if let registry {
+            return registry.displayName(for: candidate.sourceID)
+        }
+        if let preference = preferences.preference(for: track.identityKey),
+           preference.sourceID == candidate.sourceID,
+           let name = preference.sourceName,
+           !name.isEmpty {
+            return name
+        }
+        if let platform = candidate.lx?.platform {
+            return platform.title
+        }
+        return candidate.sourceID
+    }
+
+    private func replaceQueueTrack(with track: Track) {
+        if let index = queue.firstIndex(where: { $0.identityKey == track.identityKey }) {
+            queue[index] = track
+        }
+        if let index = originalQueue.firstIndex(where: { $0.identityKey == track.identityKey }) {
+            originalQueue[index] = track
         }
     }
 
@@ -1332,9 +2098,9 @@ final class PlaybackController: ObservableObject {
         preloadTask = Task { @MainActor [weak self] in
             guard let self else { return }
             do {
-                let resolved = try await self.resolver.resolve(
+                let resolved = try await self.resolvePlaybackWithPreferences(
                     track: nextTrack,
-                    preferredQuality: self.settings.settings.preferredQuality
+                    preferredQuality: nil
                 )
                 try Task.checkCancellation()
                 guard self.preloadToken == token else { return }
@@ -1354,12 +2120,7 @@ final class PlaybackController: ObservableObject {
                 }
                 if let context = prepared.context {
                     let currentSettings = self.settings.settings
-                    context.update(
-                        preset: currentSettings.audioEffect,
-                        normalizationEnabled: currentSettings.normalizationEnabled,
-                        visualizerEnabled: false,
-                        intensity: Float(currentSettings.audioEffectIntensity)
-                    )
+                    context.update(settings: currentSettings)
                 }
                 self.standbyPlayer.pause()
                 self.standbyPlayer.volume = 1
@@ -1539,17 +2300,13 @@ final class PlaybackController: ObservableObject {
 
         currentIndex = nextIndex
         currentTrack = incoming.track
+        isRestoredSession = false
         activeSourceName = incoming.resolved.sourceName
         activeQuality = incoming.resolved.quality
         currentDSPContext = incoming.dspContext
         if let context = currentDSPContext {
             let currentSettings = settings.settings
-            context.update(
-                preset: currentSettings.audioEffect,
-                normalizationEnabled: currentSettings.normalizationEnabled,
-                visualizerEnabled: false,
-                intensity: Float(currentSettings.audioEffectIntensity)
-            )
+            context.update(settings: currentSettings)
         }
         currentLoadAllowsAudioProcessing = true
         isLoading = false
@@ -1578,6 +2335,7 @@ final class PlaybackController: ObservableObject {
         library.recordPlayed(incoming.track)
         loadArtwork(for: incoming.track)
         updateNowPlayingInfo()
+        persistPlaybackState()
         prefetchUpcomingTracks()
         prepareNextTrackForCrossfadeIfNeeded()
         return true
@@ -1689,6 +2447,7 @@ final class PlaybackController: ObservableObject {
     }
 
     private func handleRouteChange(_ notification: Notification) {
+        settings.settings.applyCurrentAudioRouteProfile()
         guard let info = notification.userInfo,
               let rawReason = info[AVAudioSessionRouteChangeReasonKey] as? UInt,
               let reason = AVAudioSession.RouteChangeReason(rawValue: rawReason),

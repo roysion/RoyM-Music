@@ -15,6 +15,8 @@
 		AEC4A27B2F6D174DB697ABC5 /* ArtworkView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A87E045A13D662FBCA364DED /* ArtworkView.swift */; };
 		A6AFC928D271B556391D38D7 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A22EBA3D165A23D9726BF938 /* Assets.xcassets */; };
 		A399B005005F2BA6433B00C2 /* AudioEffectEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE6049013101BB6587329C57 /* AudioEffectEngine.swift */; };
+		A201F9320C68DFB37C115579 /* AudioRouteProfile.swift in Sources */ = {isa = PBXBuildFile; fileRef = ADE43210487D4D50514274A9 /* AudioRouteProfile.swift */; };
+		A375BAE1D7D09A9D0482CEF4 /* AudioWorkbench.swift in Sources */ = {isa = PBXBuildFile; fileRef = A72B58DCC21ABF6179AB5843 /* AudioWorkbench.swift */; };
 		A05B59F661C6CE1B55DF19DE /* ChartModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7D3A68FC57AD089A2F12D2A /* ChartModels.swift */; };
 		AB48B7ABFA5E0BCCE08C5109 /* ChartStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A04388891EECD0C71522613F /* ChartStore.swift */; };
 		A613831F22D994BE5F1B4264 /* ChartsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0B4F2A32D91FB66AAF60CE8 /* ChartsView.swift */; };
@@ -31,6 +33,8 @@
 		AC5E93A44A8A4CA106B34BBC /* DiskStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0BBBCB187AEB78B9744AAA5 /* DiskStore.swift */; };
 		A70CE5A30F104AAAA4E7BE7E /* DownloadedCoverCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3401495491892C872AFC66F /* DownloadedCoverCache.swift */; };
 		A90333E140499418F2C45B68 /* DownloadManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC739E7DAAA7C3888FB60276 /* DownloadManager.swift */; };
+		A6B9C1DB0CA923F45C2B6A99 /* DownloadTransferDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABB386B5E59BA8C51B913297 /* DownloadTransferDelegate.swift */; };
+		A9E91FCC6CCB3A774C255C55 /* DuplicateCleanupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11D7EE90F6DBD7DFA657B2E /* DuplicateCleanupView.swift */; };
 		AA5044A6C226D10D92F3133E /* HomeFeedStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A706B6B002B7B22D749F325D /* HomeFeedStore.swift */; };
 		ACA29B1421BBD1F0D3154197 /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A88B6813521283998677F02F /* HomeView.swift */; };
 		AD74AF8BB0948191678FA2B2 /* ImageCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = A766D935108BE63DA7BB8C5F /* ImageCache.swift */; };
@@ -89,8 +93,11 @@
 		AFA6A9DB228B98B834765806 /* SourceGuideView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A103D5FF13E4BCB81B9E7E34 /* SourceGuideView.swift */; };
 		A74CB6DAE31873BE5D152BB9 /* SourceRegistry.swift in Sources */ = {isa = PBXBuildFile; fileRef = A27F8B78F3B39F83C7B94522 /* SourceRegistry.swift */; };
 		AE718DF260288F6B42D1C644 /* SourcesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC1DEE62C9336B966E216E15 /* SourcesView.swift */; };
+		A89A7D98F260F7F2D598FD16 /* StorageMaintenance.swift in Sources */ = {isa = PBXBuildFile; fileRef = A059051005C375F8D5AA0CBC /* StorageMaintenance.swift */; };
+		A2869A868E001AB3819BC707 /* StorageManagementView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AFC41A8C006CE992BEE9CE3F /* StorageManagementView.swift */; };
 		AFB14A132182CC9188BCB9FD /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = A13E3BA52A0F7865BA2D5136 /* Theme.swift */; };
 		AB1746653B0A4E5A7BF58C5E /* Track.swift in Sources */ = {isa = PBXBuildFile; fileRef = A814562002D33E1FE61FCA1A /* Track.swift */; };
+		A8140E994A37BEF6CA83E29B /* TrackMetadataEditSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A93C21A31B7D4130F1F1714D /* TrackMetadataEditSheet.swift */; };
 		A3EA8175430A73A689C15F5D /* TrackPickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF23120D82CFA9E691E5C4C3 /* TrackPickerView.swift */; };
 		A41B9B396667666A2246992A /* TrackRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = AEC27B6FB44522B37077963D /* TrackRow.swift */; };
 		A8A3348D8FEB3F1FAB64EA7A /* UpdateCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9E89971856CAF05C31B5788 /* UpdateCard.swift */; };
@@ -134,6 +141,8 @@
 		A22EBA3D165A23D9726BF938 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A13EDB705129E302797954BB /* ATTRIBUTION.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = ATTRIBUTION.md; sourceTree = "<group>"; };
 		AE6049013101BB6587329C57 /* AudioEffectEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioEffectEngine.swift; sourceTree = "<group>"; };
+		ADE43210487D4D50514274A9 /* AudioRouteProfile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioRouteProfile.swift; sourceTree = "<group>"; };
+		A72B58DCC21ABF6179AB5843 /* AudioWorkbench.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioWorkbench.swift; sourceTree = "<group>"; };
 		A7D3A68FC57AD089A2F12D2A /* ChartModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChartModels.swift; sourceTree = "<group>"; };
 		A04388891EECD0C71522613F /* ChartStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChartStore.swift; sourceTree = "<group>"; };
 		A0B4F2A32D91FB66AAF60CE8 /* ChartsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChartsView.swift; sourceTree = "<group>"; };
@@ -150,6 +159,8 @@
 		A0BBBCB187AEB78B9744AAA5 /* DiskStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiskStore.swift; sourceTree = "<group>"; };
 		A3401495491892C872AFC66F /* DownloadedCoverCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DownloadedCoverCache.swift; sourceTree = "<group>"; };
 		AC739E7DAAA7C3888FB60276 /* DownloadManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DownloadManager.swift; sourceTree = "<group>"; };
+		ABB386B5E59BA8C51B913297 /* DownloadTransferDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DownloadTransferDelegate.swift; sourceTree = "<group>"; };
+		A11D7EE90F6DBD7DFA657B2E /* DuplicateCleanupView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuplicateCleanupView.swift; sourceTree = "<group>"; };
 		A706B6B002B7B22D749F325D /* HomeFeedStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeFeedStore.swift; sourceTree = "<group>"; };
 		A88B6813521283998677F02F /* HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
 		A766D935108BE63DA7BB8C5F /* ImageCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageCache.swift; sourceTree = "<group>"; };
@@ -209,8 +220,11 @@
 		A103D5FF13E4BCB81B9E7E34 /* SourceGuideView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SourceGuideView.swift; sourceTree = "<group>"; };
 		A27F8B78F3B39F83C7B94522 /* SourceRegistry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SourceRegistry.swift; sourceTree = "<group>"; };
 		AC1DEE62C9336B966E216E15 /* SourcesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SourcesView.swift; sourceTree = "<group>"; };
+		A059051005C375F8D5AA0CBC /* StorageMaintenance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorageMaintenance.swift; sourceTree = "<group>"; };
+		AFC41A8C006CE992BEE9CE3F /* StorageManagementView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorageManagementView.swift; sourceTree = "<group>"; };
 		A13E3BA52A0F7865BA2D5136 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		A814562002D33E1FE61FCA1A /* Track.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Track.swift; sourceTree = "<group>"; };
+		A93C21A31B7D4130F1F1714D /* TrackMetadataEditSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackMetadataEditSheet.swift; sourceTree = "<group>"; };
 		AF23120D82CFA9E691E5C4C3 /* TrackPickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackPickerView.swift; sourceTree = "<group>"; };
 		AEC27B6FB44522B37077963D /* TrackRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackRow.swift; sourceTree = "<group>"; };
 		A9E89971856CAF05C31B5788 /* UpdateCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateCard.swift; sourceTree = "<group>"; };
@@ -276,6 +290,7 @@
 			isa = PBXGroup;
 			children = (
 				AE2AD6C0E66D40739BFE7847 /* AppUpdate.swift */,
+				A72B58DCC21ABF6179AB5843 /* AudioWorkbench.swift */,
 				A7D3A68FC57AD089A2F12D2A /* ChartModels.swift */,
 				A524793AA3EE3749A7F25CA7 /* LXMusic.swift */,
 				A1BEDBD9AAD3246BDDD77BA2 /* LibraryModels.swift */,
@@ -304,9 +319,11 @@
 			children = (
 				A701828652B0A914711CC2B0 /* AppModel.swift */,
 				AE6049013101BB6587329C57 /* AudioEffectEngine.swift */,
+				ADE43210487D4D50514274A9 /* AudioRouteProfile.swift */,
 				A04388891EECD0C71522613F /* ChartStore.swift */,
 				A6E5AC65237D68F9F7478D2A /* DemoLibrary.swift */,
 				AC739E7DAAA7C3888FB60276 /* DownloadManager.swift */,
+				ABB386B5E59BA8C51B913297 /* DownloadTransferDelegate.swift */,
 				A3401495491892C872AFC66F /* DownloadedCoverCache.swift */,
 				A706B6B002B7B22D749F325D /* HomeFeedStore.swift */,
 				ABED6D5AA5BB6F44C6CAE233 /* LRCLIBLyricsProvider.swift */,
@@ -328,6 +345,7 @@
 				A21A4D97DC1BB58570363220 /* SettingsStore.swift */,
 				A00C816ABE065FCAF7989D17 /* SourceClient.swift */,
 				A27F8B78F3B39F83C7B94522 /* SourceRegistry.swift */,
+				A059051005C375F8D5AA0CBC /* StorageMaintenance.swift */,
 				AC317F8FE27EF2146691995A /* UpdateManager.swift */,
 			);
 			path = Services;
@@ -397,9 +415,12 @@
 			isa = PBXGroup;
 			children = (
 				A7B6DE2EBB6C8F724C93F9D5 /* AddToPlaylistSheet.swift */,
+				A11D7EE90F6DBD7DFA657B2E /* DuplicateCleanupView.swift */,
 				A83E2678EC65D39DAA81DCDF /* LibraryView.swift */,
 				AE79F0BD3FD4D1267EACF253 /* LocalMusicView.swift */,
 				A30963B10F741837A6A1662D /* PlaylistDetailView.swift */,
+				AFC41A8C006CE992BEE9CE3F /* StorageManagementView.swift */,
+				A93C21A31B7D4130F1F1714D /* TrackMetadataEditSheet.swift */,
 				AF23120D82CFA9E691E5C4C3 /* TrackPickerView.swift */,
 			);
 			path = Library;
@@ -638,6 +659,8 @@
 				A35008C32E3518B93890CAC1 /* AppUpdate.swift in Sources */,
 				AEC4A27B2F6D174DB697ABC5 /* ArtworkView.swift in Sources */,
 				A399B005005F2BA6433B00C2 /* AudioEffectEngine.swift in Sources */,
+				A201F9320C68DFB37C115579 /* AudioRouteProfile.swift in Sources */,
+				A375BAE1D7D09A9D0482CEF4 /* AudioWorkbench.swift in Sources */,
 				A05B59F661C6CE1B55DF19DE /* ChartModels.swift in Sources */,
 				AB48B7ABFA5E0BCCE08C5109 /* ChartStore.swift in Sources */,
 				A613831F22D994BE5F1B4264 /* ChartsView.swift in Sources */,
@@ -646,6 +669,8 @@
 				AC5E93A44A8A4CA106B34BBC /* DiskStore.swift in Sources */,
 				A70CE5A30F104AAAA4E7BE7E /* DownloadedCoverCache.swift in Sources */,
 				A90333E140499418F2C45B68 /* DownloadManager.swift in Sources */,
+				A6B9C1DB0CA923F45C2B6A99 /* DownloadTransferDelegate.swift in Sources */,
+				A9E91FCC6CCB3A774C255C55 /* DuplicateCleanupView.swift in Sources */,
 				AA5044A6C226D10D92F3133E /* HomeFeedStore.swift in Sources */,
 				ACA29B1421BBD1F0D3154197 /* HomeView.swift in Sources */,
 				AD74AF8BB0948191678FA2B2 /* ImageCache.swift in Sources */,
@@ -693,8 +718,11 @@
 				AFA6A9DB228B98B834765806 /* SourceGuideView.swift in Sources */,
 				A74CB6DAE31873BE5D152BB9 /* SourceRegistry.swift in Sources */,
 				AE718DF260288F6B42D1C644 /* SourcesView.swift in Sources */,
+				A89A7D98F260F7F2D598FD16 /* StorageMaintenance.swift in Sources */,
+				A2869A868E001AB3819BC707 /* StorageManagementView.swift in Sources */,
 				AFB14A132182CC9188BCB9FD /* Theme.swift in Sources */,
 				AB1746653B0A4E5A7BF58C5E /* Track.swift in Sources */,
+				A8140E994A37BEF6CA83E29B /* TrackMetadataEditSheet.swift in Sources */,
 				A3EA8175430A73A689C15F5D /* TrackPickerView.swift in Sources */,
 				A41B9B396667666A2246992A /* TrackRow.swift in Sources */,
 				A8A3348D8FEB3F1FAB64EA7A /* UpdateCard.swift in Sources */,

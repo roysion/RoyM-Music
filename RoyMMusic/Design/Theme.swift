@@ -77,24 +77,36 @@ extension AppearanceMode {
 }
 
 enum LXFont {
+    /// Scales the app's custom point sizes with the system Dynamic Type
+    /// setting while keeping the existing rounded/monospaced designs. The
+    /// upper bound protects the player's fixed-height layout at accessibility
+    /// sizes.
+    private static func scaled(_ size: CGFloat, style: UIFont.TextStyle) -> CGFloat {
+        min(UIFontMetrics(forTextStyle: style).scaledValue(for: size), size * 1.5)
+    }
+
     static func display(_ size: CGFloat, weight: Font.Weight = .bold) -> Font {
-        .system(size: size, weight: weight, design: .rounded)
+        .system(size: scaled(size, style: .largeTitle), weight: weight, design: .rounded)
     }
 
     static func title(_ size: CGFloat = 22, weight: Font.Weight = .semibold) -> Font {
-        .system(size: size, weight: weight, design: .rounded)
+        .system(size: scaled(size, style: .title2), weight: weight, design: .rounded)
     }
 
     static func body(_ size: CGFloat = 15, weight: Font.Weight = .regular) -> Font {
-        .system(size: size, weight: weight)
+        .system(size: scaled(size, style: .body), weight: weight)
     }
 
     static func caption(_ size: CGFloat = 12, weight: Font.Weight = .medium) -> Font {
-        .system(size: size, weight: weight)
+        .system(size: scaled(size, style: .caption), weight: weight)
     }
 
     static func mono(_ size: CGFloat = 12) -> Font {
-        .system(size: size, weight: .regular, design: .monospaced)
+        .system(
+            size: scaled(size, style: .caption),
+            weight: .regular,
+            design: .monospaced
+        )
     }
 }
 
@@ -184,11 +196,18 @@ struct AuroraBackground: View {
 struct PressableButtonStyle: ButtonStyle {
     var scale: CGFloat = 0.97
 
+    private var reduceMotion: Bool {
+        UIAccessibility.isReduceMotionEnabled
+    }
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed ? scale : 1)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? scale : 1)
             .opacity(configuration.isPressed ? 0.9 : 1)
-            .animation(.easeOut(duration: 0.16), value: configuration.isPressed)
+            .animation(
+                reduceMotion ? nil : .easeOut(duration: 0.16),
+                value: configuration.isPressed
+            )
     }
 }
 

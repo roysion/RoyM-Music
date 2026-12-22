@@ -9,9 +9,36 @@ enum LyricsTimeline {
     /// the playback clock updates a few times per second.
     static let lookahead: TimeInterval = 0.15
 
-    static func activeIndex(in lyrics: ParsedLyrics, at time: TimeInterval) -> Int? {
+    /// User-configurable lyric offset (seconds). Positive values advance the
+    /// lyrics (they appear earlier); the range is clamped so a corrupt or
+    /// accidentally huge stored value cannot hide the lyrics entirely.
+    static let offsetRange: ClosedRange<TimeInterval> = -10...10
+
+    static func clampedOffset(_ offset: TimeInterval) -> TimeInterval {
+        guard offset.isFinite else { return 0 }
+        return min(max(offset, offsetRange.lowerBound), offsetRange.upperBound)
+    }
+
+    /// Converts playback time into lyric time. This is the only place the
+    /// offset is applied; the playback clock and progress bar stay untouched.
+    static func adjustedTime(_ playbackTime: TimeInterval, offset: TimeInterval) -> TimeInterval {
+        max(0, playbackTime + clampedOffset(offset))
+    }
+
+    /// Playback position for a lyric line with the current offset, used when
+    /// the user taps a line to seek so the tapped line becomes active.
+    static func seekTime(forLyricTime lyricTime: TimeInterval, offset: TimeInterval) -> TimeInterval {
+        max(0, lyricTime - clampedOffset(offset))
+    }
+
+    static func activeIndex(
+        in lyrics: ParsedLyrics,
+        at time: TimeInterval,
+        offset: TimeInterval = 0
+    ) -> Int? {
         guard lyrics.isSynced else { return nil }
-        return lyrics.lines.lastIndex { $0.time <= time + lookahead }
+        let adjusted = adjustedTime(time, offset: offset)
+        return lyrics.lines.lastIndex { $0.time <= adjusted + lookahead }
     }
 
     /// End of the karaoke fill for a line: the next line's timestamp, falling
@@ -20,13 +47,21 @@ enum LyricsTimeline {
         guard lyrics.lines.indices.contains(index) else { return max(duration, 0) }
         let start = lyrics.lines[index].time
         if index + 1 < lyrics.lines.count {
-            let next = lyrics.lines[index + 1].time
-            if next > start { return next }
+            // Skip duplicate/out-of-order timestamps: the fill must end at the
+            // next line that actually begins later, never at a timestamp that
+            // is equal to or before this line's start.
+            if let next = lyrics.lines[(index + 1)...].first(where: { $0.time > start }) {
+                return next.time
+            }
         }
-        if duration > start { return duration }
-        if let words = lyrics.lines[index].words,
-           let wordEnd = words.compactMap({ $0.end }).max(),
-           wordEnd > start {
+        let wordEnd = lyrics.lines[index].words?
+            .compactMap({ $0.end })
+            .filter { $0 > start }
+            .max()
+        if duration > start {
+            return max(duration, wordEnd ?? duration)
+        }
+        if let wordEnd {
             return wordEnd
         }
         return start + 5
@@ -36,13 +71,15 @@ enum LyricsTimeline {
         in lyrics: ParsedLyrics,
         index: Int,
         at time: TimeInterval,
-        duration: TimeInterval
+        duration: TimeInterval,
+        offset: TimeInterval = 0
     ) -> Double {
         guard lyrics.lines.indices.contains(index) else { return 0 }
         let start = lyrics.lines[index].time
         let end = lineEndTime(in: lyrics, index: index, duration: duration)
-        guard end > start else { return time >= start ? 1 : 0 }
-        return min(max((time - start) / (end - start), 0), 1)
+        let adjusted = adjustedTime(time, offset: offset)
+        guard end > start else { return adjusted >= start ? 1 : 0 }
+        return min(max((adjusted - start) / (end - start), 0), 1)
     }
 
     /// End of a word: explicit `end_ms`, otherwise the next word's start,
@@ -53,8 +90,11 @@ enum LyricsTimeline {
         let word = words[wordIndex]
         if let end = word.end, end > word.start { return end }
         if wordIndex + 1 < words.count {
-            let next = words[wordIndex + 1].start
-            if next > word.start { return next }
+            // Duplicate word starts are possible in malformed enhanced LRC;
+            // use the next word that actually starts later.
+            if let next = words[(wordIndex + 1)...].first(where: { $0.start > word.start }) {
+                return next.start
+            }
         }
         if lineEnd > word.start { return lineEnd }
         return word.start + 0.35
@@ -208,8 +248,12 @@ struct LyricWordFlowLayout: Layout {
 
 // MARK: - Cover preview
 
-/// Compact two-line karaoke preview shown under the artwork on the cover view:
-/// the current line fills in karaoke style and the next line stays dimmed.
+/// Compact karaoke preview shown under the artwork on the cover view. Two-line
+/// mode keeps the original pairing (lines 0/1, 2/3, ...); three-line mode uses
+/// windows of three lines (0/1/2, 3/4/5, ...). In both modes the active line is
+/// karaoke-filled and highlighted, the other lines stay dimmed, even lines lean
+/// left and odd lines lean right, and the active line's translation can be
+/// shown underneath (dimmer and smaller) when enabled in Settings.
 struct LyricsPreview: View {
     let lyrics: ParsedLyrics?
 
@@ -218,6 +262,24 @@ struct LyricsPreview: View {
 
     private var currentTime: TimeInterval { clock.currentTime }
     private var duration: TimeInterval { clock.duration }
+    private var offset: TimeInterval { settings.settings.lyricsOffset }
+    private var lyricTime: TimeInterval {
+        LyricsTimeline.adjustedTime(currentTime, offset: offset)
+    }
+
+    /// The stored setting is user-editable, so only an explicit 3 enables the
+    /// taller window; everything else keeps the original two-line layout.
+    private var windowSize: Int {
+        settings.settings.coverLyricsLineCount == 3 ? 3 : 2
+    }
+
+    private var inactiveFont: Font {
+        LXFont.title(windowSize == 3 ? 15 : 17, weight: .semibold)
+    }
+
+    private var activeFont: Font {
+        LXFont.title(windowSize == 3 ? 18 : 19, weight: .bold)
+    }
 
     var body: some View {
         if let lyrics, !lyrics.isEmpty {
@@ -227,46 +289,44 @@ struct LyricsPreview: View {
 
     private func previewIndex(in lyrics: ParsedLyrics) -> Int {
         guard lyrics.isSynced else { return 0 }
-        return LyricsTimeline.activeIndex(in: lyrics, at: currentTime) ?? 0
+        return LyricsTimeline.activeIndex(in: lyrics, at: currentTime, offset: offset) ?? 0
     }
 
     private func previewContent(_ lyrics: ParsedLyrics) -> some View {
         let active = previewIndex(in: lyrics)
-        let firstIndex: Int
-        let secondIndex: Int?
-        let activeIsSecond: Bool
-        if active % 2 == 0 {
-            firstIndex = active
-            secondIndex = active + 1 < lyrics.lines.count ? active + 1 : nil
-            activeIsSecond = false
-        } else {
-            firstIndex = max(0, active - 1)
-            secondIndex = active
-            activeIsSecond = true
-        }
+        let size = windowSize
+        let windowStart = active - (active % size)
+        let windowEnd = min(windowStart + size, lyrics.lines.count) - 1
+        let indices = windowStart <= windowEnd
+            ? Array(windowStart...windowEnd)
+            : [active]
+        let activeLyric = lyrics.lines[active]
+        let activeTranslation: String? = settings.settings.showTranslationInPreview
+            ? activeLyric.translation.flatMap { $0.isEmpty ? nil : $0 }
+            : nil
+        let isThreeLine = size == 3
 
-        return VStack(spacing: 7) {
-            previewLine(
-                lyrics.lines[firstIndex],
-                index: firstIndex,
-                isActive: !activeIsSecond,
-                alignment: .leading,
-                lyrics: lyrics
-            )
-
-            if let secondIndex {
+        return VStack(spacing: isThreeLine ? 5 : 7) {
+            ForEach(indices, id: \.self) { index in
                 previewLine(
-                    lyrics.lines[secondIndex],
-                    index: secondIndex,
-                    isActive: activeIsSecond,
-                    alignment: .trailing,
+                    lyrics.lines[index],
+                    index: index,
+                    isActive: index == active,
+                    alignment: alignment(for: index),
                     lyrics: lyrics
                 )
+
+                if index == active, let activeTranslation {
+                    translationLine(
+                        activeTranslation,
+                        alignment: alignment(for: index)
+                    )
+                }
             }
         }
         .padding(.horizontal, 14)
-        .padding(.top, 18)
-        .padding(.bottom, 12)
+        .padding(.top, isThreeLine ? 14 : 18)
+        .padding(.bottom, isThreeLine ? 10 : 12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background {
             LinearGradient(
@@ -282,6 +342,21 @@ struct LyricsPreview: View {
         .accessibilityElement(children: .combine)
     }
 
+    /// Keeps the alternating left/right rhythm of the original two-line design.
+    private func alignment(for index: Int) -> Alignment {
+        index.isMultiple(of: 2) ? .leading : .trailing
+    }
+
+    private func translationLine(_ text: String, alignment: Alignment) -> some View {
+        Text(text)
+            .font(LXFont.caption(windowSize == 3 ? 11.5 : 12.5, weight: .medium))
+            .foregroundStyle(Color.white.opacity(0.58))
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .frame(maxWidth: .infinity, alignment: alignment)
+            .shadow(color: Color.black.opacity(0.4), radius: 3, x: 0, y: 1)
+    }
+
     @ViewBuilder
     private func previewLine(
         _ line: LyricsLine,
@@ -294,7 +369,7 @@ struct LyricsPreview: View {
             activeLine(line, index: index, alignment: alignment, lyrics: lyrics)
         } else {
             Text(line.text)
-                .font(LXFont.title(17, weight: .semibold))
+                .font(inactiveFont)
                 .foregroundStyle(Color.white.opacity(0.36))
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
@@ -310,7 +385,7 @@ struct LyricsPreview: View {
         alignment: Alignment,
         lyrics: ParsedLyrics
     ) -> some View {
-        let font = LXFont.title(19, weight: .bold)
+        let font = activeFont
         if lyrics.isSynced, line.hasWordTiming {
             highlightedWordsText(line, index: index, lyrics: lyrics)
                 .font(font)
@@ -328,7 +403,8 @@ struct LyricsPreview: View {
                     in: lyrics,
                     index: index,
                     at: currentTime,
-                    duration: duration
+                    duration: duration,
+                    offset: offset
                 ),
                 lineLimit: 1,
                 minimumScaleFactor: 0.7
@@ -356,9 +432,9 @@ struct LyricsPreview: View {
         for (wordIndex, word) in words.enumerated() {
             let end = LyricsTimeline.wordEndTime(in: line, wordIndex: wordIndex, lineEnd: lineEnd)
             let color: Color
-            if currentTime >= end {
+            if lyricTime >= end {
                 color = .white
-            } else if currentTime >= word.start {
+            } else if lyricTime >= word.start {
                 color = settings.settings.accent.primary
             } else {
                 color = Color.white.opacity(0.36)
@@ -380,9 +456,16 @@ struct LyricsPane: View {
 
     @EnvironmentObject private var settings: SettingsStore
     @EnvironmentObject private var clock: PlaybackClock
+    /// Auto-centering pauses briefly after the user drags the lyrics so a
+    /// manual browse is not snapped back on the next line change.
+    @State private var userScrollPauseUntil = Date.distantPast
 
     private var currentTime: TimeInterval { clock.currentTime }
     private var duration: TimeInterval { clock.duration }
+    private var offset: TimeInterval { settings.settings.lyricsOffset }
+    private var lyricTime: TimeInterval {
+        LyricsTimeline.adjustedTime(currentTime, offset: offset)
+    }
 
     init(
         lyrics: ParsedLyrics?,
@@ -400,7 +483,7 @@ struct LyricsPane: View {
 
     private var activeIndex: Int? {
         guard let lyrics else { return nil }
-        return LyricsTimeline.activeIndex(in: lyrics, at: currentTime)
+        return LyricsTimeline.activeIndex(in: lyrics, at: currentTime, offset: offset)
     }
 
     var body: some View {
@@ -462,6 +545,7 @@ struct LyricsPane: View {
     }
 
     private func lyricsView(_ lyrics: ParsedLyrics) -> some View {
+        let active = activeIndex
         GeometryReader { outer in
             ZStack {
                 // A mask also clips hit testing, so the faded top/bottom of the
@@ -480,7 +564,7 @@ struct LyricsPane: View {
                                 lyricLine(
                                     lyrics.lines[index],
                                     index: index,
-                                    isActive: index == activeIndex,
+                                    isActive: index == active,
                                     isSynced: lyrics.isSynced,
                                     lyrics: lyrics
                                 )
@@ -513,6 +597,15 @@ struct LyricsPane: View {
                             endPoint: .bottom
                         )
                     }
+                    // A drag means the user is browsing away from the current
+                    // line. Suppress automatic recentring for a few seconds
+                    // without blocking the ScrollView's own pan gesture.
+                    .simultaneousGesture(
+                        DragGesture(minimumDistance: 10)
+                            .onChanged { _ in
+                                userScrollPauseUntil = Date().addingTimeInterval(3.5)
+                            }
+                    )
                     .onAppear {
                         DispatchQueue.main.async {
                             scrollToActive(lyrics, proxy: proxy, animated: false)
@@ -520,6 +613,16 @@ struct LyricsPane: View {
                     }
                     .onChange(of: activeIndex) { _, _ in
                         scrollToActive(lyrics, proxy: proxy, animated: true)
+                    }
+                    .onChange(of: lyrics) { _, _ in
+                        DispatchQueue.main.async {
+                            scrollToActive(lyrics, proxy: proxy, animated: false)
+                        }
+                    }
+                    .onChange(of: showTranslation) { _, _ in
+                        DispatchQueue.main.async {
+                            scrollToActive(lyrics, proxy: proxy, animated: false)
+                        }
                     }
                 }
             }
@@ -563,7 +666,7 @@ struct LyricsPane: View {
                     TapGesture(count: 2)
                         .onEnded { _ in
                             Haptic.light()
-                            onSeek(line.time)
+                            onSeek(seekTime(for: line))
                         }
                         .exclusively(
                             before: TapGesture(count: 1)
@@ -578,7 +681,7 @@ struct LyricsPane: View {
                     returnToCover()
                 }
                 .accessibilityAction(named: Text("跳转到这句歌词")) {
-                    onSeek(line.time)
+                    onSeek(seekTime(for: line))
                 }
         } else {
             content
@@ -646,7 +749,8 @@ struct LyricsPane: View {
                     in: lyrics,
                     index: index,
                     at: currentTime,
-                    duration: duration
+                    duration: duration,
+                    offset: offset
                 ),
                 textLineSpacing: 4
             )
@@ -709,8 +813,14 @@ struct LyricsPane: View {
     }
 
     private func wordProgress(start: TimeInterval, end: TimeInterval) -> Double {
-        guard end > start else { return currentTime >= start ? 1 : 0 }
-        return min(max((currentTime - start) / (end - start), 0), 1)
+        guard end > start else { return lyricTime >= start ? 1 : 0 }
+        return min(max((lyricTime - start) / (end - start), 0), 1)
+    }
+
+    /// Seeks to the playback position where the tapped line becomes active
+    /// under the current lyric offset (positive offset = lyrics earlier).
+    private func seekTime(for line: LyricsLine) -> TimeInterval {
+        LyricsTimeline.seekTime(forLyricTime: line.time, offset: offset)
     }
 
     private func accessibilityText(for line: LyricsLine) -> String {
@@ -725,6 +835,7 @@ struct LyricsPane: View {
     }
 
     private func scrollToActive(_ lyrics: ParsedLyrics, proxy: ScrollViewProxy, animated: Bool) {
+        if animated, Date() < userScrollPauseUntil { return }
         let target = activeIndex.map { lyrics.lines[$0].id } ?? lyrics.lines.first?.id
         guard let target else { return }
         if animated {

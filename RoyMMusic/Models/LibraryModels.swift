@@ -76,7 +76,10 @@ struct LyricsLine: Identifiable, Hashable, Sendable {
 
     var hasWordTiming: Bool {
         guard let words else { return false }
-        return !words.isEmpty
+        return words.contains { word in
+            word.start.isFinite
+                && !word.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
     }
 }
 

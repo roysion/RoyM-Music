@@ -22,7 +22,7 @@ struct MiniPlayerView: View {
                                     .font(LXFont.body(14, weight: .semibold))
                                     .foregroundStyle(LXPalette.textPrimary)
                                     .lineLimit(1)
-                                Text(player.errorMessage == nil ? track.artist : "播放失败，点击查看")
+                                Text(subtitle(for: track))
                                     .font(LXFont.caption(11))
                                     .foregroundStyle(player.errorMessage == nil ? LXPalette.textSecondary : LXPalette.danger)
                                     .lineLimit(1)
@@ -114,6 +114,14 @@ struct MiniPlayerView: View {
     private var progress: CGFloat {
         guard clock.duration > 0 else { return 0 }
         return CGFloat(min(max(clock.currentTime / clock.duration, 0), 1))
+    }
+
+    /// A restored session is intentionally paused until the user presses play;
+    /// make that state visible instead of looking like a paused live session.
+    private func subtitle(for track: Track) -> String {
+        if player.errorMessage != nil { return "播放失败，点击查看" }
+        if player.isRestoredSession { return "已恢复上次播放 · 点击继续" }
+        return track.artist
     }
 
     private var canSkip: Bool {

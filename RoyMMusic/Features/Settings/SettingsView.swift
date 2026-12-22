@@ -15,6 +15,9 @@ struct SettingsView: View {
     @State private var showLegal = false
     @State private var cacheCleared = false
     @State private var versionCheckMessage: String?
+    @State private var showWorkbench = false
+    @State private var showSavePresetAlert = false
+    @State private var presetName = ""
 
     private var version: String {
         let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.5.3"
@@ -63,6 +66,15 @@ struct SettingsView: View {
             Button("取消", role: .cancel) {}
         } message: {
             Text("将清空音源、歌单、收藏、播放记录、下载文件、本地音乐与全部设置，且无法恢复。")
+        }
+        .alert("保存自定义预设", isPresented: $showSavePresetAlert) {
+            TextField("预设名称", text: $presetName)
+            Button("保存") {
+                saveWorkbenchPreset()
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("将当前调音台参数保存为预设，之后可在「自定义预设」中一键应用。")
         }
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
@@ -314,6 +326,78 @@ struct SettingsView: View {
                 divider
 
                 SettingRow(
+                    icon: "text.append",
+                    tint: Color(hex: "#38BDF8"),
+                    title: "封面歌词翻译",
+                    subtitle: "在封面浮层中同时显示当前句的翻译"
+                ) {
+                    Toggle("", isOn: $settings.settings.showTranslationInPreview)
+                        .labelsHidden()
+                        .tint(settings.settings.accent.primary)
+                        .accessibilityLabel("封面歌词翻译")
+                }
+
+                divider
+
+                SettingRow(
+                    icon: "text.alignleft",
+                    tint: Color(hex: "#38BDF8"),
+                    title: "封面歌词行数",
+                    subtitle: "两行交替或三行显示"
+                ) {
+                    Menu {
+                        ForEach([2, 3], id: \.self) { count in
+                            Button {
+                                settings.settings.coverLyricsLineCount = count
+                                Haptic.selection()
+                            } label: {
+                                if settings.settings.coverLyricsLineCount == count {
+                                    Label("\(count) 行", systemImage: "checkmark")
+                                } else {
+                                    Text("\(count) 行")
+                                }
+                            }
+                        }
+                    } label: {
+                        Text("\(settings.settings.coverLyricsLineCount) 行")
+                            .font(LXFont.caption(12, weight: .semibold))
+                            .foregroundStyle(settings.settings.accent.primary)
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 7)
+                            .background(Capsule().fill(settings.settings.accent.primary.opacity(0.14)))
+                    }
+                    .accessibilityLabel("封面歌词行数")
+                }
+
+                divider
+
+                SettingRow(
+                    icon: "timer",
+                    tint: Color(hex: "#38BDF8"),
+                    title: "歌词偏移",
+                    subtitle: "正值提前，负值延后（-10 到 10 秒）"
+                ) {
+                    HStack(spacing: 8) {
+                        Slider(
+                            value: $settings.settings.lyricsOffset,
+                            in: -10...10,
+                            step: 0.1
+                        )
+                        .frame(width: 106)
+                        .tint(settings.settings.accent.primary)
+                        .accessibilityLabel("歌词偏移")
+
+                        Text(String(format: "%+.1fs", settings.settings.lyricsOffset))
+                            .font(LXFont.caption(11, weight: .semibold))
+                            .foregroundStyle(LXPalette.textSecondary)
+                            .monospacedDigit()
+                            .frame(width: 40, alignment: .trailing)
+                    }
+                }
+
+                divider
+
+                SettingRow(
                     icon: "globe",
                     tint: Color(hex: "#38BDF8"),
                     title: "在线歌词",
@@ -341,7 +425,7 @@ struct SettingsView: View {
                     icon: "waveform",
                     tint: settings.settings.accent.primary,
                     title: "音效预设",
-                    subtitle: "均衡器、低音、人声、现场与 3D 环绕"
+                    subtitle: "均衡器、低音、人声、现场、3D 环绕与自定义调音台"
                 ) {
                     Menu {
                         ForEach(AudioEffectPreset.allCases) { preset in
@@ -470,7 +554,356 @@ struct SettingsView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 6)
             .lxGlass(radius: 26)
+
+            audioWorkbenchCard
         }
+    }
+
+    // MARK: - Audio workbench
+
+    private var audioWorkbenchCard: some View {
+        VStack(spacing: 0) {
+            Button {
+                Haptic.light()
+                withAnimation(.easeInOut(duration: 0.22)) {
+                    showWorkbench.toggle()
+                }
+            } label: {
+                SettingRow(
+                    icon: "slider.vertical.3",
+                    tint: settings.settings.accent.primary,
+                    title: "自定义调音台",
+                    subtitle: workbenchHeaderSubtitle
+                ) {
+                    HStack(spacing: 8) {
+                        if settings.settings.audioEffect == .custom {
+                            Circle()
+                                .fill(LXPalette.success)
+                                .frame(width: 7, height: 7)
+                                .accessibilityHidden(true)
+                        }
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(LXPalette.textTertiary)
+                            .rotationEffect(.degrees(showWorkbench ? 180 : 0))
+                    }
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("自定义调音台")
+            .accessibilityValue(showWorkbench ? "已展开" : "已折叠")
+            .accessibilityHint(showWorkbench ? "轻点收起" : "轻点展开")
+
+            if showWorkbench {
+                divider
+                workbenchControls
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 6)
+        .lxGlass(radius: 26)
+    }
+
+    private var workbenchHeaderSubtitle: String {
+        if settings.settings.audioWorkbenchBypassed {
+            return "A/B 正在试听原声 · 绕过全部音效"
+        }
+        if settings.settings.audioEffect == .custom {
+            return "自定义音效已启用 · 5 段均衡、前级、混响与 3D 环绕"
+        }
+        return "5 段均衡、前级、混响与 3D 环绕 · 可存预设与设备档案"
+    }
+
+    private var workbenchControls: some View {
+        VStack(spacing: 0) {
+            SettingRow(
+                icon: "waveform.badge.plus",
+                tint: settings.settings.accent.primary,
+                title: "启用自定义音效",
+                subtitle: "开启后使用下方参数并覆盖上方固定预设；关闭则回到原声"
+            ) {
+                Toggle("", isOn: customWorkbenchBinding)
+                    .labelsHidden()
+                    .tint(settings.settings.accent.primary)
+                    .accessibilityLabel("启用自定义音效")
+            }
+
+            divider
+
+            SettingRow(
+                icon: "arrow.left.arrow.right.circle.fill",
+                tint: Color(hex: "#F59E0B"),
+                title: "A/B 原声对比",
+                subtitle: "临时绕过全部音效；音量均衡与限幅仍生效"
+            ) {
+                Toggle("", isOn: $settings.settings.audioWorkbenchBypassed)
+                    .labelsHidden()
+                    .tint(settings.settings.accent.primary)
+                    .accessibilityLabel("A/B 原声对比")
+            }
+
+            divider
+
+            outputProfileRow
+
+            divider
+
+            customPresetRow
+
+            divider
+
+            workbenchSliders
+        }
+    }
+
+    private var customWorkbenchBinding: Binding<Bool> {
+        Binding(
+            get: { settings.settings.audioEffect == .custom },
+            set: { enabled in
+                settings.settings.audioEffect = enabled ? .custom : .off
+                Haptic.selection()
+            }
+        )
+    }
+
+    private var outputProfileRow: some View {
+        let active = settings.settings.audioWorkbenchActiveProfile
+        let saved = settings.settings.audioWorkbenchProfiles[active.rawValue] != nil
+        return SettingRow(
+            icon: active.iconName,
+            tint: Color(hex: "#38BDF8"),
+            title: "输出设备档案",
+            subtitle: "当前：\(active.title)\(saved ? " · 已保存" : " · 未单独保存")"
+        ) {
+            Menu {
+                Section("保存") {
+                    Button {
+                        settings.settings.saveAudioWorkbenchProfile()
+                        Haptic.success()
+                    } label: {
+                        Label("保存当前参数到「\(active.title)」", systemImage: "square.and.arrow.down")
+                    }
+                }
+                Section("选择档案") {
+                    ForEach(AudioOutputProfileKey.allCases) { key in
+                        Button {
+                            settings.settings.activateAudioWorkbenchProfile(key)
+                            Haptic.selection()
+                        } label: {
+                            if key == active {
+                                Label(key.title, systemImage: "checkmark")
+                            } else {
+                                Label(key.title, systemImage: key.iconName)
+                            }
+                        }
+                    }
+                }
+                if saved {
+                    Section {
+                        Button(role: .destructive) {
+                            settings.settings.deleteAudioWorkbenchProfile(for: active)
+                            Haptic.warning()
+                        } label: {
+                            Label("删除「\(active.title)」档案", systemImage: "trash")
+                        }
+                    }
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Text(active.title)
+                        .font(LXFont.caption(12, weight: .semibold))
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(LXPalette.textTertiary)
+                }
+                .foregroundStyle(settings.settings.accent.primary)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .background(Capsule().fill(settings.settings.accent.primary.opacity(0.10)))
+            }
+            .accessibilityLabel("选择输出设备档案，当前\(active.title)")
+        }
+    }
+
+    private var sortedCustomPresets: [AudioCustomPreset] {
+        settings.settings.audioEffectCustomPresets.sorted { $0.createdAt > $1.createdAt }
+    }
+
+    private var customPresetRow: some View {
+        let presets = sortedCustomPresets
+        return SettingRow(
+            icon: "square.stack.3d.up.fill",
+            tint: Color(hex: "#8B5CF6"),
+            title: "自定义预设",
+            subtitle: presets.isEmpty
+                ? "把当前调音台参数保存下来，随时一键应用"
+                : "\(presets.count) 个已保存预设，可应用或删除"
+        ) {
+            Menu {
+                if !presets.isEmpty {
+                    Section("应用") {
+                        ForEach(presets) { preset in
+                            Button {
+                                settings.settings.applyAudioWorkbenchPreset(id: preset.id)
+                                Haptic.selection()
+                            } label: {
+                                if preset.values == settings.settings.audioWorkbenchValues.normalized {
+                                    Label(preset.name, systemImage: "checkmark")
+                                } else {
+                                    Text(preset.name)
+                                }
+                            }
+                        }
+                    }
+                    Section("删除") {
+                        ForEach(presets) { preset in
+                            Button(role: .destructive) {
+                                settings.settings.deleteAudioWorkbenchPreset(id: preset.id)
+                                Haptic.warning()
+                            } label: {
+                                Label(preset.name, systemImage: "trash")
+                            }
+                        }
+                    }
+                }
+                Section {
+                    Button {
+                        beginSavePreset()
+                    } label: {
+                        Label("保存当前设置…", systemImage: "plus")
+                    }
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "slider.horizontal.3")
+                        .font(.system(size: 10, weight: .bold))
+                    Text("管理")
+                        .font(LXFont.caption(12, weight: .semibold))
+                }
+                .foregroundStyle(settings.settings.accent.primary)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .background(Capsule().fill(settings.settings.accent.primary.opacity(0.10)))
+            }
+            .accessibilityLabel("管理自定义预设")
+        }
+    }
+
+    private var workbenchSliders: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack {
+                Text("5 段均衡")
+                    .font(LXFont.caption(11, weight: .semibold))
+                    .foregroundStyle(LXPalette.textSecondary)
+                Spacer()
+                Button {
+                    settings.settings.resetAudioWorkbenchValues()
+                    Haptic.light()
+                } label: {
+                    Text("重置参数")
+                        .font(LXFont.caption(10, weight: .semibold))
+                        .foregroundStyle(LXPalette.textSecondary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(Capsule().fill(.ultraThinMaterial))
+                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.12), lineWidth: 0.8))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("重置调音台参数")
+            }
+
+            ForEach(0..<AudioWorkbenchValues.bandCount, id: \.self) { index in
+                WorkbenchSliderRow(
+                    title: AudioWorkbenchValues.bandTitles[index],
+                    value: workbenchBandBinding(index),
+                    range: AudioWorkbenchValues.gainRange,
+                    step: 0.5,
+                    style: .decibels,
+                    tint: settings.settings.accent.primary,
+                    accessibilityLabel: "均衡器 \(AudioWorkbenchValues.bandAccessibilityTitles[index])"
+                )
+            }
+
+            Divider()
+                .overlay(LXPalette.divider)
+                .padding(.vertical, 1)
+
+            WorkbenchSliderRow(
+                title: "前级",
+                value: workbenchBinding(\.preamp),
+                range: AudioWorkbenchValues.preampRange,
+                step: 0.5,
+                style: .decibels,
+                tint: settings.settings.accent.primary,
+                accessibilityLabel: "前级增益"
+            )
+            WorkbenchSliderRow(
+                title: "混响",
+                value: workbenchBinding(\.reverbMix),
+                range: AudioWorkbenchValues.reverbRange,
+                step: 0.01,
+                style: .percent,
+                tint: settings.settings.accent.primary,
+                accessibilityLabel: "混响比例"
+            )
+            WorkbenchSliderRow(
+                title: "3D 环绕",
+                value: workbenchBinding(\.surroundMix),
+                range: AudioWorkbenchValues.surroundRange,
+                step: 0.01,
+                style: .percent,
+                tint: settings.settings.accent.primary,
+                accessibilityLabel: "3D 环绕比例"
+            )
+
+            Text("自定义音效开启时生效；A/B 会绕过全部音效。上方「音效强度」会缩放这里的均衡增益与混响/环绕比例，前级不受强度影响。")
+                .font(LXFont.caption(10.5))
+                .foregroundStyle(LXPalette.textTertiary)
+                .lineSpacing(2)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 2)
+        }
+        .padding(.vertical, 12)
+    }
+
+    private func workbenchBandBinding(_ index: Int) -> Binding<Double> {
+        Binding(
+            get: {
+                let gains = settings.settings.audioWorkbenchValues.gains
+                return gains.indices.contains(index) ? gains[index] : 0
+            },
+            set: { newValue in
+                var values = settings.settings.audioWorkbenchValues
+                values.setGain(newValue, at: index)
+                settings.settings.audioWorkbenchValues = values.normalized
+            }
+        )
+    }
+
+    private func workbenchBinding(
+        _ keyPath: WritableKeyPath<AudioWorkbenchValues, Double>
+    ) -> Binding<Double> {
+        Binding(
+            get: { settings.settings.audioWorkbenchValues[keyPath: keyPath] },
+            set: { newValue in
+                var values = settings.settings.audioWorkbenchValues
+                values[keyPath: keyPath] = newValue
+                settings.settings.audioWorkbenchValues = values.normalized
+            }
+        )
+    }
+
+    private func beginSavePreset() {
+        presetName = "我的预设 \(settings.settings.audioEffectCustomPresets.count + 1)"
+        DispatchQueue.main.async {
+            showSavePresetAlert = true
+        }
+    }
+
+    private func saveWorkbenchPreset() {
+        let saved = settings.settings.saveAudioWorkbenchPreset(named: presetName)
+        presetName = saved.name
+        Haptic.success()
     }
 
     // MARK: - Storage
@@ -772,5 +1205,51 @@ private struct SettingRow<Trailing: View>: View {
             trailing()
         }
         .padding(.vertical, 9)
+    }
+}
+
+private enum WorkbenchValueStyle {
+    case decibels
+    case percent
+}
+
+/// Compact labelled slider used inside the audio workbench card.
+private struct WorkbenchSliderRow: View {
+    let title: String
+    @Binding var value: Double
+    let range: ClosedRange<Double>
+    let step: Double
+    let style: WorkbenchValueStyle
+    let tint: Color
+    let accessibilityLabel: String
+
+    private var valueText: String {
+        switch style {
+        case .decibels:
+            if abs(value) < 0.05 { return "0.0 dB" }
+            return String(format: "%+.1f dB", value)
+        case .percent:
+            return String(format: "%.0f%%", value * 100)
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Text(title)
+                .font(LXFont.caption(11, weight: .semibold))
+                .foregroundStyle(LXPalette.textSecondary)
+                .frame(width: 52, alignment: .leading)
+
+            Slider(value: $value, in: range, step: step)
+                .tint(tint)
+                .accessibilityLabel(accessibilityLabel)
+                .accessibilityValue(valueText)
+
+            Text(valueText)
+                .font(LXFont.caption(10.5, weight: .semibold))
+                .foregroundStyle(LXPalette.textSecondary)
+                .monospacedDigit()
+                .frame(width: 52, alignment: .trailing)
+        }
     }
 }

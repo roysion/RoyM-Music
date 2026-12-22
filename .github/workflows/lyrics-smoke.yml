@@ -32,6 +32,7 @@ jobs:
             RoyMMusic/Models/Track.swift \
             RoyMMusic/Models/LXMusic.swift \
             RoyMMusic/Models/LibraryModels.swift \
+            RoyMMusic/Models/AudioWorkbench.swift \
             RoyMMusic/Models/Settings.swift \
             RoyMMusic/Services/LyricParser.swift \
             RoyMMusic/Services/LRCLIBLyricsProvider.swift \
