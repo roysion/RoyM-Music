@@ -59,7 +59,14 @@ struct LyricsProviderSmoke {
               decoded.lyricsOffset == 0,
               decoded.audioEffect == .off,
               decoded.audioWorkbenchValues == .flat,
-              !decoded.audioWorkbenchBypassed else {
+              !decoded.audioWorkbenchBypassed,
+              decoded.playerEdgeSwipeBackEnabled,
+              decoded.playerVerticalSwipeEnabled,
+              decoded.playerSwipeDownToDismissEnabled,
+              decoded.backgroundDownloadsEnabled,
+              !decoded.downloadsWiFiOnly,
+              decoded.downloadNotificationsEnabled,
+              !decoded.onboardingCompleted else {
             throw LyricsSmokeError("Legacy settings did not migrate with online lyrics enabled")
         }
         let encoded = try JSONEncoder().encode(decoded)
@@ -91,6 +98,13 @@ struct LyricsProviderSmoke {
         workbenchSettings.coverLyricsLineCount = 3
         workbenchSettings.lyricsOffset = 1.5
         workbenchSettings.showTranslationInPreview = false
+        workbenchSettings.playerEdgeSwipeBackEnabled = false
+        workbenchSettings.playerVerticalSwipeEnabled = false
+        workbenchSettings.playerSwipeDownToDismissEnabled = false
+        workbenchSettings.backgroundDownloadsEnabled = false
+        workbenchSettings.downloadsWiFiOnly = true
+        workbenchSettings.downloadNotificationsEnabled = false
+        workbenchSettings.onboardingCompleted = true
         let workbenchData = try JSONEncoder().encode(workbenchSettings)
         let restored = try JSONDecoder().decode(AppSettings.self, from: workbenchData)
         guard restored.audioEffect == .custom,
@@ -100,7 +114,14 @@ struct LyricsProviderSmoke {
               restored.audioEffectCustomPresets.first?.values == clamped,
               restored.coverLyricsLineCount == 3,
               restored.lyricsOffset == 1.5,
-              !restored.showTranslationInPreview else {
+              !restored.showTranslationInPreview,
+              !restored.playerEdgeSwipeBackEnabled,
+              !restored.playerVerticalSwipeEnabled,
+              !restored.playerSwipeDownToDismissEnabled,
+              !restored.backgroundDownloadsEnabled,
+              restored.downloadsWiFiOnly,
+              !restored.downloadNotificationsEnabled,
+              restored.onboardingCompleted else {
             throw LyricsSmokeError("Audio workbench and lyric settings did not round trip")
         }
         print("LYRICS_SETTINGS_MIGRATION_OK")

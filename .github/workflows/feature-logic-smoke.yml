@@ -13,7 +13,7 @@ concurrency:
 jobs:
   playback-logic:
     name: Playback preferences and queue snapshot
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -32,7 +32,7 @@ jobs:
 
   search-logic:
     name: Search filter persistence
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
