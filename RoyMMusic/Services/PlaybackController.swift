@@ -1456,6 +1456,16 @@ final class PlaybackController: ObservableObject {
                     if let image {
                         self.artworkImage = image
                         self.updateNowPlayingInfo()
+                        return
+                    }
+                    // A corrupt/unreadable local cover should not hide a valid
+                    // remote cover for the same track.
+                    guard let remoteURL = track.coverImageURL else { return }
+                    if let remoteImage = await ImageCache.shared.image(for: remoteURL),
+                       self.loadToken == token,
+                       self.currentTrack?.identityKey == track.identityKey {
+                        self.artworkImage = remoteImage
+                        self.updateNowPlayingInfo()
                     }
                 }
                 return
