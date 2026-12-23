@@ -54,8 +54,10 @@ final class SourceRegistry: ObservableObject {
         }
     }
 
-    static let builtinSourceName = "RoyM音乐示例音源"
-    static let builtinSourceSummary = "8 首原创合成曲目 · 离线可用 · 可随时删除或恢复"
+    static let builtinSourceName = String(localized: "RoyM音乐示例音源")
+    static let builtinSourceSummary = String(
+        localized: "8 首原创合成曲目 · 离线可用 · 可随时删除或恢复"
+    )
 
     private struct SourceState: Codable {
         var autoRoute: Bool = true
@@ -139,12 +141,12 @@ final class SourceRegistry: ObservableObject {
     }
 
     func displayName(for sourceID: String?) -> String {
-        guard let sourceID else { return "未知音源" }
+        guard let sourceID else { return String(localized: "未知音源") }
         if sourceID == MusicSourceConfig.demoSourceID { return SourceRegistry.builtinSourceName }
-        if sourceID == "local" { return "本地音乐" }
+        if sourceID == "local" { return String(localized: "本地音乐") }
         if let source = source(withID: sourceID) { return source.name }
         if let platform = LXPlatform.fromSourceID(sourceID) { return platform.title }
-        return "不可用的音源"
+        return String(localized: "不可用的音源")
     }
 
     // MARK: - Editing
@@ -155,15 +157,19 @@ final class SourceRegistry: ObservableObject {
 
         if let editingID {
             guard let index = sources.firstIndex(where: { $0.id == editingID }) else {
-                throw SourceValidationError.invalid("要编辑的音源已经不存在。")
+            throw SourceValidationError.invalid(String(localized: "要编辑的音源已经不存在。"))
             }
             guard normalized.id == editingID else {
-                throw SourceValidationError.invalid("编辑音源时不能修改 id。如需更换 id，请删除后重新添加。")
+            throw SourceValidationError.invalid(
+                String(localized: "编辑音源时不能修改 id。如需更换 id，请删除后重新添加。")
+            )
             }
             sources[index] = normalized
         } else {
             guard !sources.contains(where: { $0.id == normalized.id }) else {
-                throw SourceValidationError.invalid("音源 id「\(normalized.id)」已存在。如需修改，请编辑现有音源。")
+            throw SourceValidationError.invalid(
+                String(localized: "音源 id「\(normalized.id)」已存在。如需修改，请编辑现有音源。")
+            )
             }
             sources.append(normalized)
         }
@@ -428,7 +434,12 @@ final class SourceRegistry: ObservableObject {
             let (_, response) = try await URLSession.shared.data(for: request)
             let latency = max(1, Int(Date().timeIntervalSince(started) * 1000))
             guard let http = response as? HTTPURLResponse else {
-                return ProbeOutcome(sourceID: source.id, baseURL: mirror.baseURL, latencyMs: nil, errorMessage: "无效的响应")
+            return ProbeOutcome(
+                sourceID: source.id,
+                baseURL: mirror.baseURL,
+                latencyMs: nil,
+                errorMessage: String(localized: "无效的响应")
+            )
             }
             let upperBound = hasExplicitHealth ? 400 : 500
             if (200..<upperBound).contains(http.statusCode) {
@@ -548,7 +559,9 @@ final class SourceRegistry: ObservableObject {
                 throw SourceClientError.missingItems(itemsPath)
             }
             guard let items = rawItems as? [Any] else {
-                throw SourceClientError.invalidPayload("search.itemsPath「\(itemsPath)」指向的不是数组。")
+            throw SourceClientError.invalidPayload(
+                String(localized: "search.itemsPath「\(itemsPath)」指向的不是数组。")
+            )
             }
 
             let mirrorBaseURL = URL(string: payload.mirror.baseURL)
@@ -565,7 +578,9 @@ final class SourceRegistry: ObservableObject {
                 candidates.append(candidate)
             }
             if !items.isEmpty && candidates.isEmpty {
-                throw SourceClientError.invalidPayload("接口返回了歌曲，但字段映射没有匹配到任何一首，请检查 search.fields。")
+            throw SourceClientError.invalidPayload(
+                String(localized: "接口返回了歌曲，但字段映射没有匹配到任何一首，请检查 search.fields。")
+            )
             }
             return SourceBatchOutcome(
                 sourceID: source.id,
@@ -635,7 +650,9 @@ final class SourceRegistry: ObservableObject {
             sourceID: source.id,
             remoteID: remoteID,
             title: title,
-            artist: artist?.isEmpty == false ? artist! : "未知艺人",
+            artist: artist?.isEmpty == false
+                ? artist!
+                : String(localized: "未知艺人"),
             album: album ?? "",
             duration: duration,
             coverURL: coverURL,
@@ -650,7 +667,9 @@ final class SourceRegistry: ObservableObject {
     func resolveRemote(track: Track, preferredQuality: AudioQuality) async throws -> ResolvedPlayback {
         let candidates = orderedCandidates(for: track)
         guard !candidates.isEmpty else {
-            throw SourceClientError.invalidPayload("《\(track.title)》来自已停用的音源，请先在「音源」中启用对应音源。")
+            throw SourceClientError.invalidPayload(
+                String(localized: "《\(track.title)》来自已停用的音源，请先在「音源」中启用对应音源。")
+            )
         }
 
         var lastError: Error?
@@ -661,7 +680,9 @@ final class SourceRegistry: ObservableObject {
             do {
                 if let payload = candidate.lx {
                     guard let lxSources else {
-                        throw SourceClientError.invalidPayload("洛雪 JS 音源管理器不可用。")
+            throw SourceClientError.invalidPayload(
+                String(localized: "洛雪 JS 音源管理器不可用。")
+            )
                     }
                     return try await lxSources.resolve(lx: payload, quality: quality)
                 }
@@ -723,18 +744,26 @@ final class SourceRegistry: ObservableObject {
 
         if let lastError {
             throw SourceClientError.invalidPayload(
-                "无法播放《\(track.title)》：\(lastError.localizedDescription)\(lxPlaybackHint(for: track))"
+                String(
+                    localized: "无法播放《\(track.title)》：\(lastError.localizedDescription)\(lxPlaybackHint(for: track))"
+                )
             )
         }
         if attempts == 0 {
-            throw SourceClientError.invalidPayload("《\(track.title)》没有可用的音源。\(lxPlaybackHint(for: track))")
+            throw SourceClientError.invalidPayload(
+                String(localized: "《\(track.title)》没有可用的音源。\(lxPlaybackHint(for: track))")
+            )
         }
-        throw SourceClientError.invalidPayload("无法播放《\(track.title)》。\(lxPlaybackHint(for: track))")
+            throw SourceClientError.invalidPayload(
+                String(localized: "无法播放《\(track.title)》。\(lxPlaybackHint(for: track))")
+            )
     }
 
     private func lxPlaybackHint(for track: Track) -> String {
         guard track.allCandidates.contains(where: { $0.lx != nil }) else { return "" }
-        return "（该曲目使用了洛雪 JS 音源；若脚本搜索正常但无法播放，通常是脚本自己的远程解析服务不可用）"
+        return String(
+            localized: "（该曲目使用了洛雪 JS 音源；若脚本搜索正常但无法播放，通常是脚本自己的远程解析服务不可用）"
+        )
     }
 
     private func orderedCandidates(for track: Track) -> [TrackCandidate] {
@@ -882,10 +911,14 @@ final class SourceRegistry: ObservableObject {
             throw SourceClientError.noEnabledMirrors(sourceName: source.name)
         }
         guard let endpoint = source.endpoints.request(for: kind) else {
-            throw SourceClientError.invalidPayload("「\(source.name)」未配置此接口。")
+            throw SourceClientError.invalidPayload(
+                String(localized: "「\(source.name)」未配置此接口。")
+            )
         }
 
-        var lastError: Error = SourceClientError.invalidPayload("未知错误")
+        var lastError: Error = SourceClientError.invalidPayload(
+            String(localized: "未知错误")
+        )
         for mirror in mirrors {
             if Task.isCancelled { throw CancellationError() }
             do {
@@ -900,7 +933,9 @@ final class SourceRegistry: ObservableObject {
                 let (data, response) = try await URLSession.shared.data(for: request)
                 let latency = max(1, Int(Date().timeIntervalSince(started) * 1000))
                 guard let http = response as? HTTPURLResponse else {
-                    throw SourceClientError.invalidPayload("服务端返回了无效响应。")
+            throw SourceClientError.invalidPayload(
+                String(localized: "服务端返回了无效响应。")
+            )
                 }
                 guard (200..<300).contains(http.statusCode) else {
                     throw SourceClientError.badStatus(http.statusCode)

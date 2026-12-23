@@ -15,17 +15,21 @@ enum DownloadError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .notDownloadable:
-            return "只有线上音源的歌曲可以下载，内置与本地曲目已经离线可用。"
+            return String(localized: "只有线上音源的歌曲可以下载，内置与本地曲目已经离线可用。")
         case .alreadyDownloaded:
-            return "这首歌已经下载过了。"
+            return String(localized: "这首歌已经下载过了。")
         case .alreadyDownloading:
-            return "这首歌正在下载中。"
+            return String(localized: "这首歌正在下载中。")
         case .badResponse:
-            return "服务器没有返回有效的音频文件。"
+            return String(localized: "服务器没有返回有效的音频文件。")
         case .wifiRequired:
-            return "已开启仅 Wi-Fi 下载，正在等待 Wi-Fi 连接，连接后会自动继续。"
+            return String(
+                localized: "已开启仅 Wi-Fi 下载，正在等待 Wi-Fi 连接，连接后会自动继续。"
+            )
         case .lowPower:
-            return "已开启「低电量暂停下载」，低电量模式期间不会开始新下载，退出低电量模式后会自动继续。"
+            return String(
+                localized: "已开启「低电量暂停下载」，低电量模式期间不会开始新下载，退出低电量模式后会自动继续。"
+            )
         }
     }
 }
@@ -41,6 +45,10 @@ struct BatchDownloadResult: Sendable {
     var unsupported: Int = 0
     var queuedForWiFi: Int = 0
     var queuedForLowPower: Int = 0
+    /// Failures that were transient and are already scheduled for an automatic
+    /// retry. These items also appear in `failed` so older UI keeps reporting
+    /// them; new UI can offer "retrying" wording via this count.
+    var queuedForRetry: Int = 0
     var isCancelled: Bool = false
 }
 
@@ -60,9 +68,13 @@ enum TransferHoldReason: String, Codable, Sendable {
     var message: String {
         switch self {
         case .wifi:
-            return "已开启「仅 Wi-Fi 下载」，正在等待 Wi-Fi 连接，连接后会自动继续。"
+            return String(
+                localized: "已开启「仅 Wi-Fi 下载」，正在等待 Wi-Fi 连接，连接后会自动继续。"
+            )
         case .lowPower:
-            return "已开启「低电量暂停下载」，低电量模式期间不会开始新下载，退出低电量模式后会自动继续。"
+            return String(
+                localized: "已开启「低电量暂停下载」，低电量模式期间不会开始新下载，退出低电量模式后会自动继续。"
+            )
         }
     }
 
@@ -84,6 +96,133 @@ extension DownloadError {
     }
 }
 
+/// HTTP failure that keeps the status code so the retry policy can tell
+/// transient server errors from permanent client errors.
+private struct DownloadHTTPStatusError: LocalizedError, Sendable {
+    let statusCode: Int
+
+    var errorDescription: String? {
+        String(localized: "服务器返回 HTTP \(statusCode)。")
+    }
+}
+
+enum DownloadFailureKind {
+    case transient
+    case permanent
+}
+
+/// Bounded retry/backoff, prefetch and batch-concurrency limits for downloads.
+enum DownloadRetryPolicy {
+    /// Automatic retries after the first failed attempt. A manual retry
+    /// resets this budget, so a user action always gets a fresh chance.
+    static let maxAutomaticRetries = 4
+    static let baseDelay: TimeInterval = 5
+    static let maxDelay: TimeInterval = 60
+    static let jitterRange: ClosedRange<Double> = 0.8...1.2
+    /// Source URLs are short-lived, so a pre-resolved URL older than this is
+    /// discarded and resolved again instead of being used for a download.
+    static let preparedResolutionTTL: TimeInterval = 180
+    /// Pending items prepared ahead per batch, and how many source resolutions
+    /// may run at once while preparing them.
+    static let prefetchWindowPerBatch = 8
+    static let prefetchConcurrency = 2
+    static let foregroundBatchConcurrency = 1
+    /// Batch tasks allowed to be in the background URL session at once. These
+    /// keep running while the app is suspended and are refilled as callbacks
+    /// wake the app.
+    static let backgroundBatchConcurrency = 4
+
+    static func retryDelay(forAttempt attempt: Int) -> TimeInterval {
+        let exponent = max(0, attempt - 1)
+        let base = baseDelay * pow(2, Double(exponent))
+        return min(maxDelay, base) * Double.random(in: jitterRange)
+    }
+
+    /// Classifies a failure as transient (worth a bounded automatic retry) or
+    /// permanent (the user must act, or the source itself is unusable).
+    static func classification(of error: Error) -> DownloadFailureKind {
+        if error is CancellationError { return .permanent }
+        if let http = error as? DownloadHTTPStatusError {
+            return isTransient(statusCode: http.statusCode) ? .transient : .permanent
+        }
+        if let urlError = error as? URLError {
+            return classification(of: urlError.code)
+        }
+        let nsError = error as NSError
+        if nsError.domain == NSURLErrorDomain {
+            return classification(ofRawCode: nsError.code)
+        }
+        if let sourceError = error as? SourceClientError {
+            switch sourceError {
+            case .invalidURL, .noEnabledMirrors:
+                return .permanent
+            case .badStatus(let code):
+                return isTransient(statusCode: code) ? .transient : .permanent
+            case .invalidJSON, .missingItems, .emptyResponse, .emptyStreamURL, .allMirrorsFailed:
+                return .transient
+            case .invalidPayload(let message):
+                return containsTransientHint(message) ? .transient : .permanent
+            }
+        }
+        if let streamError = error as? PlaybackStreamError {
+            switch streamError {
+            case .unavailable(let detail):
+                return containsTransientHint(detail) ? .transient : .permanent
+            }
+        }
+        if error is DownloadError { return .permanent }
+        return containsTransientHint(error.localizedDescription) ? .transient : .permanent
+    }
+
+    private static func isTransient(statusCode: Int) -> Bool {
+        statusCode == 408 || statusCode == 425 || statusCode == 429
+            || (500...599).contains(statusCode)
+    }
+
+    private static func classification(of code: URLError.Code) -> DownloadFailureKind {
+        classification(ofRawCode: code.rawValue)
+    }
+
+    private static func classification(ofRawCode code: Int) -> DownloadFailureKind {
+        let transientCodes: Set<Int> = [
+            URLError.timedOut.rawValue,
+            URLError.cannotFindHost.rawValue,
+            URLError.cannotConnectToHost.rawValue,
+            URLError.networkConnectionLost.rawValue,
+            URLError.dnsLookupFailed.rawValue,
+            URLError.notConnectedToInternet.rawValue,
+            URLError.resourceUnavailable.rawValue,
+            URLError.badServerResponse.rawValue,
+            URLError.zeroByteResource.rawValue,
+            URLError.cannotDecodeRawData.rawValue,
+            URLError.cannotDecodeContentData.rawValue,
+            URLError.cannotParseResponse.rawValue,
+            URLError.secureConnectionFailed.rawValue,
+            URLError.internationalRoamingOff.rawValue,
+            URLError.callIsActive.rawValue,
+            URLError.dataNotAllowed.rawValue,
+            URLError.cannotLoadFromNetwork.rawValue,
+            URLError.backgroundSessionWasDisconnected.rawValue,
+            URLError.downloadDecodingFailedMidStream.rawValue,
+            URLError.downloadDecodingFailedToComplete.rawValue,
+        ]
+        return transientCodes.contains(code) ? .transient : .permanent
+    }
+
+    /// Source resolution wraps network errors in `SourceClientError.invalidPayload`,
+    /// so fall back to well-known transient phrases for those wrapped errors.
+    private static func containsTransientHint(_ text: String) -> Bool {
+        let lower = text.lowercased()
+        let hints = [
+            "timed out", "timeout", "超时", "offline", "not connected", "network connection",
+            "网络", "无法连接", "连接失败", "connection reset", "connection lost", "dns",
+            "temporarily", "暂时", "http 408", "http 425", "http 429", "http 500", "http 502",
+            "http 503", "http 504", "http 5", "server error",
+        ]
+        return hints.contains { lower.contains($0) }
+    }
+}
+
 /// A in-progress/paused/failed download shown in the download manager. Completed
 /// downloads stay in `items`; a transfer is removed once its item is saved.
 struct DownloadTransfer: Identifiable, Sendable {
@@ -98,6 +237,12 @@ struct DownloadTransfer: Identifiable, Sendable {
     var holdReason: TransferHoldReason?
     var hasResumeData: Bool = false
     var updatedAt: Date = Date()
+    /// Number of automatic retries already scheduled for this failure chain.
+    /// Reset by a manual retry or when the transfer completes.
+    var retryAttempt: Int = 0
+    /// When the next automatic retry should run. Persisted so a relaunch can
+    /// schedule it again without relying on an in-memory timer.
+    var nextRetryAt: Date?
 
     var id: String { track.identityKey }
 }
@@ -141,6 +286,8 @@ final class DownloadManager: ObservableObject {
     private var restoreGeneration = 0
     private var pendingNotificationTitles: [String] = []
     private var notificationFlushTask: Task<Void, Never>?
+    private var pendingFailureTitles: [String] = []
+    private var failureNotificationFlushTask: Task<Void, Never>?
 
     private var tasks: [String: URLSessionDownloadTask] = [:]
     private var taskKeys: [Int: String] = [:]
@@ -154,6 +301,17 @@ final class DownloadManager: ObservableObject {
     /// order so they can be resumed after suspension or a relaunch.
     private var batchRecords: [UUID: BatchRecord] = [:]
     private var batchRuns: [UUID: BatchRun] = [:]
+    /// Failed items detached from a still-running batch whose automatic retry is
+    /// armed. Cancelling that batch disarms them; finishing it leaves them in
+    /// the failure queue.
+    private var detachedBatchFailures: [UUID: Set<String>] = [:]
+    /// In-memory automatic-retry timers keyed by transfer key. The schedule
+    /// itself (`retryAttempt`/`nextRetryAt`) is persisted with the transfer.
+    private var retryTasks: [String: Task<Void, Never>] = [:]
+    /// Source URLs resolved ahead of time for pending batch items, keyed by
+    /// track identity. Bounded by `prefetchWindowPerBatch`/`prefetchConcurrency`.
+    private var preparedResolutions: [String: PreparedResolution] = [:]
+    private var inFlightResolutionIDs: Set<UUID> = []
 
     private static let resumeRecordsFile = "download-resume.json"
     private static let batchRecordsFile = "download-batches.json"
@@ -179,6 +337,13 @@ final class DownloadManager: ObservableObject {
         var items: [BatchItemRecord]
     }
 
+    private struct PreparedResolution {
+        let id: UUID
+        let task: Task<ResolvedPlayback, Error>
+        let createdAt: Date
+        let quality: AudioQuality
+    }
+
     @MainActor
     private final class BatchRun {
         var result: BatchDownloadResult
@@ -197,6 +362,7 @@ final class DownloadManager: ObservableObject {
         case unsupported
         case queuedForWiFi
         case queuedForLowPower
+        case queuedForRetry(String)
         case failed(String)
     }
 
@@ -211,6 +377,8 @@ final class DownloadManager: ObservableObject {
         var quality: AudioQuality?
         var message: String?
         var holdReason: TransferHoldReason? = nil
+        var retryAttempt: Int? = nil
+        var nextRetryAt: Date? = nil
         var updatedAt: Date = Date()
     }
 
@@ -288,6 +456,10 @@ final class DownloadManager: ObservableObject {
                 // A background wake is also a chance to notice that Low Power
                 // Mode / Wi-Fi now allow queued downloads to continue.
                 self.resumeQueuedTransfersIfPossible()
+                // Keep the persisted batch queue moving and prepare the next
+                // items while the background wake still has execution time.
+                self.pumpAllBatches()
+                self.pumpPrefetch()
                 let appInBackground = UIApplication.shared.applicationState == .background
                 BackgroundDownloadEventBridge.shared.eventsDidFinish(appInBackground: appInBackground)
             }
@@ -380,6 +552,32 @@ final class DownloadManager: ObservableObject {
         activeIDs.contains(track.identityKey)
     }
 
+    /// Failed transfers kept as the persisted failure queue. Transient failures
+    /// may still have an automatic retry armed (`nextRetryAt != nil`).
+    var failedTransfers: [DownloadTransfer] {
+        transfers.filter { $0.state == .failed }
+    }
+
+    var failedTransferCount: Int {
+        failedTransfers.count
+    }
+
+    /// Failed transfers with an automatic retry still scheduled.
+    var retryPendingTransferCount: Int {
+        transfers.filter { $0.state == .failed && $0.nextRetryAt != nil }.count
+    }
+
+    /// Retries every failed transfer immediately, resetting its automatic
+    /// retry budget. Safe to call while retries are already scheduled.
+    func retryAllFailedDownloads() {
+        let failed = transfers
+            .filter { $0.state == .failed }
+            .sorted { $0.updatedAt < $1.updatedAt }
+        for transfer in failed {
+            resumeDownload(transfer.track)
+        }
+    }
+
     func fileURL(for item: DownloadedTrack) -> URL {
         DiskStore.downloadsDirectory.appendingPathComponent(item.fileName)
     }
@@ -405,11 +603,15 @@ final class DownloadManager: ObservableObject {
 
     /// Downloads the requested remote tracks as a durable batch. The pending
     /// order is persisted so the queue survives suspension and relaunches and
-    /// continues automatically. While the app is in the background one extra
-    /// item may be queued in the background URLSession as lookahead; in the
-    /// foreground items still run one at a time. Already downloaded/downloading
-    /// items are skipped when their turn comes. Pausing a transfer leaves the
-    /// batch waiting on that item, matching the single-download API.
+    /// continues automatically. While the app is active, upcoming items are
+    /// pre-resolved with bounded concurrency; while it is in the background a
+    /// bounded number of those prepared items are queued in the background
+    /// URLSession so they continue during suspension. Foreground items still
+    /// run one at a time. Already downloaded/downloading items are skipped when
+    /// their turn comes. Pausing a transfer leaves the batch waiting on that
+    /// item, matching the single-download API. Transient failures are detached
+    /// from the queue into the persisted failure queue with a bounded automatic
+    /// retry, so the remaining items can keep going.
     func downloadBatch(_ tracks: [Track]) async -> BatchDownloadResult {
         var result = BatchDownloadResult()
         var seen = Set<String>()
@@ -463,22 +665,23 @@ final class DownloadManager: ObservableObject {
 
     // MARK: - Persistent batch queue
 
-    /// One extra item may be queued while the app is in the background so the
-    /// background URLSession keeps making progress if the system delays or
-    /// coalesces completion callbacks. Foreground batches stay sequential.
+    /// While the app is in the background a bounded number of already-prepared
+    /// items are kept in the background URLSession so transfers continue during
+    /// suspension. Foreground batches stay sequential to keep the UI smooth.
     private var batchConcurrencyLimit: Int {
         guard settings.settings.backgroundDownloadsEnabled,
               backgroundSession != nil,
               UIApplication.shared.applicationState == .background else {
-            return 1
+            return DownloadRetryPolicy.foregroundBatchConcurrency
         }
-        return 2
+        return DownloadRetryPolicy.backgroundBatchConcurrency
     }
 
     private func kickBatchPump(_ id: UUID) {
         guard batchRecords[id] != nil, batchRuns[id] != nil else { return }
         Task { @MainActor [weak self] in
             await self?.pumpBatch(id)
+            self?.pumpPrefetch()
         }
     }
 
@@ -569,6 +772,19 @@ final class DownloadManager: ObservableObject {
         record.items.remove(at: index)
         batchRecords[id] = record
 
+        // A transient failure leaves a failed transfer with an automatic retry
+        // armed. The batch item itself is detached so the rest of the queue can
+        // continue while the retry runs independently.
+        if transfers.first(where: { $0.id == track.identityKey })?.nextRetryAt != nil {
+            detachedBatchFailures[id, default: []].insert(track.identityKey)
+            applyBatchOutcome(
+                .queuedForRetry("《\(track.title)》：\(error.localizedDescription)"),
+                to: id
+            )
+            persistBatches()
+            return
+        }
+
         let outcome: BatchItemOutcome
         if let downloadError = error as? DownloadError {
             switch downloadError {
@@ -588,7 +804,7 @@ final class DownloadManager: ObservableObject {
                 outcome = .failed("《\(track.title)》：\(downloadError.localizedDescription)")
             }
         } else if error is CancellationError {
-            outcome = .failed("《\(track.title)》：下载已取消。")
+            outcome = .failed(String(localized: "《\(track.title)》：下载已取消。"))
         } else {
             outcome = .failed("《\(track.title)》：\(error.localizedDescription)")
         }
@@ -617,17 +833,21 @@ final class DownloadManager: ObservableObject {
     /// Called after a batch item reached a permanent failure (after any
     /// resume-data fallback). The failed transfer stays in the downloads list
     /// for manual retry while the rest of the batch continues.
-    private func batchTransferDidFail(key: String, error: Error) async {
+    private func batchTransferDidFail(key: String, error: Error, willRetry: Bool) async {
         guard let id = batchIDRunning(key),
               let track = batchRecords[id]?.items.first(where: {
                   $0.isRunning && $0.track.identityKey == key
               })?.track else {
             return
         }
+        let message = "《\(track.title)》：\(error.localizedDescription)"
+        if willRetry {
+            detachedBatchFailures[id, default: []].insert(key)
+        }
         await endBatchItem(
             id: id,
             key: key,
-            outcome: .failed("《\(track.title)》：\(error.localizedDescription)")
+            outcome: willRetry ? .queuedForRetry(message) : .failed(message)
         )
     }
 
@@ -643,6 +863,7 @@ final class DownloadManager: ObservableObject {
         applyBatchOutcome(outcome, to: id)
         persistBatches()
         await pumpBatch(id)
+        pumpPrefetch()
     }
 
     private func applyBatchOutcome(_ outcome: BatchItemOutcome, to id: UUID) {
@@ -660,6 +881,11 @@ final class DownloadManager: ObservableObject {
             run.result.queuedForWiFi += 1
         case .queuedForLowPower:
             run.result.queuedForLowPower += 1
+        case .queuedForRetry(let message):
+            // Keep `failed` populated for compatibility with existing UI, and
+            // additionally surface the automatic retry count to newer UI.
+            run.result.failed.append(message)
+            run.result.queuedForRetry += 1
         case .failed(let message):
             run.result.failed.append(message)
         }
@@ -668,7 +894,10 @@ final class DownloadManager: ObservableObject {
     private func finishBatch(_ id: UUID) {
         guard let record = batchRecords[id], record.items.isEmpty else { return }
         batchRecords.removeValue(forKey: id)
+        detachedBatchFailures.removeValue(forKey: id)
         persistBatches()
+        // Drop any source URLs prepared for this batch but never consumed.
+        pumpPrefetch()
         guard let run = batchRuns[id] else { return }
         completeBatchRun(id: id, result: run.result)
     }
@@ -691,11 +920,33 @@ final class DownloadManager: ObservableObject {
         let record = batchRecords.removeValue(forKey: id)
         persistBatches()
         if let record {
-            for item in record.items where item.isRunning {
-                pauseDownload(item.track)
+            for item in record.items {
+                let key = item.track.identityKey
+                if item.isRunning {
+                    pauseDownload(item.track)
+                }
+                // Also disarm retries for items whose failure callback raced
+                // with this cancellation and has not been detached yet.
+                if transfers.first(where: { $0.id == key })?.state == .failed {
+                    cancelAutomaticRetry(for: key)
+                }
+            }
+        }
+        for key in detachedBatchFailures.removeValue(forKey: id) ?? [] {
+            guard let transfer = transfers.first(where: { $0.id == key }) else { continue }
+            switch transfer.state {
+            case .failed:
+                cancelAutomaticRetry(for: key)
+            case .downloading:
+                // An automatic retry already started; pause it so the cancelled
+                // batch does not keep downloading. Resume data is preserved.
+                pauseDownload(transfer.track)
+            case .paused:
+                break
             }
         }
         completeBatchRun(id: id, result: run.result)
+        pumpPrefetch()
     }
 
     private func cancelBatchContainingRunningItem(_ key: String) {
@@ -714,7 +965,9 @@ final class DownloadManager: ObservableObject {
             completeBatchRun(id: id, result: run.result)
         }
         batchRecords.removeAll()
+        detachedBatchFailures.removeAll()
         persistBatches()
+        cancelAllPreparedResolutions()
     }
 
     private func persistBatches() {
@@ -750,6 +1003,273 @@ final class DownloadManager: ObservableObject {
         batchRuns = loadedRuns
     }
 
+    // MARK: - Source pre-resolution for pending batches
+
+    /// Resolves upcoming pending batch items while the app still has execution
+    /// time, with bounded concurrency, so a background URLSession can be filled
+    /// with already-resolved tasks before suspension. Resolved URLs are used
+    /// only briefly and are re-resolved once stale.
+    private func pumpPrefetch() {
+        guard settings.settings.backgroundDownloadsEnabled,
+              backgroundSession != nil else {
+            cancelAllPreparedResolutions()
+            return
+        }
+        let quality = settings.settings.preferredQuality
+        let now = Date()
+        let pendingKeys = Set(batchRecords.values.flatMap { record in
+            record.items.filter { !$0.isRunning }.map { $0.track.identityKey }
+        })
+        for key in Array(preparedResolutions.keys) {
+            guard let prepared = preparedResolutions[key] else { continue }
+            let expired = now.timeIntervalSince(prepared.createdAt)
+                > DownloadRetryPolicy.preparedResolutionTTL
+            if expired || prepared.quality != quality || !pendingKeys.contains(key) {
+                prepared.task.cancel()
+                preparedResolutions.removeValue(forKey: key)
+                inFlightResolutionIDs.remove(prepared.id)
+            }
+        }
+
+        let orderedIDs = batchRecords.keys.sorted { lhs, rhs in
+            (batchRecords[lhs]?.createdAt ?? .distantPast) <
+                (batchRecords[rhs]?.createdAt ?? .distantPast)
+        }
+        var candidates: [Track] = []
+        var seen = Set<String>()
+        for id in orderedIDs {
+            guard let record = batchRecords[id] else { continue }
+            var window = 0
+            for item in record.items where !item.isRunning {
+                window += 1
+                if window > DownloadRetryPolicy.prefetchWindowPerBatch { break }
+                guard seen.insert(item.track.identityKey).inserted else { continue }
+                candidates.append(item.track)
+            }
+        }
+
+        for track in candidates {
+            guard inFlightResolutionIDs.count < DownloadRetryPolicy.prefetchConcurrency else {
+                break
+            }
+            let key = track.identityKey
+            guard preparedResolutions[key] == nil else { continue }
+            guard !isDownloaded(track), !isDownloading(track) else { continue }
+            startPreparedResolution(for: track, quality: quality)
+        }
+    }
+
+    private func startPreparedResolution(for track: Track, quality: AudioQuality) {
+        let key = track.identityKey
+        guard preparedResolutions[key] == nil else { return }
+        let id = UUID()
+        let task = Task<ResolvedPlayback, Error> { @MainActor [weak self] in
+            guard let self else { throw CancellationError() }
+            return try await self.registry.resolveRemote(
+                track: track,
+                preferredQuality: quality
+            )
+        }
+        preparedResolutions[key] = PreparedResolution(
+            id: id,
+            task: task,
+            createdAt: Date(),
+            quality: quality
+        )
+        inFlightResolutionIDs.insert(id)
+        Task { @MainActor [weak self] in
+            _ = await task.result
+            guard let self else { return }
+            self.inFlightResolutionIDs.remove(id)
+            self.pumpPrefetch()
+        }
+    }
+
+    /// Takes a prepared source URL for the transfer if one is still fresh.
+    /// Returns nil when the caller must resolve the source itself.
+    private func takePreparedResolution(
+        for key: String,
+        quality: AudioQuality
+    ) async throws -> ResolvedPlayback? {
+        guard let prepared = preparedResolutions.removeValue(forKey: key) else {
+            return nil
+        }
+        guard prepared.quality == quality,
+              Date().timeIntervalSince(prepared.createdAt)
+                <= DownloadRetryPolicy.preparedResolutionTTL else {
+            prepared.task.cancel()
+            inFlightResolutionIDs.remove(prepared.id)
+            return nil
+        }
+        defer { inFlightResolutionIDs.remove(prepared.id) }
+        return try await prepared.task.value
+    }
+
+    private func cancelAllPreparedResolutions() {
+        for prepared in preparedResolutions.values {
+            prepared.task.cancel()
+        }
+        preparedResolutions.removeAll()
+        inFlightResolutionIDs.removeAll()
+    }
+
+    // MARK: - Automatic retry
+
+    /// Schedules a bounded automatic retry for a transient failure. Returns true
+    /// when a retry is now pending. The failed record survives a relaunch via
+    /// `retryAttempt`/`nextRetryAt`.
+    @discardableResult
+    private func scheduleAutomaticRetry(
+        key: String,
+        error: Error,
+        asInterruption: Bool = false
+    ) -> Bool {
+        guard asInterruption || DownloadRetryPolicy.classification(of: error) == .transient else {
+            return false
+        }
+        guard let index = transfers.firstIndex(where: { $0.id == key }),
+              transfers[index].state == .failed,
+              !activeIDs.contains(key) else {
+            return false
+        }
+        let used = transfers[index].retryAttempt
+        guard used < DownloadRetryPolicy.maxAutomaticRetries else { return false }
+        let attempt = used + 1
+        let delay = DownloadRetryPolicy.retryDelay(forAttempt: attempt)
+        let seconds = Int(delay.rounded())
+        let now = Date()
+        transfers[index].retryAttempt = attempt
+        transfers[index].nextRetryAt = now.addingTimeInterval(delay)
+        transfers[index].message = asInterruption
+            ? String(localized: "上次下载被中断，\(seconds) 秒后自动重试。")
+            : String(localized: "\(error.localizedDescription)（\(seconds) 秒后自动重试）")
+        transfers[index].updatedAt = now
+        persistTransfers()
+        startRetryTimer(for: key, generation: restoreGeneration)
+        return true
+    }
+
+    private func startRetryTimer(for key: String, generation: Int) {
+        cancelScheduledRetry(for: key)
+        guard let nextRetryAt = transfers.first(where: { $0.id == key })?.nextRetryAt else {
+            return
+        }
+        let delay = max(0, nextRetryAt.timeIntervalSinceNow)
+        retryTasks[key] = Task { @MainActor [weak self] in
+            if delay > 0 {
+                try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            }
+            guard !Task.isCancelled, let self, self.restoreGeneration == generation else {
+                return
+            }
+            self.retryTasks[key] = nil
+            self.performScheduledRetry(key: key)
+        }
+    }
+
+    private func performScheduledRetry(key: String) {
+        guard let index = transfers.firstIndex(where: { $0.id == key }),
+              transfers[index].state == .failed,
+              let nextRetryAt = transfers[index].nextRetryAt,
+              !activeIDs.contains(key) else {
+            return
+        }
+        if nextRetryAt > Date() {
+            startRetryTimer(for: key, generation: restoreGeneration)
+            return
+        }
+        let track = transfers[index].track
+        guard !isDownloaded(track) else { return }
+        transfers[index].nextRetryAt = nil
+        transfers[index].updatedAt = Date()
+        persistTransfers()
+        Task { @MainActor [weak self] in
+            do {
+                try await self?.beginDownload(track, allowResumeData: true)
+            } catch {
+                // beginDownload records the outcome (hold, retry or failure).
+            }
+        }
+    }
+
+    private func cancelScheduledRetry(for key: String) {
+        retryTasks[key]?.cancel()
+        retryTasks[key] = nil
+    }
+
+    /// Stops an armed automatic retry and leaves the transfer as a manual
+    /// failure, so a cancelled batch cannot keep downloading in the background.
+    private func cancelAutomaticRetry(for key: String) {
+        cancelScheduledRetry(for: key)
+        guard let index = transfers.firstIndex(where: { $0.id == key }),
+              transfers[index].state == .failed,
+              transfers[index].nextRetryAt != nil else {
+            return
+        }
+        transfers[index].nextRetryAt = nil
+        transfers[index].message = String(localized: "下载失败，可手动重试。")
+        transfers[index].updatedAt = Date()
+        persistTransfers()
+    }
+
+    private func cancelAllScheduledRetries() {
+        for task in retryTasks.values {
+            task.cancel()
+        }
+        retryTasks.removeAll()
+    }
+
+    /// Arms one automatic retry for a download that was still marked
+    /// `.downloading` when a previous process ended without a surviving
+    /// background task. This is bounded by the same retry budget as network
+    /// failures; a user pause/cancel is never treated this way.
+    @discardableResult
+    private func armRestoreRetry(for key: String) -> Bool {
+        guard let index = transfers.firstIndex(where: { $0.id == key }),
+              transfers[index].state == .failed,
+              !activeIDs.contains(key) else {
+            return false
+        }
+        let used = transfers[index].retryAttempt
+        guard used < DownloadRetryPolicy.maxAutomaticRetries else { return false }
+        let attempt = used + 1
+        let delay = DownloadRetryPolicy.retryDelay(forAttempt: attempt)
+        let now = Date()
+        transfers[index].retryAttempt = attempt
+        transfers[index].nextRetryAt = now.addingTimeInterval(delay)
+        transfers[index].message = String(
+            localized: "上次下载被中断，\(Int(delay.rounded())) 秒后自动重试。"
+        )
+        transfers[index].updatedAt = now
+        return true
+    }
+
+    /// Records a failed attempt and either arms a bounded automatic retry or
+    /// reports the permanent failure. Returns true when a retry was scheduled.
+    @discardableResult
+    private func recordFailure(
+        key: String,
+        track: Track,
+        error: Error,
+        resumeData: Data?,
+        treatAsInterruption: Bool = false
+    ) -> Bool {
+        markFailed(key: key, error: error, resumeData: resumeData)
+        guard let index = transfers.firstIndex(where: { $0.id == key }),
+              transfers[index].state == .failed else {
+            return false
+        }
+        let scheduled = scheduleAutomaticRetry(
+            key: key,
+            error: error,
+            asInterruption: treatAsInterruption
+        )
+        if !scheduled {
+            queueFailureNotification(for: track)
+        }
+        return scheduled
+    }
+
     /// Pause the transfer, saving URLSession resume data when the system provides
     /// it. The task is cancelled, so the current `download(_:)` call stays pending
     /// until the user resumes (or the caller task is cancelled).
@@ -761,6 +1281,7 @@ final class DownloadManager: ObservableObject {
             return
         }
         guard pausingIDs.insert(key).inserted else { return }
+        cancelScheduledRetry(for: key)
 
         guard let task = tasks[key] else {
             // The source URL is still being resolved. Mark it paused so the
@@ -771,9 +1292,10 @@ final class DownloadManager: ObservableObject {
             transfers[index].progress = nil
             transfers[index].holdReason = nil
             transfers[index].hasResumeData = resumeDataExists(for: key)
+            transfers[index].nextRetryAt = nil
             transfers[index].message = transfers[index].hasResumeData
                 ? nil
-                : "没有可用的续传数据，继续时会重新下载。"
+                : String(localized: "没有可用的续传数据，继续时会重新下载。")
             transfers[index].updatedAt = Date()
             persistTransfers()
             return
@@ -794,6 +1316,15 @@ final class DownloadManager: ObservableObject {
         guard let index = transfers.firstIndex(where: { $0.id == key }),
               transfers[index].state == .paused || transfers[index].state == .failed else {
             return
+        }
+        // A manual retry cancels any armed automatic retry and starts with a
+        // fresh retry budget.
+        cancelScheduledRetry(for: key)
+        if transfers[index].state == .failed {
+            transfers[index].retryAttempt = 0
+            transfers[index].nextRetryAt = nil
+            transfers[index].updatedAt = Date()
+            persistTransfers()
         }
         Task { @MainActor [weak self] in
             guard let self else { return }
@@ -821,6 +1352,7 @@ final class DownloadManager: ObservableObject {
         }
         tasks[key]?.cancel()
         removeTask(for: key)
+        cancelScheduledRetry(for: key)
         activeIDs.remove(key)
         pausingIDs.remove(key)
         usedResumeData.remove(key)
@@ -853,7 +1385,9 @@ final class DownloadManager: ObservableObject {
     ) throws -> DownloadedTrack {
         let trimmedTitle = title.lxTrimmed
         guard !trimmedTitle.isEmpty else { throw TrackMetadataError.emptyTitle }
-        let trimmedArtist = artist.lxTrimmed.isEmpty ? "未知歌手" : artist.lxTrimmed
+        let trimmedArtist = artist.lxTrimmed.isEmpty
+            ? String(localized: "未知歌手")
+            : artist.lxTrimmed
         let trimmedAlbum = album.lxTrimmed
         let oldKey = item.track.identityKey
         let newKey = Track.identityKey(title: trimmedTitle, artist: trimmedArtist)
@@ -997,6 +1531,8 @@ final class DownloadManager: ObservableObject {
         guard !isDownloaded(track) else { throw DownloadError.alreadyDownloaded }
         guard !activeIDs.contains(key) else { return }
 
+        // A new attempt supersedes any armed automatic retry for this track.
+        cancelScheduledRetry(for: key)
         if let holdReason = currentHoldReason {
             queueForHold(track, reason: holdReason)
             throw holdReason.downloadError
@@ -1014,6 +1550,7 @@ final class DownloadManager: ObservableObject {
             transfers[index].message = nil
             transfers[index].holdReason = nil
             transfers[index].hasResumeData = resumeDataExists(for: key)
+            transfers[index].nextRetryAt = nil
             transfers[index].updatedAt = Date()
         } else {
             transfers.insert(DownloadTransfer(track: track, state: .downloading, progress: nil), at: 0)
@@ -1043,7 +1580,7 @@ final class DownloadManager: ObservableObject {
                 persistTransfers()
                 throw CancellationError()
             }
-            markFailed(key: key, error: error, resumeData: nil)
+            recordFailure(key: key, track: track, error: error, resumeData: nil)
             throw error
         }
     }
@@ -1059,10 +1596,13 @@ final class DownloadManager: ObservableObject {
         }
         guard tasks[key] == nil else { return }
 
-        let resolved = try await registry.resolveRemote(
-            track: track,
-            preferredQuality: settings.settings.preferredQuality
-        )
+        let quality = settings.settings.preferredQuality
+        let resolved: ResolvedPlayback
+        if let prepared = try await takePreparedResolution(for: key, quality: quality) {
+            resolved = prepared
+        } else {
+            resolved = try await registry.resolveRemote(track: track, preferredQuality: quality)
+        }
         if Task.isCancelled { throw CancellationError() }
         if let holdReason = currentHoldReason { throw holdReason.downloadError }
 
@@ -1145,6 +1685,7 @@ final class DownloadManager: ObservableObject {
     /// are kept so it can continue later.
     private func queueForHold(_ track: Track, reason: TransferHoldReason) {
         let key = track.identityKey
+        cancelScheduledRetry(for: key)
         activeIDs.remove(key)
         queuedForWiFiIDs.remove(key)
         queuedForLowPowerIDs.remove(key)
@@ -1160,6 +1701,7 @@ final class DownloadManager: ObservableObject {
             transfers[index].hasResumeData = resumeDataExists(for: key)
             transfers[index].message = reason.message
             transfers[index].holdReason = reason
+            transfers[index].nextRetryAt = nil
             transfers[index].updatedAt = Date()
         } else {
             transfers.insert(
@@ -1184,12 +1726,16 @@ final class DownloadManager: ObservableObject {
         networkPathInitialized = true
         isWiFiPathAvailable = wifiAvailable
         resumeQueuedTransfersIfPossible()
+        pumpPrefetch()
     }
 
     private func settingsDidChange() {
         // Turning Wi-Fi only / low-power pause off (or enabling background
         // downloads) may make queued transfers eligible to start again.
         resumeQueuedTransfersIfPossible()
+        // Refresh pre-resolved URLs when background downloads or the preferred
+        // quality changed; `pumpPrefetch` cancels stale preparations itself.
+        pumpPrefetch()
     }
 
     private func lowPowerModeDidChange() {
@@ -1206,6 +1752,10 @@ final class DownloadManager: ObservableObject {
         if !pendingNotificationTitles.isEmpty {
             flushCompletionNotifications()
         }
+        if !pendingFailureTitles.isEmpty {
+            flushFailureNotifications()
+        }
+        pumpPrefetch()
         pumpAllBatches()
     }
 
@@ -1214,6 +1764,7 @@ final class DownloadManager: ObservableObject {
         // suspended, so re-evaluate queued holds on activation. Also continue
         // any restored batch that is waiting to run now that the app is active.
         resumeQueuedTransfersIfPossible()
+        pumpPrefetch()
         if didFinalizeRestoredTransfers {
             pumpAllBatches()
         }
@@ -1389,23 +1940,34 @@ final class DownloadManager: ObservableObject {
     private func finalizeRestoredTransfers() {
         guard !didFinalizeRestoredTransfers else { return }
         didFinalizeRestoredTransfers = true
+        var interruptedKeys = Set<String>()
         for index in transfers.indices where transfers[index].state == .downloading {
             let key = transfers[index].id
             guard tasks[key] == nil else { continue }
+            interruptedKeys.insert(key)
             activeIDs.remove(key)
             let hasData = resumeDataExists(for: key)
+            transfers[index].state = .failed
             transfers[index].progress = nil
-            if hasData {
-                transfers[index].state = .paused
-            } else {
-                transfers[index].state = .failed
-                transfers[index].message = "上次下载被中断，点击重试会重新下载。"
-            }
+            transfers[index].holdReason = nil
             transfers[index].hasResumeData = hasData
+            transfers[index].message = hasData
+                ? String(localized: "上次下载被中断，点击重试可续传。")
+                : String(localized: "上次下载被中断，点击重试会重新下载。")
             transfers[index].updatedAt = Date()
+        }
+        for key in interruptedKeys {
+            armRestoreRetry(for: key)
         }
         persistTransfers()
         reconcileRestoredBatches()
+        // Re-arm automatic retries whose persisted schedule was interrupted by
+        // the relaunch, then refresh pre-resolved URLs for pending batch items.
+        for transfer in transfers
+        where transfer.state == .failed && transfer.nextRetryAt != nil {
+            startRetryTimer(for: transfer.id, generation: restoreGeneration)
+        }
+        pumpPrefetch()
     }
 
     /// Reconciles persisted batch queues with the transfers/tasks that survived
@@ -1509,6 +2071,8 @@ final class DownloadManager: ObservableObject {
                 quality: transfer.quality,
                 message: transfer.message,
                 holdReason: transfer.holdReason,
+                retryAttempt: transfer.retryAttempt,
+                nextRetryAt: transfer.nextRetryAt,
                 updatedAt: transfer.updatedAt
             )
         }
@@ -1548,7 +2112,7 @@ final class DownloadManager: ObservableObject {
                     message = holdReason.message
                 }
                 if !hasData, message == nil {
-                    message = "没有可用的续传数据，继续时会重新下载。"
+                    message = String(localized: "没有可用的续传数据，继续时会重新下载。")
                 }
             } else {
                 holdReason = nil
@@ -1564,7 +2128,9 @@ final class DownloadManager: ObservableObject {
                     message: message,
                     holdReason: holdReason,
                     hasResumeData: hasData,
-                    updatedAt: record.updatedAt
+                    updatedAt: record.updatedAt,
+                    retryAttempt: record.retryAttempt ?? 0,
+                    nextRetryAt: state == .failed ? record.nextRetryAt : nil
                 )
             )
             if state == .downloading {
@@ -1654,15 +2220,37 @@ final class DownloadManager: ObservableObject {
         pausingIDs.remove(key)
         finalizingIDs.insert(key)
 
-        guard let http = response as? HTTPURLResponse,
-              (200..<300).contains(http.statusCode) else {
+        guard let http = response as? HTTPURLResponse else {
             DiskStore.removeFile(at: stagedURL)
             finalizingIDs.remove(key)
             if usedResumeData.contains(key) {
                 await retryWithoutResumeData(key: key)
             } else {
-                markFailed(key: key, error: DownloadError.badResponse, resumeData: nil)
-                await batchTransferDidFail(key: key, error: DownloadError.badResponse)
+                let error = DownloadError.badResponse
+                let willRetry = recordFailure(
+                    key: key,
+                    track: track,
+                    error: error,
+                    resumeData: nil
+                )
+                await batchTransferDidFail(key: key, error: error, willRetry: willRetry)
+            }
+            return
+        }
+        guard (200..<300).contains(http.statusCode) else {
+            DiskStore.removeFile(at: stagedURL)
+            finalizingIDs.remove(key)
+            let error = DownloadHTTPStatusError(statusCode: http.statusCode)
+            if usedResumeData.contains(key) {
+                await retryWithoutResumeData(key: key)
+            } else {
+                let willRetry = recordFailure(
+                    key: key,
+                    track: track,
+                    error: error,
+                    resumeData: nil
+                )
+                await batchTransferDidFail(key: key, error: error, willRetry: willRetry)
             }
             return
         }
@@ -1682,10 +2270,19 @@ final class DownloadManager: ObservableObject {
                 let saveError = NSError(
                     domain: "RoyMMusic.Download",
                     code: 2,
-                    userInfo: [NSLocalizedDescriptionKey: "无法保存下载的音频文件。"]
+                    userInfo: [
+                        NSLocalizedDescriptionKey: String(
+                            localized: "无法保存下载的音频文件。"
+                        )
+                    ]
                 )
-                markFailed(key: key, error: saveError, resumeData: nil)
-                await batchTransferDidFail(key: key, error: saveError)
+                let willRetry = recordFailure(
+                    key: key,
+                    track: track,
+                    error: saveError,
+                    resumeData: nil
+                )
+                await batchTransferDidFail(key: key, error: saveError, willRetry: willRetry)
             }
             return
         }
@@ -1782,9 +2379,27 @@ final class DownloadManager: ObservableObject {
             return
         }
 
+        guard let track = transfers.first(where: { $0.id == key })?.track else {
+            activeIDs.remove(key)
+            return
+        }
+        // A system cancellation that still produced resume data (for example a
+        // background task reclaimed by the system) is an interruption, not a
+        // user cancellation. User pause/cancel paths are handled before this
+        // point and never arm an automatic retry.
+        let nsError = error as NSError
+        let wasInterrupted = nsError.domain == NSURLErrorDomain
+            && nsError.code == URLError.cancelled.rawValue
+            && resumeData != nil
         activeIDs.remove(key)
-        markFailed(key: key, error: error, resumeData: resumeData)
-        await batchTransferDidFail(key: key, error: error)
+        let willRetry = recordFailure(
+            key: key,
+            track: track,
+            error: error,
+            resumeData: resumeData,
+            treatAsInterruption: wasInterrupted
+        )
+        await batchTransferDidFail(key: key, error: error, willRetry: willRetry)
     }
 
     private func completePause(key: String, resumeData: Data?) {
@@ -1810,9 +2425,10 @@ final class DownloadManager: ObservableObject {
             transfers[index].progress = nil
             transfers[index].holdReason = nil
             transfers[index].hasResumeData = resumeDataExists(for: key)
+            transfers[index].nextRetryAt = nil
             transfers[index].message = transfers[index].hasResumeData
                 ? nil
-                : "暂停时未能保存续传数据，继续时会重新下载。"
+                : String(localized: "暂停时未能保存续传数据，继续时会重新下载。")
             transfers[index].updatedAt = Date()
             persistTransfers()
         } else if resumeData != nil, transfers[index].state != .downloading {
@@ -1858,14 +2474,20 @@ final class DownloadManager: ObservableObject {
                     persistTransfers()
                     cancelBatchContainingRunningItem(key)
                 } else {
-                    markFailed(key: key, error: error, resumeData: nil)
-                    await batchTransferDidFail(key: key, error: error)
+                    let willRetry = recordFailure(
+                        key: key,
+                        track: track,
+                        error: error,
+                        resumeData: nil
+                    )
+                    await batchTransferDidFail(key: key, error: error, willRetry: willRetry)
                 }
             }
         }
     }
 
     private func markFailed(key: String, error: Error, resumeData: Data?) {
+        cancelScheduledRetry(for: key)
         removeTask(for: key)
         activeIDs.remove(key)
         finalizingIDs.remove(key)
@@ -1878,6 +2500,7 @@ final class DownloadManager: ObservableObject {
             transfers[index].message = error.localizedDescription
             transfers[index].holdReason = nil
             transfers[index].hasResumeData = resumeDataExists(for: key)
+            transfers[index].nextRetryAt = nil
             transfers[index].updatedAt = Date()
             persistTransfers()
         }
@@ -1918,10 +2541,41 @@ final class DownloadManager: ObservableObject {
         DownloadNotificationPresenter.postCompleted(titles: titles)
     }
 
+    /// Notifies only about failures that are final (permanent errors or an
+    /// exhausted retry budget). Automatic retries themselves are silent, and
+    /// failures close together are coalesced into one notification.
+    private func queueFailureNotification(for track: Track) {
+        guard settings.settings.downloadNotificationsEnabled else { return }
+        if !pendingFailureTitles.contains(track.title) {
+            pendingFailureTitles.append(track.title)
+        }
+        if UIApplication.shared.applicationState != .active {
+            flushFailureNotifications()
+            return
+        }
+        guard failureNotificationFlushTask == nil else { return }
+        failureNotificationFlushTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            guard !Task.isCancelled else { return }
+            self?.flushFailureNotifications()
+        }
+    }
+
+    private func flushFailureNotifications() {
+        failureNotificationFlushTask = nil
+        let titles = pendingFailureTitles
+        pendingFailureTitles.removeAll()
+        guard !titles.isEmpty, settings.settings.downloadNotificationsEnabled else { return }
+        DownloadNotificationPresenter.postFailed(titles: titles)
+    }
+
     private func cancelPendingNotifications() {
         notificationFlushTask?.cancel()
         notificationFlushTask = nil
         pendingNotificationTitles.removeAll()
+        failureNotificationFlushTask?.cancel()
+        failureNotificationFlushTask = nil
+        pendingFailureTitles.removeAll()
     }
 
     // MARK: - Waiters (async download callers)
@@ -1979,9 +2633,10 @@ final class DownloadManager: ObservableObject {
             transfers[index].progress = nil
             transfers[index].holdReason = nil
             transfers[index].hasResumeData = resumeDataExists(for: key)
+            transfers[index].nextRetryAt = nil
             transfers[index].message = transfers[index].hasResumeData
                 ? nil
-                : "暂停时未能保存续传数据，继续时会重新下载。"
+                : String(localized: "暂停时未能保存续传数据，继续时会重新下载。")
             transfers[index].updatedAt = Date()
             persistTransfers()
         }
@@ -2004,6 +2659,7 @@ final class DownloadManager: ObservableObject {
         if let index = transfers.firstIndex(where: { $0.id == key }) {
             transfers.remove(at: index)
         }
+        cancelScheduledRetry(for: key)
         lastProgressPersist[key] = nil
         queuedForWiFiIDs.remove(key)
         queuedForLowPowerIDs.remove(key)
@@ -2039,6 +2695,7 @@ final class DownloadManager: ObservableObject {
         queuedForLowPowerIDs.removeAll()
         ignoringTaskDescriptions.formUnion(cancelledTaskDescriptions)
         cancelAllBatches()
+        cancelAllScheduledRetries()
         restoreGeneration += 1
         lastProgressPersist.removeAll()
         cancelPendingNotifications()
@@ -2114,6 +2771,7 @@ final class DownloadManager: ObservableObject {
 /// affects the download itself.
 enum DownloadNotificationPresenter {
     private static let completionIdentifier = "com.roym.music.downloads.completed"
+    private static let failureIdentifier = "com.roym.music.downloads.failed"
 
     static func requestAuthorizationIfNeeded() {
         // `UNUserNotificationCenter.current()` requires a real app bundle.
@@ -2145,17 +2803,61 @@ enum DownloadNotificationPresenter {
         }
     }
 
+    /// Posts one coalesced notification for final download failures. It uses a
+    /// separate identifier from completions so the two never overwrite each
+    /// other, and the fixed identifier replaces an older failure notice.
+    static func postFailed(titles: [String]) {
+        guard Bundle.main.bundleIdentifier != nil, !titles.isEmpty else { return }
+        let center = UNUserNotificationCenter.current()
+        center.getNotificationSettings { settings in
+            switch settings.authorizationStatus {
+            case .authorized, .provisional, .ephemeral:
+                deliverFailed(titles: titles, to: center)
+            case .notDetermined:
+                center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
+                    guard granted else { return }
+                    deliverFailed(titles: titles, to: center)
+                }
+            case .denied:
+                break
+            @unknown default:
+                break
+            }
+        }
+    }
+
     private static func deliver(titles: [String], to center: UNUserNotificationCenter) {
         let content = UNMutableNotificationContent()
-        content.title = "下载完成"
+        content.title = String(localized: "下载完成")
         if titles.count == 1, let title = titles.first {
-            content.body = "《\(title)》已下载完成，可离线收听。"
+            content.body = String(localized: "《\(title)》已下载完成，可离线收听。")
         } else {
-            content.body = "《\(titles.first ?? "")》等 \(titles.count) 首歌曲已下载完成。"
+            content.body = String(
+                localized: "《\(titles.first ?? "")》等 \(titles.count) 首歌曲已下载完成。"
+            )
         }
         content.sound = .default
         let request = UNNotificationRequest(
             identifier: completionIdentifier,
+            content: content,
+            trigger: nil
+        )
+        center.add(request, withCompletionHandler: nil)
+    }
+
+    private static func deliverFailed(titles: [String], to center: UNUserNotificationCenter) {
+        let content = UNMutableNotificationContent()
+        content.title = String(localized: "下载失败")
+        if titles.count == 1, let title = titles.first {
+            content.body = String(localized: "《\(title)》下载失败，可前往下载列表重试。")
+        } else {
+            content.body = String(
+                localized: "《\(titles.first ?? "")》等 \(titles.count) 首歌曲下载失败，可前往下载列表重试。"
+            )
+        }
+        content.sound = .default
+        let request = UNNotificationRequest(
+            identifier: failureIdentifier,
             content: content,
             trigger: nil
         )

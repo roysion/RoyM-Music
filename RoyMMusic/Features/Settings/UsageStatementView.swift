@@ -107,14 +107,14 @@ struct UsageStatementView: View {
                 Image(systemName: icon)
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(settings.settings.accent.primary)
-                Text(title)
+                Text(AppLocalization.string(title))
                     .font(LXFont.title(18))
                     .foregroundStyle(LXPalette.textPrimary)
             }
 
             VStack(alignment: .leading, spacing: 10) {
                 ForEach(Array(paragraphs.enumerated()), id: \.offset) { _, paragraph in
-                    Text(paragraph)
+                    Text(AppLocalization.string(paragraph))
                         .font(LXFont.caption(12))
                         .foregroundStyle(LXPalette.textSecondary)
                         .lineSpacing(3)
@@ -136,6 +136,6 @@ struct UsageStatementView: View {
 
     private var appVersion: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
-        ?? "1.9.0"
+        ?? "2.0.0"
     }
 }

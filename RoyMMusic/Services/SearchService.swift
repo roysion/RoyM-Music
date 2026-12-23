@@ -122,10 +122,10 @@ enum SearchDurationFilter: String, CaseIterable, Identifiable, Hashable, Codable
 
     var title: String {
         switch self {
-        case .any: return "全部时长"
-        case .short: return "3 分钟以内"
-        case .medium: return "3–5 分钟"
-        case .long: return "5 分钟以上"
+        case .any: return String(localized: "全部时长")
+        case .short: return String(localized: "3 分钟以内")
+        case .medium: return String(localized: "3–5 分钟")
+        case .long: return String(localized: "5 分钟以上")
         }
     }
 
@@ -160,10 +160,10 @@ enum SearchQualityFilter: String, CaseIterable, Identifiable, Hashable, Codable,
 
     var title: String {
         switch self {
-        case .any: return "全部音质"
-        case .standard: return "标准及以上"
-        case .high: return "高品质及以上"
-        case .lossless: return "无损及以上"
+        case .any: return String(localized: "全部音质")
+        case .standard: return String(localized: "标准及以上")
+        case .high: return String(localized: "高品质及以上")
+        case .lossless: return String(localized: "无损及以上")
         case .hiRes: return "Hi-Res"
         }
     }
@@ -261,10 +261,10 @@ enum SearchGrouping: String, CaseIterable, Identifiable, Hashable, Codable, Send
 
     var title: String {
         switch self {
-        case .none: return "不分组"
-        case .artist: return "按歌手"
-        case .album: return "按专辑"
-        case .source: return "按音源"
+        case .none: return String(localized: "不分组")
+        case .artist: return String(localized: "按歌手")
+        case .album: return String(localized: "按专辑")
+        case .source: return String(localized: "按音源")
         }
     }
 }
@@ -298,7 +298,7 @@ struct SavedSearchFilter: Codable, Identifiable, Hashable, Sendable {
     var summary: String {
         var parts: [String] = []
         if filter.sourceID != nil {
-            parts.append("指定音源")
+            parts.append(String(localized: "指定音源"))
         }
         if filter.quality != .any {
             parts.append(filter.quality.title)
@@ -309,6 +309,6 @@ struct SavedSearchFilter: Codable, Identifiable, Hashable, Sendable {
         if grouping != .none {
             parts.append(grouping.title)
         }
-        return parts.isEmpty ? "无筛选条件" : parts.joined(separator: " · ")
+        return parts.isEmpty ? String(localized: "无筛选条件") : parts.joined(separator: " · ")
     }
 }

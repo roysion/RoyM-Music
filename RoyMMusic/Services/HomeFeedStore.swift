@@ -1,5 +1,6 @@
 import Foundation
 import Combine
+import os
 
 enum HomeFeedSectionStyle {
     case feed
@@ -55,7 +56,7 @@ final class HomeFeedStore: ObservableObject {
     @Published private(set) var errorMessage: String?
     @Published private(set) var lastUpdated: Date?
     @Published private(set) var isDemoFallback = false
-    @Published private(set) var dailyThemeTitle: String = "今日精选"
+    @Published private(set) var dailyThemeTitle: String = String(localized: "今日精选")
     /// Automatic category shelves. These are intentionally separate from
     /// `sections` so they never leak into `playbackTracks`.
     @Published private(set) var categoryShelves: [HomeFeedSection] = []
@@ -66,8 +67,19 @@ final class HomeFeedStore: ObservableObject {
     /// Category IDs whose full (~100 song) queue is currently being assembled.
     /// HomeView disables their cards and shows a subtle progress indicator.
     @Published private(set) var preparingCategoryQueueIDs: Set<String> = []
+    /// Chart-driven hot shelf. It is filled from a persisted `HomeChartSnapshot`
+    /// (TTL 30 minutes) and refreshed in the background; the hero and daily
+    /// sections never wait on chart loading.
+    @Published private(set) var chartShelf: HomeFeedSection?
+    /// Song identity -> chart rank for the current hot chart. HomeView uses it
+    /// to rank For You and to explain chart-backed recommendations.
+    @Published private(set) var chartRankByKey: [String: Int] = [:]
 
     private let demo = DemoLibrary.shared
+    private let performanceSignposter = OSSignposter(
+        subsystem: "com.roym.music",
+        category: "Home"
+    )
     private let refreshInterval: TimeInterval = 15 * 60
     private var lastSignature: String?
     private var lastDayKey: String?
@@ -80,7 +92,14 @@ final class HomeFeedStore: ObservableObject {
     private let categoryQueueLimitPerSource = 20
     private let categoryCacheLifetime: TimeInterval = 6 * 60 * 60
     private let categoryQueueCacheLifetime: TimeInterval = 6 * 60 * 60
-    private static let categoryShelfCacheFile = "home-category-shelves-v1.json"
+    private let chartSnapshotLifetime: TimeInterval = 30 * 60
+    private let chartShelfLimit = 10
+    /// Localized shelf titles are stored in this cache, so keep one file per
+    /// language. Switching the app language then cannot surface stale titles.
+    private static var categoryShelfCacheFile: String {
+        let identifier = Locale.current.identifier.replacingOccurrences(of: "/", with: "_")
+        return "home-category-shelves-v1-\(identifier).json"
+    }
 
     /// One cached automatic shelf. Kept separate from `HomeFeedSection` so the
     /// on-disk shape does not depend on UI-only enums.
@@ -110,6 +129,9 @@ final class HomeFeedStore: ObservableObject {
     private var cachedShelves: CachedCategoryShelves?
     private var didLoadShelfDiskCache = false
     private var categoryQueueCache: [String: CategoryQueueCacheEntry] = [:]
+    private var categoryQueueTasks: [String: Task<[Track]?, Never>] = [:]
+    private var categoryQueueTaskIDs: [String: UUID] = [:]
+    private var chartTask: Task<Void, Never>?
 
     private struct DailyTheme {
         let title: String
@@ -121,53 +143,53 @@ final class HomeFeedStore: ObservableObject {
 
     private static let dailyThemes: [DailyTheme] = [
         DailyTheme(
-            title: "流行热歌",
+            title: String(localized: "流行热歌"),
             hotQuery: "热门",
             newQuery: "新歌",
-            shelfTitle: "新歌速递",
-            shelfSubtitle: "正在流行的新声音"
+            shelfTitle: String(localized: "新歌速递"),
+            shelfSubtitle: String(localized: "正在流行的新声音")
         ),
         DailyTheme(
-            title: "经典回放",
+            title: String(localized: "经典回放"),
             hotQuery: "经典",
             newQuery: "老歌",
-            shelfTitle: "经典回味",
-            shelfSubtitle: "那些熟悉的旋律"
+            shelfTitle: String(localized: "经典回味"),
+            shelfSubtitle: String(localized: "那些熟悉的旋律")
         ),
         DailyTheme(
-            title: "民谣时光",
+            title: String(localized: "民谣时光"),
             hotQuery: "民谣",
             newQuery: "新歌",
-            shelfTitle: "新歌速递",
-            shelfSubtitle: "正在流行的新声音"
+            shelfTitle: String(localized: "新歌速递"),
+            shelfSubtitle: String(localized: "正在流行的新声音")
         ),
         DailyTheme(
-            title: "摇滚现场",
+            title: String(localized: "摇滚现场"),
             hotQuery: "摇滚",
             newQuery: "乐队",
-            shelfTitle: "乐队现场",
-            shelfSubtitle: "鼓点与失真吉他"
+            shelfTitle: String(localized: "乐队现场"),
+            shelfSubtitle: String(localized: "鼓点与失真吉他")
         ),
         DailyTheme(
-            title: "粤语金曲",
+            title: String(localized: "粤语金曲"),
             hotQuery: "粤语",
             newQuery: "经典",
-            shelfTitle: "粤语经典",
-            shelfSubtitle: "重温港乐黄金年代"
+            shelfTitle: String(localized: "粤语经典"),
+            shelfSubtitle: String(localized: "重温港乐黄金年代")
         ),
         DailyTheme(
-            title: "治愈轻听",
+            title: String(localized: "治愈轻听"),
             hotQuery: "治愈",
             newQuery: "轻音乐",
-            shelfTitle: "轻音乐",
-            shelfSubtitle: "放松一下耳朵"
+            shelfTitle: String(localized: "轻音乐"),
+            shelfSubtitle: String(localized: "放松一下耳朵")
         ),
         DailyTheme(
-            title: "都市节奏",
+            title: String(localized: "都市节奏"),
             hotQuery: "流行",
             newQuery: "新歌",
-            shelfTitle: "通勤新声",
-            shelfSubtitle: "路上听点新鲜的"
+            shelfTitle: String(localized: "通勤新声"),
+            shelfSubtitle: String(localized: "路上听点新鲜的")
         )
     ]
 
@@ -175,24 +197,24 @@ final class HomeFeedStore: ObservableObject {
     /// the first category only when the daily shelf is not already titled
     /// 轻音乐, so it is never duplicated.
     private static let categoryShelfDefinitions: [HomeCategory] = [
-        HomeCategory(id: "dj", title: "DJ", query: "DJ", subtitle: "节奏律动"),
-        HomeCategory(id: "car", title: "车载", query: "车载", subtitle: "路上听的动感旋律"),
-        HomeCategory(id: "slowshake", title: "慢摇", query: "慢摇", subtitle: "轻缓律动"),
-        HomeCategory(id: "cantonese", title: "粤语", query: "粤语", subtitle: "港乐经典"),
-        HomeCategory(id: "guofeng", title: "国风", query: "国风", subtitle: "东方韵味"),
-        HomeCategory(id: "western", title: "欧美", query: "欧美", subtitle: "欧美流行"),
-        HomeCategory(id: "healing", title: "治愈", query: "治愈", subtitle: "舒缓心情"),
-        HomeCategory(id: "nostalgia", title: "怀旧", query: "怀旧", subtitle: "旧时光的旋律"),
-        HomeCategory(id: "kids", title: "儿歌", query: "儿歌", subtitle: "童声童趣"),
-        HomeCategory(id: "travel", title: "旅行", query: "旅行", subtitle: "出发时的心情"),
-        HomeCategory(id: "romantic", title: "浪漫", query: "浪漫", subtitle: "甜蜜时刻")
+        HomeCategory(id: "dj", title: "DJ", query: "DJ", subtitle: String(localized: "节奏律动")),
+        HomeCategory(id: "car", title: String(localized: "车载"), query: "车载", subtitle: String(localized: "路上听的动感旋律")),
+        HomeCategory(id: "slowshake", title: String(localized: "慢摇"), query: "慢摇", subtitle: String(localized: "轻缓律动")),
+        HomeCategory(id: "cantonese", title: String(localized: "粤语"), query: "粤语", subtitle: String(localized: "港乐经典")),
+        HomeCategory(id: "guofeng", title: String(localized: "国风"), query: "国风", subtitle: String(localized: "东方韵味")),
+        HomeCategory(id: "western", title: String(localized: "欧美"), query: "欧美", subtitle: String(localized: "欧美流行")),
+        HomeCategory(id: "healing", title: String(localized: "治愈"), query: "治愈", subtitle: String(localized: "舒缓心情")),
+        HomeCategory(id: "nostalgia", title: String(localized: "怀旧"), query: "怀旧", subtitle: String(localized: "旧时光的旋律")),
+        HomeCategory(id: "kids", title: String(localized: "儿歌"), query: "儿歌", subtitle: String(localized: "童声童趣")),
+        HomeCategory(id: "travel", title: String(localized: "旅行"), query: "旅行", subtitle: String(localized: "出发时的心情")),
+        HomeCategory(id: "romantic", title: String(localized: "浪漫"), query: "浪漫", subtitle: String(localized: "甜蜜时刻"))
     ]
 
     private static let lightMusicCategory = HomeCategory(
         id: "light",
-        title: "轻音乐",
+        title: String(localized: "轻音乐"),
         query: "轻音乐",
-        subtitle: "放松一下耳朵"
+        subtitle: String(localized: "放松一下耳朵")
     )
 
     private static let categoriesByID: [String: HomeCategory] = {
@@ -263,6 +285,9 @@ final class HomeFeedStore: ObservableObject {
         categoryTask?.cancel()
         categoryTask = nil
         isLoadingCategories = false
+        chartTask?.cancel()
+        chartTask = nil
+        cancelCategoryQueueLoads()
         recommendationReasons = [:]
         let signature = registry.homeSourceSignature
         let dayKey = currentDayKey()
@@ -272,6 +297,7 @@ final class HomeFeedStore: ObservableObject {
             // hourly/disk cache is checked, so the home page never flashes
             // empty.
             categoryShelves = []
+            clearChartRecommendations()
         }
         let theme = currentTheme()
         isLoading = true
@@ -286,7 +312,7 @@ final class HomeFeedStore: ObservableObject {
             guard token == generation, !Task.isCancelled else { return }
             if registry.isBuiltinSourceEnabled {
                 applyDemoFallback(error: nil)
-                dailyThemeTitle = "内置示例"
+                dailyThemeTitle = String(localized: "内置示例")
             } else {
                 applyEmpty()
             }
@@ -345,11 +371,11 @@ final class HomeFeedStore: ObservableObject {
             dayKey: dayKey
         ) else {
             if registry.isBuiltinSourceEnabled {
-                applyDemoFallback(error: firstFailure.map { "线上推荐暂时不可用：\($0)" })
-                dailyThemeTitle = "内置示例"
+                applyDemoFallback(error: firstFailure.map { String(localized: "线上推荐暂时不可用：\($0)") })
+                dailyThemeTitle = String(localized: "内置示例")
             } else {
                 applyEmpty()
-                errorMessage = firstFailure ?? "当前音源没有返回推荐内容"
+                errorMessage = firstFailure ?? String(localized: "当前音源没有返回推荐内容")
             }
             lastSignature = signature
             lastDayKey = dayKey
@@ -374,8 +400,8 @@ final class HomeFeedStore: ObservableObject {
             sections.append(
                 HomeFeedSection(
                     id: "home-feed",
-                    title: "为你推荐",
-                    subtitle: "来自已启用音源 · \(theme.title)",
+                    title: String(localized: "为你推荐"),
+                    subtitle: String(localized: "来自已启用音源 · \(theme.title)"),
                     tracks: feedTracks,
                     style: .feed
                 )
@@ -436,12 +462,25 @@ final class HomeFeedStore: ObservableObject {
                 dayKey: dayKey
             )
         }
+
+        // Chart data is deliberately scheduled after the daily content and
+        // category shelves are published. It only reads the shared ChartStore
+        // cache or refreshes it in the background; failures keep the last good
+        // shelf (or hide it) without affecting the rest of the feed.
+        scheduleChartSnapshot(
+            registry: registry,
+            token: token,
+            signature: signature,
+            dayKey: dayKey
+        )
     }
 
     func reset() {
         generation += 1
         categoryTask?.cancel()
         categoryTask = nil
+        chartTask?.cancel()
+        chartTask = nil
         hero = nil
         heroSourceName = nil
         sections = []
@@ -451,11 +490,12 @@ final class HomeFeedStore: ObservableObject {
         isDemoFallback = false
         lastSignature = nil
         lastDayKey = nil
-        dailyThemeTitle = "今日精选"
+        dailyThemeTitle = String(localized: "今日精选")
         categoryShelves = []
         isLoadingCategories = false
         recommendationReasons = [:]
-        preparingCategoryQueueIDs = []
+        cancelCategoryQueueLoads()
+        clearChartRecommendations()
         cachedShelves = nil
         didLoadShelfDiskCache = true
         categoryQueueCache.removeAll()
@@ -525,6 +565,8 @@ final class HomeFeedStore: ObservableObject {
             }
         }
         guard !Task.isCancelled, token == generation else { return }
+        let interval = performanceSignposter.beginInterval("Category shelf load")
+        defer { performanceSignposter.endInterval("Category shelf load", interval) }
 
         // Exclude the currently visible daily hero / For You / new songs so an
         // automatic shelf does not repeat the main sections. Duplicate tracks
@@ -591,7 +633,7 @@ final class HomeFeedStore: ObservableObject {
                     HomeFeedSection(
                         id: "home-category-\(category.id)",
                         title: category.title,
-                        subtitle: "自动推荐 · \(category.subtitle)",
+                        subtitle: String(localized: "自动推荐 · \(category.subtitle)"),
                         tracks: picked,
                         style: .shelf,
                         categoryID: category.id
@@ -654,6 +696,7 @@ final class HomeFeedStore: ObservableObject {
               !cache.shelves.isEmpty else {
             return nil
         }
+        performanceSignposter.emitEvent("Category shelf cache hit")
         return cache.shelves.map { shelf in
             HomeFeedSection(
                 id: shelf.id,
@@ -722,6 +765,37 @@ final class HomeFeedStore: ObservableObject {
         seedTracks: [Track],
         registry: SourceRegistry
     ) async -> [Track]? {
+        await loadFullCategoryQueue(
+            categoryID: categoryID,
+            seedTracks: seedTracks,
+            registry: registry,
+            joinsInFlight: false
+        )
+    }
+
+    /// Full queue access for the dedicated category page. Unlike the card-tap
+    /// path this joins an already running request instead of returning nil, so
+    /// opening "查看全部" while the same queue is loading does not start another
+    /// 100-track fetch. A completed queue is returned from the memory cache.
+    func fullCategoryQueue(
+        for categoryID: String,
+        seedTracks: [Track],
+        registry: SourceRegistry
+    ) async -> [Track]? {
+        await loadFullCategoryQueue(
+            categoryID: categoryID,
+            seedTracks: seedTracks,
+            registry: registry,
+            joinsInFlight: true
+        )
+    }
+
+    private func loadFullCategoryQueue(
+        categoryID: String,
+        seedTracks: [Track],
+        registry: SourceRegistry,
+        joinsInFlight: Bool
+    ) async -> [Track]? {
         guard let category = Self.categoriesByID[categoryID] else { return nil }
         let signature = registry.homeSourceSignature
         let dayKey = currentDayKey()
@@ -731,39 +805,67 @@ final class HomeFeedStore: ObservableObject {
             signature: signature,
             dayKey: dayKey
         ) {
+            performanceSignposter.emitEvent("Category queue cache hit")
             return composeCategoryQueue(base: cached, seedTracks: seedTracks)
         }
 
-        guard !preparingCategoryQueueIDs.contains(categoryID) else { return nil }
-        preparingCategoryQueueIDs.insert(categoryID)
-        defer { preparingCategoryQueueIDs.remove(categoryID) }
-
-        let token = generation
-        let base = await buildFullCategoryQueue(
-            category: category,
-            registry: registry,
-            token: token
-        )
-        guard !Task.isCancelled else { return nil }
-
-        let signatureStillValid = registry.homeSourceSignature == signature
-        if token == generation,
-           signatureStillValid,
-           dayKey == currentDayKey(),
-           !base.isEmpty {
-            categoryQueueCache[categoryID] = CategoryQueueCacheEntry(
-                signature: signature,
-                dayKey: dayKey,
-                storedAt: Date(),
-                tracks: base
-            )
+        if let task = categoryQueueTasks[categoryID] {
+            // The tap path keeps its old behavior: a second tap during a load
+            // is ignored. The detail page joins the running request instead.
+            guard joinsInFlight else { return nil }
+            performanceSignposter.emitEvent("Category queue joined in-flight")
+            let base = await task.value
+            guard !task.isCancelled, !Task.isCancelled else { return nil }
+            return composeCategoryQueue(base: base ?? [], seedTracks: seedTracks)
         }
-        // If the sources changed while loading, only play what the user can
-        // still see (the shelf) rather than tracks from removed sources.
-        return composeCategoryQueue(
-            base: signatureStillValid ? base : [],
-            seedTracks: seedTracks
-        )
+
+        let taskID = UUID()
+        let token = generation
+        preparingCategoryQueueIDs.insert(categoryID)
+        let task = Task<[Track]?, Never> { [weak self] in
+            guard let self else { return nil }
+            let base = await self.buildFullCategoryQueue(
+                category: category,
+                registry: registry,
+                token: token,
+                seedTracks: seedTracks
+            )
+            guard !Task.isCancelled else { return nil }
+            let signatureStillValid = registry.homeSourceSignature == signature
+            if token == self.generation,
+               signatureStillValid,
+               dayKey == self.currentDayKey(),
+               !base.isEmpty {
+                self.categoryQueueCache[categoryID] = CategoryQueueCacheEntry(
+                    signature: signature,
+                    dayKey: dayKey,
+                    storedAt: Date(),
+                    tracks: base
+                )
+            }
+            return signatureStillValid ? base : []
+        }
+        categoryQueueTasks[categoryID] = task
+        categoryQueueTaskIDs[categoryID] = taskID
+        let base = await task.value
+        if categoryQueueTaskIDs[categoryID] == taskID {
+            categoryQueueTasks.removeValue(forKey: categoryID)
+            categoryQueueTaskIDs.removeValue(forKey: categoryID)
+            preparingCategoryQueueIDs.remove(categoryID)
+        }
+        guard !task.isCancelled, !Task.isCancelled else { return nil }
+        return composeCategoryQueue(base: base ?? [], seedTracks: seedTracks)
+    }
+
+    /// Invalidates in-flight full-queue loads when the sources change or the
+    /// store is reset. The memory cache is cleared separately by `reset()`.
+    private func cancelCategoryQueueLoads() {
+        for task in categoryQueueTasks.values {
+            task.cancel()
+        }
+        categoryQueueTasks.removeAll()
+        categoryQueueTaskIDs.removeAll()
+        preparingCategoryQueueIDs.removeAll()
     }
 
     private func cachedCategoryQueue(
@@ -784,11 +886,26 @@ final class HomeFeedStore: ObservableObject {
     private func buildFullCategoryQueue(
         category: HomeCategory,
         registry: SourceRegistry,
-        token: Int
+        token: Int,
+        seedTracks: [Track]
     ) async -> [Track] {
+        let interval = performanceSignposter.beginInterval("Category full queue load")
+        defer { performanceSignposter.endInterval("Category full queue load", interval) }
+
         var seen: Set<String> = []
         var result: [Track] = []
-        for query in Self.categoryQueueQueries(for: category.query) {
+        // The shelf already searched the primary category query, so reuse its
+        // tracks and try the related queries first. The primary query only runs
+        // again at the end when the target still is not filled.
+        for track in seedTracks where track.kind == .remote {
+            guard result.count < categoryQueueTarget else { break }
+            if seen.insert(track.identityKey).inserted {
+                result.append(track)
+            }
+        }
+        let queries = Self.categoryQueueQueries(for: category.query)
+        let orderedQueries = Array(queries.dropFirst()) + Array(queries.prefix(1))
+        for query in orderedQueries {
             guard result.count < categoryQueueTarget,
                   !Task.isCancelled,
                   token == generation else { break }
@@ -826,14 +943,109 @@ final class HomeFeedStore: ObservableObject {
         return result
     }
 
+    // MARK: - Chart recommendations
+
+    func chartRank(for track: Track) -> Int? {
+        chartRankByKey[track.identityKey]
+    }
+
+    /// Applies the shared chart snapshot immediately when one is cached, then
+    /// refreshes it in the background if it is missing or older than the home
+    /// TTL. The chart task runs after the category shelves so launch does not
+    /// fan out every search at the same time.
+    private func scheduleChartSnapshot(
+        registry: SourceRegistry,
+        token: Int,
+        signature: String,
+        dayKey: String
+    ) {
+        guard registry.onlineSourceCount > 0 else {
+            clearChartRecommendations()
+            return
+        }
+
+        let snapshot = ChartStore.shared.homeChartSnapshot(
+            registry: registry,
+            maxAge: chartSnapshotLifetime,
+            allowStale: true
+        )
+        if let snapshot {
+            applyChartSnapshot(snapshot, registry: registry)
+            let isFresh = snapshot.dayKey == dayKey
+                && Date().timeIntervalSince(snapshot.storedAt) < chartSnapshotLifetime
+            if isFresh {
+                performanceSignposter.emitEvent("Home chart snapshot hit")
+                return
+            }
+        }
+
+        chartTask = Task { [weak self] in
+            guard let self else { return }
+            if let categoryTask = self.categoryTask {
+                await categoryTask.value
+            }
+            guard !Task.isCancelled, token == self.generation else { return }
+            let refreshed = await ChartStore.shared.refreshHomeChartSnapshot(
+                registry: registry,
+                maxAge: self.chartSnapshotLifetime
+            )
+            guard !Task.isCancelled,
+                  token == self.generation,
+                  registry.homeSourceSignature == signature else { return }
+            if let refreshed {
+                self.applyChartSnapshot(refreshed, registry: registry)
+            }
+            self.chartTask = nil
+        }
+    }
+
+    private func applyChartSnapshot(
+        _ snapshot: HomeChartSnapshot,
+        registry: SourceRegistry
+    ) {
+        guard snapshot.category == .hot,
+              snapshot.signature == registry.homeSourceSignature else { return }
+
+        var seen: Set<String> = []
+        if let hero = hero {
+            seen.insert(hero.identityKey)
+        }
+        var tracks: [Track] = []
+        for entry in snapshot.entries where entry.track.kind == .remote {
+            guard tracks.count < chartShelfLimit else { break }
+            if seen.insert(entry.track.identityKey).inserted {
+                tracks.append(entry.track)
+            }
+        }
+        chartRankByKey = snapshot.rankByKey
+        guard !tracks.isEmpty else {
+            chartShelf = nil
+            return
+        }
+        let sourceTitle = snapshot.source?.title ?? String(localized: "聚合榜")
+        let fallbackNote = snapshot.isFallback ? String(localized: " · 聚合回退") : ""
+        chartShelf = HomeFeedSection(
+            id: "home-chart-hot",
+            title: String(localized: "热歌榜"),
+            subtitle: String(localized: "高信号热歌 · \(sourceTitle)\(fallbackNote)"),
+            tracks: tracks,
+            style: .shelf
+        )
+    }
+
+    private func clearChartRecommendations() {
+        chartShelf = nil
+        chartRankByKey = [:]
+    }
+
     private func applyDemoFallback(error: String?) {
         hero = demo.featured
         heroSourceName = SourceRegistry.builtinSourceName
         sections = [
             HomeFeedSection(
                 id: "home-demo",
-                title: "为你推荐",
-                subtitle: "来自内置示例音源",
+                title: String(localized: "为你推荐"),
+                subtitle: String(localized: "来自内置示例音源"),
                 tracks: demo.recommended,
                 style: .shelf
             )
@@ -842,6 +1054,7 @@ final class HomeFeedStore: ObservableObject {
         errorMessage = error
         categoryShelves = []
         isLoadingCategories = false
+        clearChartRecommendations()
         var reasons: [String: String] = [:]
         for track in demo.recommended where reasons[track.identityKey] == nil {
             reasons[track.identityKey] = "今日热门"
@@ -858,6 +1071,7 @@ final class HomeFeedStore: ObservableObject {
         categoryShelves = []
         isLoadingCategories = false
         recommendationReasons = [:]
+        clearChartRecommendations()
     }
 
     private func uniqueRemote(_ tracks: [Track]) -> [Track] {

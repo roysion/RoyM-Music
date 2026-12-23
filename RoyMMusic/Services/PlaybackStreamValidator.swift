@@ -17,7 +17,7 @@ enum PlaybackStreamError: LocalizedError, Sendable {
     var errorDescription: String? {
         switch self {
         case .unavailable(let detail):
-            return "播放地址不可用：\(detail)"
+            return String(localized: "播放地址不可用：\(detail)")
         }
     }
 }
@@ -58,21 +58,23 @@ final class PlaybackStreamValidator: @unchecked Sendable {
             var playable = (outcome.statusCode == 200 || outcome.statusCode == 206) && !outcome.data.isEmpty
             var detail: String
             if outcome.statusCode == 0 {
-                detail = "没有收到播放响应"
+                detail = String(localized: "没有收到播放响应")
             } else if outcome.data.isEmpty {
-                detail = "HTTP \(outcome.statusCode) · 响应为空"
+                detail = String(localized: "HTTP \(outcome.statusCode) · 响应为空")
             } else {
                 detail = "HTTP \(outcome.statusCode)"
             }
             if playable, lowerType.contains("text/html") {
                 playable = false
-                detail = "HTTP \(outcome.statusCode) · 返回 HTML 页面"
+                detail = String(localized: "HTTP \(outcome.statusCode) · 返回 HTML 页面")
             } else if playable, prefix.contains("<html") || prefix.contains("<!doctype html") {
                 playable = false
-                detail = "HTTP \(outcome.statusCode) · 返回 HTML 页面"
+                detail = String(localized: "HTTP \(outcome.statusCode) · 返回 HTML 页面")
             } else if playable, lowerType.contains("application/json") {
                 playable = false
-                detail = "HTTP \(outcome.statusCode) · 返回 JSON 而不是音频"
+                detail = String(
+                    localized: "HTTP \(outcome.statusCode) · 返回 JSON 而不是音频"
+                )
             }
 
             if playable {

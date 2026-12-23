@@ -120,9 +120,12 @@ struct PlaylistDetailView: View {
             Button("取消", role: .cancel) {}
             Button("保存") {
                 if library.renamePlaylist(id: playlistID, to: newName) {
-                    app.showToast("已重命名歌单")
+                    app.showToast(String(localized: "已重命名歌单"))
                 } else {
-                    app.showToast("请输入歌单名称", icon: "exclamationmark.triangle.fill")
+                    app.showToast(
+                        String(localized: "请输入歌单名称"),
+                        icon: "exclamationmark.triangle.fill"
+                    )
                 }
             }
             .disabled(newName.lxTrimmed.isEmpty)
@@ -135,7 +138,10 @@ struct PlaylistDetailView: View {
             Button("删除", role: .destructive) {
                 if let playlist {
                     library.deletePlaylist(id: playlist.id)
-                    app.showToast("已删除歌单「\(playlist.name)」", icon: "trash")
+                    app.showToast(
+                        String(localized: "已删除歌单「\(playlist.name)」"),
+                        icon: "trash"
+                    )
                 }
                 dismiss()
             }
@@ -200,7 +206,7 @@ struct PlaylistDetailView: View {
     }
 
     private func summary(for playlist: Playlist) -> String {
-        var parts = ["\(playlist.tracks.count) 首歌曲"]
+        var parts = [String(localized: "\(playlist.tracks.count) 首歌曲")]
         let total = playlist.tracks.compactMap { $0.duration }.reduce(0, +)
         if total > 0 {
             parts.append(total.lxSpokenDuration)
@@ -221,7 +227,10 @@ struct PlaylistDetailView: View {
                     context: playlist.tracks,
                     onRemoveFromPlaylist: {
                         library.remove(track, fromPlaylist: playlist.id)
-                        app.showToast("已从歌单移除《\(track.title)》", icon: "minus.circle")
+                        app.showToast(
+                            String(localized: "已从歌单移除《\(track.title)》"),
+                            icon: "minus.circle"
+                        )
                     }
                 )
                 if index < playlist.tracks.count - 1 {
@@ -272,7 +281,10 @@ struct PlaylistDetailView: View {
             contentType = .json
         }
         guard let data else {
-            app.showToast("导出失败：无法生成文件内容", icon: "exclamationmark.triangle.fill")
+            app.showToast(
+                String(localized: "导出失败：无法生成文件内容"),
+                icon: "exclamationmark.triangle.fill"
+            )
             return
         }
         Haptic.light()
@@ -285,7 +297,7 @@ struct PlaylistDetailView: View {
     private func safeExportName(_ name: String) -> String {
         let forbidden = CharacterSet(charactersIn: "/\\:*?\"<>|\n\r\t")
         let cleaned = name.components(separatedBy: forbidden).joined(separator: "-").lxTrimmed
-        let fallback = cleaned.isEmpty ? "歌单" : cleaned
+        let fallback = cleaned.isEmpty ? String(localized: "歌单") : cleaned
         return String(fallback.prefix(60))
     }
 
@@ -293,10 +305,16 @@ struct PlaylistDetailView: View {
         switch result {
         case .success(let url):
             Haptic.success()
-            app.showToast("已导出「\(url.lastPathComponent)」", icon: "square.and.arrow.up")
+            app.showToast(
+                String(localized: "已导出「\(url.lastPathComponent)」"),
+                icon: "square.and.arrow.up"
+            )
         case .failure(let error):
             if (error as NSError).code == NSUserCancelledError { return }
-            app.showToast("导出失败：\(error.localizedDescription)", icon: "exclamationmark.triangle.fill")
+            app.showToast(
+                String(localized: "导出失败：\(error.localizedDescription)"),
+                icon: "exclamationmark.triangle.fill"
+            )
         }
     }
 }

@@ -118,7 +118,11 @@ struct AddToPlaylistSheet: View {
         }
         .buttonStyle(.plain)
         .disabled(contains)
-        .accessibilityLabel(contains ? "已添加到 \(playlist.name)" : "添加到 \(playlist.name)")
+        .accessibilityLabel(
+            contains
+                ? String(localized: "已添加到 \(playlist.name)")
+                : String(localized: "添加到 \(playlist.name)")
+        )
     }
 
     private var newPlaylistField: some View {
@@ -165,12 +169,18 @@ struct AddToPlaylistSheet: View {
 
     private func createPlaylistAndAdd() {
         guard let playlist = library.createPlaylist(named: newPlaylistName) else {
-            app.showToast("请输入歌单名称", icon: "exclamationmark.triangle.fill")
+            app.showToast(
+                String(localized: "请输入歌单名称"),
+                icon: "exclamationmark.triangle.fill"
+            )
             return
         }
         library.add(track, toPlaylist: playlist.id)
         Haptic.success()
-        app.showToast("已创建歌单「\(playlist.name)」并添加歌曲", icon: "music.note.list")
+        app.showToast(
+            String(localized: "已创建歌单「\(playlist.name)」并添加歌曲"),
+            icon: "music.note.list"
+        )
         newPlaylistName = ""
     }
 }

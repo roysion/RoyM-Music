@@ -30,9 +30,9 @@ struct AddLXSourceView: View {
 
         var title: String {
             switch self {
-            case .url: return "从链接导入"
-            case .paste: return "粘贴脚本"
-            case .file: return "从文件导入"
+            case .url: return String(localized: "从链接导入")
+            case .paste: return String(localized: "粘贴脚本")
+            case .file: return String(localized: "从文件导入")
             }
         }
     }
@@ -402,7 +402,9 @@ struct AddLXSourceView: View {
                 .foregroundStyle(LXPalette.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
 
-            Text("v\(preview.metadata.version) · \(preview.metadata.author.isEmpty ? "未知作者" : preview.metadata.author)")
+            Text(
+                "v\(preview.metadata.version) · \(preview.metadata.author.isEmpty ? String(localized: "未知作者") : preview.metadata.author)"
+            )
                 .font(LXFont.caption(12, weight: .semibold))
                 .foregroundStyle(LXPalette.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -417,12 +419,12 @@ struct AddLXSourceView: View {
 
             FlowLayout(spacing: 6, lineSpacing: 6) {
                 CapsuleTag(
-                    text: "脚本大小 \(preview.scriptSizeLabel)",
+                    text: String(localized: "脚本大小 \(preview.scriptSizeLabel)"),
                     icon: "internaldrive",
                     tint: LXPalette.textSecondary
                 )
                 CapsuleTag(
-                    text: "\(preview.platforms.count) 个可用平台",
+                    text: String(localized: "\(preview.platforms.count) 个可用平台"),
                     icon: "square.stack.3d.up",
                     tint: preview.platforms.isEmpty ? LXPalette.warning : LXPalette.textSecondary
                 )
@@ -471,7 +473,7 @@ struct AddLXSourceView: View {
                             Image(systemName: "exclamationmark.triangle.fill")
                                 .font(.system(size: 10, weight: .semibold))
                                 .padding(.top, 1)
-                            Text(warning)
+                            Text(AppLocalization.string(warning))
                                 .font(LXFont.caption(11))
                                 .fixedSize(horizontal: false, vertical: true)
                         }
@@ -518,7 +520,11 @@ struct AddLXSourceView: View {
                 }
                 .accessibilityLabel("取消批量导入预览")
 
-                PrimaryButton(title: "确认导入 \(importableCount) 个", icon: "checkmark.circle", expand: true) {
+                PrimaryButton(
+                    title: String(localized: "确认导入 \(importableCount) 个"),
+                    icon: "checkmark.circle",
+                    expand: true
+                ) {
                     confirmBatchImport()
                 }
                 .disabled(importableCount == 0)
@@ -544,7 +550,9 @@ struct AddLXSourceView: View {
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 4)
                 CapsuleTag(
-                    text: entry.preview == nil ? "不可导入" : "可导入",
+                    text: entry.preview == nil
+                        ? String(localized: "不可导入")
+                        : String(localized: "可导入"),
                     icon: entry.preview == nil ? "xmark.circle.fill" : "checkmark.circle.fill",
                     tint: entry.preview == nil ? LXPalette.danger : LXPalette.success
                 )
@@ -553,7 +561,7 @@ struct AddLXSourceView: View {
             if let preview = entry.preview {
                 previewDetails(preview)
             } else {
-                Text(entry.errorMessage ?? "检查失败")
+                Text(AppLocalization.string(entry.errorMessage ?? "检查失败"))
                     .font(LXFont.caption(11))
                     .foregroundStyle(LXPalette.danger)
                     .fixedSize(horizontal: false, vertical: true)
@@ -602,7 +610,7 @@ struct AddLXSourceView: View {
                                 .foregroundStyle(LXPalette.textPrimary)
                                 .lineLimit(2)
                                 .fixedSize(horizontal: false, vertical: true)
-                            Text(row.detail)
+                            Text(AppLocalization.string(row.detail))
                                 .font(LXFont.caption(11))
                                 .foregroundStyle(LXPalette.textSecondary)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -610,7 +618,9 @@ struct AddLXSourceView: View {
                         Spacer(minLength: 0)
                     }
                     .accessibilityElement(children: .combine)
-                    .accessibilityLabel("\(row.label)：\(row.succeeded ? "成功" : "失败")，\(row.detail)")
+                    .accessibilityLabel(
+                        "\(row.label)：\(row.succeeded ? String(localized: "成功") : String(localized: "失败"))，\(row.detail)"
+                    )
                 }
             }
 
@@ -634,7 +644,7 @@ struct AddLXSourceView: View {
             HStack(spacing: 5) {
                 Image(systemName: icon)
                     .font(.system(size: 10, weight: .semibold))
-                Text(title)
+                Text(AppLocalization.string(title))
                     .font(LXFont.caption(11, weight: .semibold))
             }
             .foregroundStyle(LXPalette.textPrimary)
@@ -651,7 +661,7 @@ struct AddLXSourceView: View {
         HStack(spacing: 8) {
             ProgressView()
                 .tint(.white)
-            Text(text)
+            Text(AppLocalization.string(text))
                 .font(LXFont.body(15, weight: .semibold))
         }
         .foregroundStyle(.white)
@@ -667,7 +677,7 @@ struct AddLXSourceView: View {
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(LXPalette.warning)
                 .padding(.top, 1)
-            Text(message)
+            Text(AppLocalization.string(message))
                 .font(LXFont.caption(12))
                 .foregroundStyle(LXPalette.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -689,7 +699,7 @@ struct AddLXSourceView: View {
 
     private func pasteRemoteURL() {
         guard let text = UIPasteboard.general.string, !text.isBlank else {
-            validationError = "剪贴板里没有可用的链接。"
+            validationError = String(localized: "剪贴板里没有可用的链接。")
             return
         }
         remoteURL = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -699,7 +709,7 @@ struct AddLXSourceView: View {
 
     private func pasteFromClipboard() {
         guard let text = UIPasteboard.general.string, !text.isBlank else {
-            validationError = "剪贴板里没有可用的脚本内容。"
+            validationError = String(localized: "剪贴板里没有可用的脚本内容。")
             return
         }
         scriptText = text
@@ -716,7 +726,7 @@ struct AddLXSourceView: View {
               scheme == "http" || scheme == "https",
               let host = url.host,
               !host.isEmpty else {
-            validationError = "请输入有效的 http 或 https 链接。"
+            validationError = String(localized: "请输入有效的 http 或 https 链接。")
             return
         }
         Haptic.light()
@@ -739,7 +749,7 @@ struct AddLXSourceView: View {
         guard !isImporting else { return }
         let text = scriptText
         guard !text.lxTrimmed.isEmpty else {
-            validationError = "请先粘贴脚本内容。"
+            validationError = String(localized: "请先粘贴脚本内容。")
             return
         }
         Haptic.light()
@@ -751,7 +761,7 @@ struct AddLXSourceView: View {
             do {
                 let preview = try await lxSources.previewScript(
                     text: text,
-                    sourceLabel: importedFileName ?? "粘贴的脚本",
+                    sourceLabel: importedFileName ?? String(localized: "粘贴的脚本"),
                     sourceURL: nil,
                     fileName: importedFileName
                 )
@@ -778,7 +788,10 @@ struct AddLXSourceView: View {
                     sourceURL: preview.sourceURL
                 )
                 Haptic.success()
-                app.showToast("已导入 JS 音源「\(record.metadata.name)」", icon: "curlybraces")
+                app.showToast(
+                    String(localized: "已导入 JS 音源「\(record.metadata.name)」"),
+                    icon: "curlybraces"
+                )
                 dismiss()
             } catch {
                 pendingPreview = nil
@@ -819,7 +832,9 @@ struct AddLXSourceView: View {
             validationError = nil
             Haptic.light()
         } catch {
-            validationError = "读取脚本失败：\(error.localizedDescription)"
+            validationError = String(
+                localized: "读取脚本失败：\(error.localizedDescription)"
+            )
         }
     }
 
@@ -838,7 +853,9 @@ struct AddLXSourceView: View {
             }
             var collected: [BatchFilePreview] = []
             for (index, draft) in drafts.enumerated() {
-                batchProgressText = "正在检查 \(index + 1)/\(drafts.count)：\(draft.fileName)"
+                batchProgressText = String(
+                    localized: "正在检查 \(index + 1)/\(drafts.count)：\(draft.fileName)"
+                )
                 if let text = draft.text {
                     do {
                         let preview = try await lxSources.previewScript(
@@ -868,7 +885,7 @@ struct AddLXSourceView: View {
                         BatchFilePreview(
                             fileName: draft.fileName,
                             preview: nil,
-                            errorMessage: draft.readError ?? "读取脚本失败"
+                            errorMessage: draft.readError ?? String(localized: "读取脚本失败")
                         )
                     )
                 }
@@ -906,7 +923,9 @@ struct AddLXSourceView: View {
                                 BatchImportRow(
                                     label: entry.fileName,
                                     succeeded: true,
-                                    detail: "已导入「\(result.name ?? entry.fileName)」v\(result.version ?? "")"
+                                    detail: String(
+                                        localized: "已导入「\(result.name ?? entry.fileName)」v\(result.version ?? "")"
+                                    )
                                 )
                             )
                         } else {
@@ -914,7 +933,7 @@ struct AddLXSourceView: View {
                                 BatchImportRow(
                                     label: entry.fileName,
                                     succeeded: false,
-                                    detail: result.message ?? "导入失败"
+                                    detail: result.message ?? String(localized: "导入失败")
                                 )
                             )
                         }
@@ -923,7 +942,7 @@ struct AddLXSourceView: View {
                             BatchImportRow(
                                 label: entry.fileName,
                                 succeeded: false,
-                                detail: "导入结果缺失"
+                                detail: String(localized: "导入结果缺失")
                             )
                         )
                     }
@@ -933,7 +952,7 @@ struct AddLXSourceView: View {
                         BatchImportRow(
                             label: entry.fileName,
                             succeeded: false,
-                            detail: entry.errorMessage ?? "检查失败"
+                            detail: entry.errorMessage ?? String(localized: "检查失败")
                         )
                     )
                 }
@@ -947,8 +966,10 @@ struct AddLXSourceView: View {
                             label: result.label,
                             succeeded: result.succeeded,
                             detail: result.succeeded
-                                ? "已导入「\(result.name ?? result.label)」v\(result.version ?? "")"
-                                : (result.message ?? "导入失败")
+                                ? String(
+                                    localized: "已导入「\(result.name ?? result.label)」v\(result.version ?? "")"
+                                )
+                                : (result.message ?? String(localized: "导入失败"))
                         )
                     )
                 }
@@ -959,11 +980,14 @@ struct AddLXSourceView: View {
             let failureCount = rows.count - successCount
             if failureCount == 0 {
                 Haptic.success()
-                app.showToast("已导入 \(successCount) 个 JS 音源", icon: "curlybraces")
+                app.showToast(
+                    String(localized: "已导入 \(successCount) 个 JS 音源"),
+                    icon: "curlybraces"
+                )
             } else {
                 Haptic.warning()
                 app.showToast(
-                    "批量导入完成：成功 \(successCount) 个，失败 \(failureCount) 个",
+                    String(localized: "批量导入完成：成功 \(successCount) 个，失败 \(failureCount) 个"),
                     icon: "exclamationmark.triangle"
                 )
             }
@@ -990,7 +1014,9 @@ struct AddLXSourceView: View {
         switch result {
         case .failure(let error):
             if (error as NSError).code == NSUserCancelledError { return }
-            validationError = "无法选择文件：\(error.localizedDescription)"
+            validationError = String(
+                localized: "无法选择文件：\(error.localizedDescription)"
+            )
         case .success(let urls):
             guard !urls.isEmpty else { return }
             validationError = nil
@@ -1008,7 +1034,9 @@ struct AddLXSourceView: View {
                         return BatchFileDraft(
                             fileName: url.lastPathComponent,
                             text: nil,
-                            readError: "读取脚本失败：\(error.localizedDescription)"
+                            readError: String(
+                                localized: "读取脚本失败：\(error.localizedDescription)"
+                            )
                         )
                     }
                 }

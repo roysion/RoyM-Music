@@ -29,7 +29,7 @@ struct SourceDetailView: View {
             .scrollIndicators(.hidden)
             .background(Color.clear)
         }
-        .navigationTitle(source?.name ?? "音源")
+        .navigationTitle(Text(source?.name ?? String(localized: "音源")))
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar {
@@ -44,7 +44,10 @@ struct SourceDetailView: View {
                         Button {
                             UIPasteboard.general.string = source.prettyJSON
                             Haptic.success()
-                            app.showToast("已复制「\(source.name)」的 JSON 配置", icon: "doc.on.doc")
+                            app.showToast(
+                                String(localized: "已复制「\(source.name)」的 JSON 配置"),
+                                icon: "doc.on.doc"
+                            )
                         } label: {
                             Label("复制 JSON", systemImage: "doc.on.doc")
                         }
@@ -75,7 +78,10 @@ struct SourceDetailView: View {
             Button("删除", role: .destructive) {
                 if let source {
                     registry.delete(source.id)
-                    app.showToast("已删除音源「\(source.name)」", icon: "trash")
+                    app.showToast(
+                        String(localized: "已删除音源「\(source.name)」"),
+                        icon: "trash"
+                    )
                 }
                 dismiss()
             }
@@ -120,7 +126,9 @@ struct SourceDetailView: View {
                         .foregroundStyle(LXPalette.textTertiary)
                         .lineLimit(1)
 
-                    Text("v\(source.version) · \(source.author.isEmpty ? "未知作者" : source.author)")
+                    Text(
+                        "v\(source.version) · \(source.author.isEmpty ? String(localized: "未知作者") : source.author)"
+                    )
                         .font(LXFont.caption(12))
                         .foregroundStyle(LXPalette.textSecondary)
                         .lineLimit(1)
@@ -246,7 +254,11 @@ struct SourceDetailView: View {
                     Text("自动最优线路")
                         .font(LXFont.body(15, weight: .semibold))
                         .foregroundStyle(LXPalette.textPrimary)
-                    Text(registry.autoRoute ? "已开启。系统会优先使用实测延迟更低、近期没有失败的线路。" : "已关闭。将优先使用下方勾选的线路，失败时仍会自动回退。")
+                    Text(
+                        registry.autoRoute
+                            ? String(localized: "已开启。系统会优先使用实测延迟更低、近期没有失败的线路。")
+                            : String(localized: "已关闭。将优先使用下方勾选的线路，失败时仍会自动回退。")
+                    )
                         .font(LXFont.caption(11))
                         .foregroundStyle(LXPalette.textSecondary)
                         .lineSpacing(2)
@@ -272,7 +284,11 @@ struct SourceDetailView: View {
                             Image(systemName: "waveform.path.ecg")
                                 .font(.system(size: 11, weight: .semibold))
                         }
-                        Text(registry.isTesting ? "测速中…" : "测试全部线路")
+                        Text(
+                            registry.isTesting
+                                ? String(localized: "测速中…")
+                                : String(localized: "测试全部线路")
+                        )
                             .font(LXFont.caption(12, weight: .semibold))
                     }
                     .foregroundStyle(LXPalette.textPrimary)
@@ -372,7 +388,7 @@ struct SourceDetailView: View {
                 }
 
                 if let error = state.lastError {
-                    Text(error)
+                    Text(AppLocalization.string(error))
                         .font(LXFont.caption(10))
                         .foregroundStyle(LXPalette.danger)
                         .lineLimit(2)
@@ -396,7 +412,11 @@ struct SourceDetailView: View {
                 .buttonStyle(PressableButtonStyle(scale: 0.9))
                 .disabled(!canUse)
                 .opacity(canUse ? 1 : 0.4)
-                .accessibilityLabel(selected ? "当前优先线路 \(mirror.name)" : "设为优先线路 \(mirror.name)")
+                .accessibilityLabel(
+                    selected
+                        ? String(localized: "当前优先线路 \(mirror.name)")
+                        : String(localized: "设为优先线路 \(mirror.name)")
+                )
             }
         }
         .padding(14)
@@ -436,7 +456,7 @@ struct SourceDetailView: View {
                     label: "搜索",
                     method: endpoints.search.method ?? "GET",
                     path: endpoints.search.path,
-                    extra: "itemsPath: \(endpoints.search.itemsPath.isEmpty ? "根路径" : endpoints.search.itemsPath)"
+                    extra: "itemsPath: \(endpoints.search.itemsPath.isEmpty ? String(localized: "根路径") : endpoints.search.itemsPath)"
                 )
 
                 Divider().overlay(LXPalette.divider)
@@ -445,7 +465,9 @@ struct SourceDetailView: View {
                     label: "播放",
                     method: endpoints.stream.method ?? "GET",
                     path: endpoints.stream.path,
-                    extra: endpoints.stream.urlPath.isEmpty ? "响应：纯文本 URL" : "urlPath: \(endpoints.stream.urlPath)"
+                    extra: endpoints.stream.urlPath.isEmpty
+                        ? String(localized: "响应：纯文本 URL")
+                        : "urlPath: \(endpoints.stream.urlPath)"
                 )
 
                 Divider().overlay(LXPalette.divider)
@@ -455,7 +477,9 @@ struct SourceDetailView: View {
                         label: "歌词",
                         method: lyric.method ?? "GET",
                         path: lyric.path,
-                        extra: lyric.lyricPath.isEmpty ? "响应：纯文本 LRC" : "lyricPath: \(lyric.lyricPath)"
+                        extra: lyric.lyricPath.isEmpty
+                            ? String(localized: "响应：纯文本 LRC")
+                            : "lyricPath: \(lyric.lyricPath)"
                     )
                     Divider().overlay(LXPalette.divider)
                 } else {
@@ -507,7 +531,7 @@ struct SourceDetailView: View {
 
     private func endpointRow(label: String, method: String, path: String, extra: String) -> some View {
         HStack(alignment: .top, spacing: 10) {
-            Text(label)
+            Text(AppLocalization.string(label))
                 .font(LXFont.caption(11, weight: .semibold))
                 .foregroundStyle(LXPalette.textSecondary)
                 .frame(width: 34, alignment: .leading)
@@ -518,7 +542,7 @@ struct SourceDetailView: View {
                     .foregroundStyle(LXPalette.textPrimary)
                     .lineLimit(1)
                     .truncationMode(.middle)
-                Text(extra)
+                Text(AppLocalization.string(extra))
                     .font(LXFont.caption(10))
                     .foregroundStyle(LXPalette.textTertiary)
                     .lineLimit(1)
@@ -591,18 +615,18 @@ struct SourceDetailView: View {
     }
 
     private func healthOverview(_ summary: (reachable: Int, total: Int, average: Int?, checked: Bool)) -> String {
-        if summary.total == 0 { return "没有启用的线路" }
-        if !summary.checked { return "尚未测速" }
-        var text = "\(summary.reachable)/\(summary.total) 条可达"
+        if summary.total == 0 { return String(localized: "没有启用的线路") }
+        if !summary.checked { return String(localized: "尚未测速") }
+        var text = String(localized: "\(summary.reachable)/\(summary.total) 条可达")
         if let average = summary.average {
-            text += " · 平均 \(average) ms"
+            text += String(localized: " · 平均 \(average) ms")
         }
         return text
     }
 
     private func relativeTime(_ date: Date) -> String {
         let formatter = RelativeDateTimeFormatter()
-        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.locale = Locale.current
         formatter.unitsStyle = .short
         return formatter.localizedString(for: date, relativeTo: Date())
     }

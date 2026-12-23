@@ -7,9 +7,9 @@ enum MediaResolverError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .resourceMissing:
-            return "音频文件缺失，请重新构建应用或重新导入。"
+            return String(localized: "音频文件缺失，请重新构建应用或重新导入。")
         case .fileMissing:
-            return "本地音频文件已不存在，请重新导入。"
+            return String(localized: "本地音频文件已不存在，请重新导入。")
         }
     }
 }
@@ -41,7 +41,12 @@ final class MediaResolver {
             guard FileManager.default.fileExists(atPath: url.path) else {
                 throw MediaResolverError.fileMissing
             }
-            return ResolvedPlayback(url: url, quality: nil, sourceName: "本地音乐", headers: [:])
+            return ResolvedPlayback(
+                url: url,
+                quality: nil,
+                sourceName: String(localized: "本地音乐"),
+                headers: [:]
+            )
 
         case .downloaded:
             guard let resource = track.resource else { throw MediaResolverError.resourceMissing }
@@ -52,7 +57,7 @@ final class MediaResolver {
             return ResolvedPlayback(
                 url: url,
                 quality: track.qualities.first,
-                sourceName: "离线下载",
+                sourceName: String(localized: "离线下载"),
                 headers: [:]
             )
 
@@ -63,7 +68,7 @@ final class MediaResolver {
                     return ResolvedPlayback(
                         url: url,
                         quality: item.quality,
-                        sourceName: "离线下载",
+                        sourceName: String(localized: "离线下载"),
                         headers: [:]
                     )
                 }

@@ -13,10 +13,10 @@ enum AppTab: String, CaseIterable, Identifiable, Hashable {
 
     var title: String {
         switch self {
-        case .home: return "首页"
-        case .search: return "搜索"
-        case .library: return "音乐库"
-        case .sources: return "音源"
+        case .home: return String(localized: "首页")
+        case .search: return String(localized: "搜索")
+        case .library: return String(localized: "音乐库")
+        case .sources: return String(localized: "音源")
         }
     }
 
@@ -40,10 +40,10 @@ enum LibraryTab: String, CaseIterable, Identifiable, Hashable {
 
     var title: String {
         switch self {
-        case .playlists: return "歌单"
-        case .favorites: return "收藏"
-        case .recent: return "最近"
-        case .downloads: return "下载"
+        case .playlists: return String(localized: "LibraryTab.playlists")
+        case .favorites: return String(localized: "LibraryTab.favorites")
+        case .recent: return String(localized: "最近")
+        case .downloads: return String(localized: "LibraryTab.downloads")
         }
     }
 }
@@ -143,22 +143,28 @@ final class AppModel: ObservableObject {
 
     func startDownload(_ track: Track) {
         guard track.kind == .remote else {
-            showToast("内置与本地曲目已经离线可用", icon: "checkmark.circle.fill")
+            showToast(String(localized: "内置与本地曲目已经离线可用"), icon: "checkmark.circle.fill")
             return
         }
         if downloads.isDownloaded(track) {
-            showToast("《\(track.title)》已下载，可在音乐库的「下载」中查看", icon: "arrow.down.circle.fill")
+            showToast(
+                String(localized: "《\(track.title)》已下载，可在音乐库的「下载」中查看"),
+                icon: "arrow.down.circle.fill"
+            )
             return
         }
         if downloads.isDownloading(track) {
-            showToast("《\(track.title)》正在下载中", icon: "arrow.down.circle")
+            showToast(String(localized: "《\(track.title)》正在下载中"), icon: "arrow.down.circle")
             return
         }
         Task { [weak self] in
             guard let self else { return }
             do {
                 try await self.downloads.download(track)
-                self.showToast("《\(track.title)》下载完成", icon: "arrow.down.circle.fill")
+                self.showToast(
+                    String(localized: "《\(track.title)》下载完成"),
+                    icon: "arrow.down.circle.fill"
+                )
             } catch {
                 self.showToast(error.localizedDescription, icon: "exclamationmark.triangle.fill")
             }
@@ -168,7 +174,7 @@ final class AppModel: ObservableObject {
     func clearImageCache() {
         ImageCache.shared.clear()
         URLCache.shared.removeAllCachedResponses()
-        showToast("已清理图片与网络缓存", icon: "sparkles")
+        showToast(String(localized: "已清理图片与网络缓存"), icon: "sparkles")
     }
 
     func resetAllData() {
@@ -190,7 +196,7 @@ final class AppModel: ObservableObject {
         libraryTab = .playlists
         isPlayerPresented = false
         playlistPickerTrack = nil
-        showToast("已恢复初始状态", icon: "arrow.counterclockwise.circle.fill")
+        showToast(String(localized: "已恢复初始状态"), icon: "arrow.counterclockwise.circle.fill")
     }
 
     func showToast(_ message: String, icon: String = "checkmark.circle.fill") {

@@ -170,7 +170,7 @@ final class UpdateManager: ObservableObject {
                 downloadError = error.localizedDescription
             }
         } catch {
-            downloadError = "下载失败：\(error.localizedDescription)"
+            downloadError = String(localized: "下载失败：\(error.localizedDescription)")
         }
     }
 
@@ -285,9 +285,9 @@ private enum UpdateManagerError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .invalidResponse:
-            return "服务器返回了无效响应"
+            return String(localized: "服务器返回了无效响应")
         case .invalidIPA:
-            return "下载的文件不是有效的 IPA，请稍后重试"
+            return String(localized: "下载的文件不是有效的 IPA，请稍后重试")
         }
     }
 }

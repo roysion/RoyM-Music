@@ -9,9 +9,9 @@ enum LXPlatformSearchError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .invalidURL:
-            return "无法生成搜索地址"
+            return String(localized: "无法生成搜索地址")
         case .badStatus(let code):
-            return "平台搜索返回 HTTP \(code)"
+            return String(localized: "平台搜索返回 HTTP \(code)")
         case .invalidPayload(let message):
             return message
         case .service(let message):
@@ -111,7 +111,7 @@ enum LXPlatformSearch {
 
             var info: [String: Any] = [
                 "name": title,
-                "singer": artist.isEmpty ? "未知艺人" : artist,
+                "singer": artist.isEmpty ? String(localized: "未知艺人") : artist,
                 "albumName": album,
                 "albumId": albumID,
                 "source": LXPlatform.kw.rawValue,
@@ -132,7 +132,7 @@ enum LXPlatformSearch {
                 LXPlatformSearchItem(
                     songID: songID,
                     title: title,
-                    artist: artist.isEmpty ? "未知艺人" : artist,
+                    artist: artist.isEmpty ? String(localized: "未知艺人") : artist,
                     album: album,
                     duration: duration,
                     coverURL: cover,
@@ -256,7 +256,7 @@ enum LXPlatformSearch {
         request.setValue(Self.browserUserAgent, forHTTPHeaderField: "User-Agent")
         let json = try await performJSON(request)
         guard int(json["error_code"]) == 0, let data = json["data"] as? [String: Any] else {
-            throw LXPlatformSearchError.service(string(json["error_msg"]) ?? "酷狗搜索失败")
+            throw LXPlatformSearchError.service(string(json["error_msg"]) ?? String(localized: "酷狗搜索失败"))
         }
         let lists = (data["lists"] as? [Any]) ?? []
 
@@ -315,7 +315,7 @@ enum LXPlatformSearch {
             let image = string(raw["Image"])?.replacingOccurrences(of: "{size}", with: "400")
             var info: [String: Any] = [
                 "name": title,
-                "singer": artist.isEmpty ? "未知艺人" : artist,
+                "singer": artist.isEmpty ? String(localized: "未知艺人") : artist,
                 "albumName": album,
                 "albumId": albumID,
                 "source": LXPlatform.kg.rawValue,
@@ -336,7 +336,7 @@ enum LXPlatformSearch {
                 LXPlatformSearchItem(
                     songID: songID,
                     title: title,
-                    artist: artist.isEmpty ? "未知艺人" : artist,
+                    artist: artist.isEmpty ? String(localized: "未知艺人") : artist,
                     album: album,
                     duration: duration,
                     coverURL: image,
@@ -384,7 +384,7 @@ enum LXPlatformSearch {
         guard int(json["status"]) == 1,
               int(json["errcode"]) == 0,
               let data = json["data"] as? [String: Any] else {
-            throw LXPlatformSearchError.service(string(json["error"]) ?? "酷狗搜索失败")
+            throw LXPlatformSearchError.service(string(json["error"]) ?? String(localized: "酷狗搜索失败"))
         }
         let lists = (data["info"] as? [Any]) ?? []
 
@@ -441,7 +441,7 @@ enum LXPlatformSearch {
             }
             var info: [String: Any] = [
                 "name": title,
-                "singer": artist.isEmpty ? "未知艺人" : artist,
+                "singer": artist.isEmpty ? String(localized: "未知艺人") : artist,
                 "albumName": album,
                 "albumId": albumID,
                 "source": LXPlatform.kg.rawValue,
@@ -460,7 +460,7 @@ enum LXPlatformSearch {
                 LXPlatformSearchItem(
                     songID: audioID,
                     title: title,
-                    artist: artist.isEmpty ? "未知艺人" : artist,
+                    artist: artist.isEmpty ? String(localized: "未知艺人") : artist,
                     album: album,
                     duration: duration,
                     coverURL: cover,
@@ -510,7 +510,7 @@ enum LXPlatformSearch {
         ]
         let bodyData = try JSONSerialization.data(withJSONObject: body, options: [])
         guard let bodyText = String(data: bodyData, encoding: .utf8) else {
-            throw LXPlatformSearchError.invalidPayload("QQ音乐搜索请求编码失败")
+            throw LXPlatformSearchError.invalidPayload(String(localized: "QQ音乐搜索请求编码失败"))
         }
         let sign = zzcSign(bodyText)
         guard let url = makeURL("https://u.y.qq.com/cgi-bin/musics.fcg", [("sign", sign)]) else {
@@ -527,7 +527,7 @@ enum LXPlatformSearch {
               let node = json["music.search.SearchCgiService"] as? [String: Any],
               int(node["code"]) == 0,
               let data = node["data"] as? [String: Any] else {
-            throw LXPlatformSearchError.service(string(json["message"]) ?? "QQ音乐搜索失败")
+            throw LXPlatformSearchError.service(string(json["message"]) ?? String(localized: "QQ音乐搜索失败"))
         }
         let bodyNode = data["body"] as? [String: Any]
         let songs = bodyNode?["song"] as? [String: Any]
@@ -596,7 +596,7 @@ enum LXPlatformSearch {
             let (types, typeMap) = qualityPayloads(entries)
             var info: [String: Any] = [
                 "name": title,
-                "singer": artist.isEmpty ? "未知艺人" : artist,
+                "singer": artist.isEmpty ? String(localized: "未知艺人") : artist,
                 "albumName": albumName,
                 "albumId": albumMID,
                 "albumMid": albumMID,
@@ -619,7 +619,7 @@ enum LXPlatformSearch {
                 LXPlatformSearchItem(
                     songID: songID,
                     title: title,
-                    artist: artist.isEmpty ? "未知艺人" : artist,
+                    artist: artist.isEmpty ? String(localized: "未知艺人") : artist,
                     album: albumName,
                     duration: duration,
                     coverURL: cover,
@@ -687,7 +687,7 @@ enum LXPlatformSearch {
         )
         let json = try await performJSON(request)
         guard int(json["code"]) == 200 else {
-            throw LXPlatformSearchError.service(string(json["message"]) ?? "网易云搜索失败")
+            throw LXPlatformSearchError.service(string(json["message"]) ?? String(localized: "网易云搜索失败"))
         }
         let songs = (json["result"] as? [String: Any])?["songs"] as? [Any] ?? []
 
@@ -747,7 +747,7 @@ enum LXPlatformSearch {
             let (types, typeMap) = qualityPayloads(entries)
             var info: [String: Any] = [
                 "name": title,
-                "singer": artist.isEmpty ? "未知艺人" : artist,
+                "singer": artist.isEmpty ? String(localized: "未知艺人") : artist,
                 "albumName": albumName,
                 "albumId": albumID,
                 "source": LXPlatform.wy.rawValue,
@@ -765,7 +765,7 @@ enum LXPlatformSearch {
                 LXPlatformSearchItem(
                     songID: songID,
                     title: title,
-                    artist: artist.isEmpty ? "未知艺人" : artist,
+                    artist: artist.isEmpty ? String(localized: "未知艺人") : artist,
                     album: albumName,
                     duration: duration > 0 ? duration : nil,
                     coverURL: cover,
@@ -779,12 +779,12 @@ enum LXPlatformSearch {
     private static func weapi(_ object: [String: Any]) throws -> (params: String, encSecKey: String) {
         guard let data = try? JSONSerialization.data(withJSONObject: object, options: []),
               let text = String(data: data, encoding: .utf8) else {
-            throw LXPlatformSearchError.invalidPayload("网易云搜索请求编码失败")
+            throw LXPlatformSearchError.invalidPayload(String(localized: "网易云搜索请求编码失败"))
         }
         let fixedKey = Data("0CoJUm6Qyw8W8jud".utf8)
         let fixedIV = Data("0102030405060708".utf8)
         guard let first = LXCrypto.aesEncrypt(Data(text.utf8), key: fixedKey, iv: fixedIV, mode: .cbc) else {
-            throw LXPlatformSearchError.service("网易云搜索加密失败")
+            throw LXPlatformSearchError.service(String(localized: "网易云搜索加密失败"))
         }
         let secret = randomBase62(16)
         guard let second = LXCrypto.aesEncrypt(
@@ -793,7 +793,7 @@ enum LXPlatformSearch {
             iv: fixedIV,
             mode: .cbc
         ) else {
-            throw LXPlatformSearchError.service("网易云搜索加密失败")
+            throw LXPlatformSearchError.service(String(localized: "网易云搜索加密失败"))
         }
         guard let encryptedKey = LXCrypto.rawRSA(
             input: Data(String(secret.reversed()).utf8),
@@ -801,7 +801,7 @@ enum LXPlatformSearch {
             exponent: 65_537,
             outputCount: 128
         ) else {
-            throw LXPlatformSearchError.service("网易云搜索加密失败")
+            throw LXPlatformSearchError.service(String(localized: "网易云搜索加密失败"))
         }
         return (
             params: second.base64EncodedString(),
@@ -851,7 +851,7 @@ enum LXPlatformSearch {
         )
         let json = try await performJSON(request)
         guard string(json["code"]) == "000000" else {
-            throw LXPlatformSearchError.service(string(json["info"]) ?? "咪咕搜索失败")
+            throw LXPlatformSearchError.service(string(json["info"]) ?? String(localized: "咪咕搜索失败"))
         }
         let resultData = json["songResultData"] as? [String: Any]
         let groups = resultData?["resultList"] as? [Any] ?? []
@@ -909,7 +909,7 @@ enum LXPlatformSearch {
                 let (types, typeMap) = qualityPayloads(entries)
                 var info: [String: Any] = [
                     "name": title,
-                    "singer": artist.isEmpty ? "未知艺人" : artist,
+                    "singer": artist.isEmpty ? String(localized: "未知艺人") : artist,
                     "albumName": album,
                     "albumId": albumID,
                     "source": LXPlatform.mg.rawValue,
@@ -931,7 +931,7 @@ enum LXPlatformSearch {
                     LXPlatformSearchItem(
                         songID: songID,
                         title: title,
-                        artist: artist.isEmpty ? "未知艺人" : artist,
+                        artist: artist.isEmpty ? String(localized: "未知艺人") : artist,
                         album: album,
                         duration: duration,
                         coverURL: cover,
@@ -963,20 +963,20 @@ enum LXPlatformSearch {
     private static func performJSON(_ request: URLRequest) async throws -> [String: Any] {
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse else {
-            throw LXPlatformSearchError.invalidPayload("搜索服务没有返回有效响应")
+            throw LXPlatformSearchError.invalidPayload(String(localized: "搜索服务没有返回有效响应"))
         }
         guard (200..<300).contains(http.statusCode) else {
             throw LXPlatformSearchError.badStatus(http.statusCode)
         }
         do {
             guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-                throw LXPlatformSearchError.invalidPayload("搜索服务返回的不是 JSON 对象")
+                throw LXPlatformSearchError.invalidPayload(String(localized: "搜索服务返回的不是 JSON 对象"))
             }
             return object
         } catch let error as LXPlatformSearchError {
             throw error
         } catch {
-            throw LXPlatformSearchError.invalidPayload("搜索服务返回了无法解析的数据")
+            throw LXPlatformSearchError.invalidPayload(String(localized: "搜索服务返回了无法解析的数据"))
         }
     }
 
@@ -984,7 +984,7 @@ enum LXPlatformSearch {
         guard JSONSerialization.isValidJSONObject(info),
               let data = try? JSONSerialization.data(withJSONObject: info, options: []),
               let string = String(data: data, encoding: .utf8) else {
-            throw LXPlatformSearchError.invalidPayload("歌曲信息编码失败")
+            throw LXPlatformSearchError.invalidPayload(String(localized: "歌曲信息编码失败"))
         }
         return string
     }

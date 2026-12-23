@@ -539,9 +539,9 @@ struct LyricsPane: View {
 
     private var emptyMessage: String {
         if settings.settings.useOnlineLyrics {
-            return "已尝试音源自带歌词和在线歌词库，暂未找到这首歌的歌词。"
+            return String(localized: "已尝试音源自带歌词和在线歌词库，暂未找到这首歌的歌词。")
         }
-        return "当前音源未提供歌词，在线歌词已在设置中关闭。"
+        return String(localized: "当前音源未提供歌词，在线歌词已在设置中关闭。")
     }
 
     private func lyricsView(_ lyrics: ParsedLyrics) -> some View {

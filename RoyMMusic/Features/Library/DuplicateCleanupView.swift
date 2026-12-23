@@ -225,31 +225,45 @@ struct DuplicateCleanupView: View {
     private func reportSummary(_ report: DuplicateMergeReport) -> String {
         var parts: [String] = []
         if report.groupCount > 0 {
-            parts.append("已处理 \(report.changedGroups)/\(report.groupCount) 组")
+            parts.append(
+                String(localized: "已处理 \(report.changedGroups)/\(report.groupCount) 组")
+            )
         }
         if report.localRecordsRemoved > 0 {
-            parts.append("合并本地记录 \(report.localRecordsRemoved) 条")
+            parts.append(String(localized: "合并本地记录 \(report.localRecordsRemoved) 条"))
         }
         if report.archivedFiles > 0 {
-            parts.append("归档本地文件 \(report.archivedFiles) 个（\(report.archivedBytes.lxByteCount)）")
+            parts.append(
+                String(
+                    localized: "归档本地文件 \(report.archivedFiles) 个（\(report.archivedBytes.lxByteCount)）"
+                )
+            )
         }
         if report.missingLocalFiles > 0 {
-            parts.append("移除缺失文件的记录 \(report.missingLocalFiles) 条")
+            parts.append(
+                String(localized: "移除缺失文件的记录 \(report.missingLocalFiles) 条")
+            )
         }
         if report.favoriteDuplicatesRemoved > 0 {
-            parts.append("移除收藏重复 \(report.favoriteDuplicatesRemoved) 条")
+            parts.append(
+                String(localized: "移除收藏重复 \(report.favoriteDuplicatesRemoved) 条")
+            )
         }
         if report.playlistDuplicatesRemoved > 0 {
-            parts.append("移除歌单重复 \(report.playlistDuplicatesRemoved) 条")
+            parts.append(
+                String(localized: "移除歌单重复 \(report.playlistDuplicatesRemoved) 条")
+            )
         }
         if report.referencesUpdated > 0 {
-            parts.append("更新引用信息 \(report.referencesUpdated) 处")
+            parts.append(String(localized: "更新引用信息 \(report.referencesUpdated) 处"))
         }
         if !report.failures.isEmpty {
-            parts.append("失败 \(report.failures.count) 项")
+            parts.append(String(localized: "失败 \(report.failures.count) 项"))
         }
         if !report.hasChanges {
-            parts.append("没有可自动合并的变化；仍存在的重复可能来自下载列表，请在下载管理中处理。")
+            parts.append(
+                String(localized: "没有可自动合并的变化；仍存在的重复可能来自下载列表，请在下载管理中处理。")
+            )
         }
         return parts.joined(separator: " · ")
     }
@@ -265,11 +279,11 @@ struct DuplicateCleanupView: View {
         if outcome.hasChanges {
             Haptic.success()
             app.showToast(
-                "已合并 \(outcome.changedGroups) 组重复歌曲，本地文件已归档保留",
+                String(localized: "已合并 \(outcome.changedGroups) 组重复歌曲，本地文件已归档保留"),
                 icon: "square.on.square"
             )
         } else {
-            app.showToast("没有可自动合并的变化", icon: "info.circle")
+            app.showToast(String(localized: "没有可自动合并的变化"), icon: "info.circle")
         }
     }
 }

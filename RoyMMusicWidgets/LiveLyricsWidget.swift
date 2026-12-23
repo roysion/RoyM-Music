@@ -239,7 +239,11 @@ struct LiveBrandBadge: View {
             RoundedRectangle(cornerRadius: size * 0.30, style: .continuous)
                 .strokeBorder(Color.white.opacity(0.12), lineWidth: 0.5)
         }
-        .accessibilityLabel(artworkImage == nil ? "RoyM音乐默认封面" : "当前歌曲封面")
+        .accessibilityLabel(
+            artworkImage == nil
+                ? String(localized: "RoyM音乐默认封面")
+                : String(localized: "当前歌曲封面")
+        )
     }
 }
 

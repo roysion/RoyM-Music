@@ -64,9 +64,9 @@ struct StorageManagementView: View {
             }
         } message: {
             if let entry = pendingDeletion {
-                Text(entry.kindLabel == "已下载"
-                    ? "将删除《\(entry.track.title)》的离线音频文件。收藏和歌单引用不会被移除，之后可能需要重新下载。"
-                    : "将删除《\(entry.track.title)》的本地音频文件，并从收藏、历史和歌单中移除这首歌。此操作不可恢复。")
+                Text(entry.kindLabel == String(localized: "已下载")
+                    ? String(localized: "将删除《\(entry.track.title)》的离线音频文件。收藏和歌单引用不会被移除，之后可能需要重新下载。")
+                    : String(localized: "将删除《\(entry.track.title)》的本地音频文件，并从收藏、历史和歌单中移除这首歌。此操作不可恢复。"))
             }
         }
         .confirmationDialog(
@@ -207,17 +207,17 @@ struct StorageManagementView: View {
             HStack(alignment: .top, spacing: 8) {
                 statColumn(
                     title: "离线下载",
-                    value: "\(downloads.items.count) 首",
+                    value: String(localized: "\(downloads.items.count) 首"),
                     detail: downloadBytes.lxByteCount
                 )
                 statColumn(
                     title: "本地音乐",
-                    value: "\(library.localTracks.count) 首",
+                    value: String(localized: "\(library.localTracks.count) 首"),
                     detail: localBytes.lxByteCount
                 )
                 statColumn(
                     title: "待处理任务",
-                    value: "\(downloads.transfers.count) 个",
+                    value: String(localized: "\(downloads.transfers.count) 个"),
                     detail: "进行中 / 暂停 / 失败"
                 )
             }
@@ -241,15 +241,15 @@ struct StorageManagementView: View {
 
     private func statColumn(title: String, value: String, detail: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(value)
+            Text(AppLocalization.string(value))
                 .font(LXFont.body(15, weight: .semibold))
                 .foregroundStyle(LXPalette.textPrimary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
-            Text(title)
+            Text(AppLocalization.string(title))
                 .font(LXFont.caption(11))
                 .foregroundStyle(LXPalette.textSecondary)
-            Text(detail)
+            Text(AppLocalization.string(detail))
                 .font(LXFont.caption(10))
                 .foregroundStyle(LXPalette.textTertiary)
                 .lineLimit(1)
@@ -265,9 +265,13 @@ struct StorageManagementView: View {
                     Text("最大文件")
                         .font(LXFont.title(18))
                         .foregroundStyle(LXPalette.textPrimary)
-                    Text(entries.count > largestFileLimit && !showAllEntries
-                        ? "按文件大小显示前 \(largestFileLimit) 个（共 \(entries.count) 个文件）"
-                        : "共 \(entries.count) 个文件，按大小排序")
+                    Text(
+                        entries.count > largestFileLimit && !showAllEntries
+                            ? String(
+                                localized: "按文件大小显示前 \(largestFileLimit) 个（共 \(entries.count) 个文件）"
+                            )
+                            : String(localized: "共 \(entries.count) 个文件，按大小排序")
+                    )
                         .font(LXFont.caption(11))
                         .foregroundStyle(LXPalette.textTertiary)
                 }
@@ -299,7 +303,11 @@ struct StorageManagementView: View {
                         }
                     } label: {
                         HStack(spacing: 4) {
-                            Text(showAllEntries ? "只显示最大的 \(largestFileLimit) 个" : "显示全部 \(entries.count) 个文件")
+                            Text(
+                                showAllEntries
+                                    ? String(localized: "只显示最大的 \(largestFileLimit) 个")
+                                    : String(localized: "显示全部 \(entries.count) 个文件")
+                            )
                                 .font(LXFont.caption(12, weight: .semibold))
                             Image(systemName: showAllEntries ? "chevron.up" : "chevron.down")
                                 .font(.system(size: 9, weight: .bold))
@@ -309,7 +317,11 @@ struct StorageManagementView: View {
                         .padding(.vertical, 8)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(showAllEntries ? "只显示最大的文件" : "显示全部文件")
+                .accessibilityLabel(
+                    showAllEntries
+                        ? String(localized: "只显示最大的文件")
+                        : String(localized: "显示全部文件")
+                )
                 }
             }
         }
@@ -327,11 +339,15 @@ struct StorageManagementView: View {
                     .font(LXFont.body(14, weight: .semibold))
                     .foregroundStyle(LXPalette.textPrimary)
                     .lineLimit(1)
-                Text("\(entry.track.artist) · \(entry.kindLabel)")
+                Text("\(entry.track.artist) · \(AppLocalization.string(entry.kindLabel))")
                     .font(LXFont.caption(11))
                     .foregroundStyle(LXPalette.textSecondary)
                     .lineLimit(1)
-                Text(entry.exists ? entry.size.lxByteCount : "文件缺失")
+                Text(
+                    entry.exists
+                        ? entry.size.lxByteCount
+                        : String(localized: "文件缺失")
+                )
                     .font(LXFont.caption(10))
                     .foregroundStyle(entry.exists ? LXPalette.textTertiary : LXPalette.warning)
             }
@@ -361,9 +377,13 @@ struct StorageManagementView: View {
                     Text("清理失效文件")
                         .font(LXFont.body(15, weight: .semibold))
                         .foregroundStyle(LXPalette.textPrimary)
-                    Text(preview.isEmpty
-                        ? "没有发现不再被引用的文件或失效续传数据。"
-                        : "发现 \(preview.totalCount) 个可清理文件，约 \(preview.totalBytes.lxByteCount)")
+                    Text(
+                        preview.isEmpty
+                            ? String(localized: "没有发现不再被引用的文件或失效续传数据。")
+                            : String(
+                                localized: "发现 \(preview.totalCount) 个可清理文件，约 \(preview.totalBytes.lxByteCount)"
+                            )
+                    )
                         .font(LXFont.caption(12))
                         .foregroundStyle(LXPalette.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -384,7 +404,11 @@ struct StorageManagementView: View {
                 HStack(spacing: 7) {
                     Image(systemName: "sparkles")
                         .font(.system(size: 12, weight: .bold))
-                    Text(preview.isEmpty ? "没有可清理的文件" : "清理失效文件")
+                    Text(
+                        preview.isEmpty
+                            ? String(localized: "没有可清理的文件")
+                            : String(localized: "清理失效文件")
+                    )
                         .font(LXFont.body(14, weight: .semibold))
                 }
                 .foregroundStyle(LXPalette.textPrimary)
@@ -404,9 +428,13 @@ struct StorageManagementView: View {
                     Image(systemName: "checkmark.circle.fill")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(LXPalette.success)
-                    Text(lastCleanup.isEmpty
-                        ? "没有需要清理的文件。"
-                        : "已清理 \(lastCleanup.totalCount) 个文件，释放约 \(lastCleanup.totalBytes.lxByteCount)。")
+                    Text(
+                        lastCleanup.isEmpty
+                            ? String(localized: "没有需要清理的文件。")
+                            : String(
+                                localized: "已清理 \(lastCleanup.totalCount) 个文件，释放约 \(lastCleanup.totalBytes.lxByteCount)。"
+                            )
+                    )
                         .font(LXFont.caption(11))
                         .foregroundStyle(LXPalette.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -428,7 +456,9 @@ struct StorageManagementView: View {
                 .fixedSize(horizontal: false, vertical: true)
 
             destructiveButton(
-                title: "清空全部下载（\(downloads.items.count) 首，\(downloadBytes.lxByteCount)）",
+                title: String(
+                    localized: "清空全部下载（\(downloads.items.count) 首，\(downloadBytes.lxByteCount)）"
+                ),
                 icon: "arrow.down.circle",
                 disabled: downloads.items.isEmpty && downloads.transfers.isEmpty
             ) {
@@ -436,7 +466,9 @@ struct StorageManagementView: View {
             }
 
             destructiveButton(
-                title: "清空全部本地音乐（\(library.localTracks.count) 首，\(localBytes.lxByteCount)）",
+                title: String(
+                    localized: "清空全部本地音乐（\(library.localTracks.count) 首，\(localBytes.lxByteCount)）"
+                ),
                 icon: "folder",
                 disabled: library.localTracks.isEmpty
             ) {
@@ -460,7 +492,7 @@ struct StorageManagementView: View {
             HStack(spacing: 8) {
                 Image(systemName: icon)
                     .font(.system(size: 12, weight: .semibold))
-                Text(title)
+                Text(AppLocalization.string(title))
                     .font(LXFont.caption(12, weight: .semibold))
                     .lineLimit(2)
                 Spacer(minLength: 4)
@@ -481,25 +513,29 @@ struct StorageManagementView: View {
         }
         .buttonStyle(.plain)
         .disabled(disabled)
-        .accessibilityLabel(title)
+        .accessibilityLabel(Text(AppLocalization.string(title)))
     }
 
     // MARK: - Actions
 
     private var clearAllTitle: String {
         switch pendingClearAll {
-        case .downloads: return "清空全部下载？"
-        case .local: return "清空全部本地音乐？"
-        case .none: return "清空？"
+        case .downloads: return String(localized: "清空全部下载？")
+        case .local: return String(localized: "清空全部本地音乐？")
+        case .none: return String(localized: "清空？")
         }
     }
 
     private var clearAllMessage: String {
         switch pendingClearAll {
         case .downloads:
-            return "将删除全部离线音频、停止进行中的下载并清除续传数据；收藏和歌单引用会保留，但对应歌曲将无法离线播放。"
+            return String(
+                localized: "将删除全部离线音频、停止进行中的下载并清除续传数据；收藏和歌单引用会保留，但对应歌曲将无法离线播放。"
+            )
         case .local:
-            return "将删除全部本地音频文件，并从收藏、历史和歌单中移除这些本地歌曲。已下载的在线歌曲不受影响。"
+            return String(
+                localized: "将删除全部本地音频文件，并从收藏、历史和歌单中移除这些本地歌曲。已下载的在线歌曲不受影响。"
+            )
         case .none:
             return ""
         }
@@ -509,10 +545,16 @@ struct StorageManagementView: View {
         switch entry.source {
         case .download(let item):
             downloads.delete(item)
-            app.showToast("已删除《\(entry.track.title)》的离线文件", icon: "trash")
+            app.showToast(
+                String(localized: "已删除《\(entry.track.title)》的离线文件"),
+                icon: "trash"
+            )
         case .local(let track):
             library.deleteLocalTrack(track)
-            app.showToast("已删除《\(entry.track.title)》的本地文件", icon: "trash")
+            app.showToast(
+                String(localized: "已删除《\(entry.track.title)》的本地文件"),
+                icon: "trash"
+            )
         }
     }
 
@@ -520,10 +562,10 @@ struct StorageManagementView: View {
         switch scope {
         case .downloads:
             downloads.clearAllDownloads()
-            app.showToast("已清空全部下载", icon: "trash")
+            app.showToast(String(localized: "已清空全部下载"), icon: "trash")
         case .local:
             library.deleteAllLocalTracks()
-            app.showToast("已清空全部本地音乐", icon: "trash")
+            app.showToast(String(localized: "已清空全部本地音乐"), icon: "trash")
         }
     }
 
@@ -534,10 +576,15 @@ struct StorageManagementView: View {
         let summary = downloadSummary + localSummary
         lastCleanup = summary
         if summary.isEmpty {
-            app.showToast("没有可清理的文件", icon: "sparkles")
+            app.showToast(String(localized: "没有可清理的文件"), icon: "sparkles")
         } else {
             Haptic.success()
-            app.showToast("已清理 \(summary.totalCount) 个文件，释放 \(summary.totalBytes.lxByteCount)", icon: "sparkles")
+            app.showToast(
+                String(
+                    localized: "已清理 \(summary.totalCount) 个文件，释放 \(summary.totalBytes.lxByteCount)"
+                ),
+                icon: "sparkles"
+            )
         }
     }
 }
@@ -561,8 +608,8 @@ private struct StorageEntry: Identifiable {
 
     var kindLabel: String {
         switch source {
-        case .download: return "已下载"
-        case .local: return "本地音乐"
+        case .download: return String(localized: "已下载")
+        case .local: return String(localized: "本地音乐")
         }
     }
 

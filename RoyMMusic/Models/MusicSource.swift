@@ -277,7 +277,8 @@ struct SourceMirror: Identifiable, Codable, Hashable, Sendable {
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        name = try container.decodeIfPresent(String.self, forKey: .name) ?? "线路"
+        name = try container.decodeIfPresent(String.self, forKey: .name)
+            ?? String(localized: "线路")
         baseURL = try container.decode(String.self, forKey: .baseURL)
         enabled = try container.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
     }
@@ -364,7 +365,9 @@ extension MusicSourceConfig {
     /// method casing, empty names) and returns a canonical copy.
     func validated() throws -> MusicSourceConfig {
         guard schemaVersion == 1 else {
-            throw SourceValidationError.invalid("不支持的配置版本 \(schemaVersion)，当前仅支持 schemaVersion: 1。")
+            throw SourceValidationError.invalid(
+                String(localized: "不支持的配置版本 \(schemaVersion)，当前仅支持 schemaVersion: 1。")
+            )
         }
 
         var copy = self
@@ -378,19 +381,23 @@ extension MusicSourceConfig {
         copy.tintHex = tintHex.trimmingCharacters(in: .whitespacesAndNewlines)
 
         guard !copy.id.isEmpty else {
-            throw SourceValidationError.invalid("缺少音源 id。")
+            throw SourceValidationError.invalid(String(localized: "缺少音源 id。"))
         }
         guard copy.id.range(of: "^[a-z0-9][a-z0-9._-]{0,48}$", options: .regularExpression) != nil else {
-            throw SourceValidationError.invalid("音源 id 只能包含小写字母、数字、点、下划线和连字符，且需以字母或数字开头。")
+            throw SourceValidationError.invalid(
+                String(localized: "音源 id 只能包含小写字母、数字、点、下划线和连字符，且需以字母或数字开头。")
+            )
         }
         guard copy.id != MusicSourceConfig.demoSourceID else {
-            throw SourceValidationError.invalid("id「demo」为内置示例音源保留，请换一个 id。")
+            throw SourceValidationError.invalid(
+                String(localized: "id「demo」为内置示例音源保留，请换一个 id。")
+            )
         }
         guard !copy.name.isEmpty else {
-            throw SourceValidationError.invalid("缺少音源名称 name。")
+            throw SourceValidationError.invalid(String(localized: "缺少音源名称 name。"))
         }
         guard copy.name.count <= 40 else {
-            throw SourceValidationError.invalid("音源名称请控制在 40 个字符以内。")
+            throw SourceValidationError.invalid(String(localized: "音源名称请控制在 40 个字符以内。"))
         }
 
         var normalizedQualities: [AudioQuality] = []
@@ -398,35 +405,37 @@ extension MusicSourceConfig {
             normalizedQualities.append(quality)
         }
         guard !normalizedQualities.isEmpty else {
-            throw SourceValidationError.invalid("qualities 至少需要包含一种音质。")
+            throw SourceValidationError.invalid(String(localized: "qualities 至少需要包含一种音质。"))
         }
         copy.qualities = normalizedQualities
 
         guard !mirrors.isEmpty else {
-            throw SourceValidationError.invalid("至少需要配置一条线路 mirrors。")
+            throw SourceValidationError.invalid(String(localized: "至少需要配置一条线路 mirrors。"))
         }
 
         var normalizedMirrors: [SourceMirror] = []
         var seenURLs: Set<String> = []
         for (index, mirror) in mirrors.enumerated() {
             var trimmedName = mirror.name.trimmingCharacters(in: .whitespacesAndNewlines)
-            if trimmedName.isEmpty { trimmedName = "线路 \(index + 1)" }
+            if trimmedName.isEmpty { trimmedName = String(localized: "线路 \(index + 1)") }
             var base = mirror.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
             while base.hasSuffix("/") { base.removeLast() }
             guard let components = URLComponents(string: base),
                   let scheme = components.scheme?.lowercased(),
                   scheme == "http" || scheme == "https",
                   let host = components.host, !host.isEmpty else {
-                throw SourceValidationError.invalid("线路「\(trimmedName)」的 baseURL 不是有效的 http/https 地址。")
+                throw SourceValidationError.invalid(
+                    String(localized: "线路「\(trimmedName)」的 baseURL 不是有效的 http/https 地址。")
+                )
             }
             guard seenURLs.insert(base).inserted else {
-                throw SourceValidationError.invalid("线路地址重复：\(base)")
+                throw SourceValidationError.invalid(String(localized: "线路地址重复：\(base)"))
             }
             normalizedMirrors.append(SourceMirror(name: trimmedName, baseURL: base, enabled: mirror.enabled))
         }
         copy.mirrors = normalizedMirrors
         guard copy.mirrors.contains(where: { $0.enabled }) else {
-            throw SourceValidationError.invalid("至少需要启用一条线路。")
+            throw SourceValidationError.invalid(String(localized: "至少需要启用一条线路。"))
         }
 
         copy.endpoints = try copy.endpoints.validated()
@@ -439,13 +448,15 @@ extension SourceEndpoints {
         var copy = self
 
         guard !search.path.isBlank else {
-            throw SourceValidationError.invalid("search.path 不能为空。")
+            throw SourceValidationError.invalid(String(localized: "search.path 不能为空。"))
         }
         guard !search.fields.id.isBlank, !search.fields.title.isBlank, !search.fields.artist.isBlank else {
-            throw SourceValidationError.invalid("search.fields 中的 id、title、artist 映射不能为空。")
+            throw SourceValidationError.invalid(
+                String(localized: "search.fields 中的 id、title、artist 映射不能为空。")
+            )
         }
         guard !stream.path.isBlank else {
-            throw SourceValidationError.invalid("stream.path 不能为空。")
+            throw SourceValidationError.invalid(String(localized: "stream.path 不能为空。"))
         }
 
         copy.health = health.map { endpoint in

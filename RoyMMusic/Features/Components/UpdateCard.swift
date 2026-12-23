@@ -13,7 +13,7 @@ struct UpdateCard: View {
             header
 
             if let error = updates.downloadError {
-                Label(error, systemImage: "exclamationmark.triangle.fill")
+                Label(AppLocalization.string(error), systemImage: "exclamationmark.triangle.fill")
                     .font(LXFont.caption(11, weight: .medium))
                     .foregroundStyle(LXPalette.danger)
                     .lineLimit(2)
@@ -161,7 +161,11 @@ struct UpdateCard: View {
                         Image(systemName: "arrow.down.to.line")
                             .font(.system(size: 12, weight: .bold))
                     }
-                    Text(updates.isDownloading ? "正在下载…" : "下载新版 IPA")
+                    Text(
+                        updates.isDownloading
+                            ? String(localized: "正在下载…")
+                            : String(localized: "下载新版 IPA")
+                    )
                         .font(LXFont.body(14, weight: .semibold))
                         .lineLimit(1)
                 }
@@ -193,8 +197,10 @@ struct UpdateCard: View {
                 fromByteCount: update.ipaSize,
                 countStyle: .file
             )
-            return "新版 IPA 约 \(size)，下载完成后自动打开分享菜单，可选择签名工具安装。"
+            return String(
+                localized: "新版 IPA 约 \(size)，下载完成后自动打开分享菜单，可选择签名工具安装。"
+            )
         }
-        return "下载最新 IPA 后自动打开分享菜单，可选择签名工具安装。"
+        return String(localized: "下载最新 IPA 后自动打开分享菜单，可选择签名工具安装。")
     }
 }

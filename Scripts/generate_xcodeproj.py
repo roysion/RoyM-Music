@@ -84,6 +84,8 @@ def file_type(path: Path) -> str:
         return "text"
     if suffix == ".md":
         return "net.daringfireball.markdown"
+    if suffix == ".xcstrings":
+        return "text.json.xcstrings"
     if path.name.endswith(".xcassets"):
         return "folder.assetcatalog"
     return "text"
@@ -141,7 +143,7 @@ def build_settings_target() -> dict[str, str]:
         "INFOPLIST_FILE": "RoyMMusic/Resources/Info.plist",
         "IPHONEOS_DEPLOYMENT_TARGET": "17.0",
         "LD_RUNPATH_SEARCH_PATHS": ["$(inherited)", "@executable_path/Frameworks"],
-        "MARKETING_VERSION": "1.9.0",
+        "MARKETING_VERSION": "2.0.0",
         "PRODUCT_BUNDLE_IDENTIFIER": BUNDLE_ID,
         "PRODUCT_NAME": "$(TARGET_NAME)",
         "SUPPORTED_PLATFORMS": "iphoneos iphonesimulator",
@@ -175,7 +177,7 @@ def build_settings_widgets() -> dict[str, str | list[str]]:
             "@executable_path/Frameworks",
             "@executable_path/../../Frameworks",
         ],
-        "MARKETING_VERSION": "1.9.0",
+        "MARKETING_VERSION": "2.0.0",
         "PRODUCT_BUNDLE_IDENTIFIER": WIDGETS_BUNDLE_ID,
         "PRODUCT_NAME": "$(TARGET_NAME)",
         "SKIP_INSTALL": "YES",
@@ -207,7 +209,7 @@ def build_settings_ui_tests() -> dict[str, str | list[str]]:
             "@executable_path/Frameworks",
             "@loader_path/Frameworks",
         ],
-        "MARKETING_VERSION": "1.9.0",
+        "MARKETING_VERSION": "2.0.0",
         "PRODUCT_BUNDLE_IDENTIFIER": UI_TESTS_BUNDLE_ID,
         "PRODUCT_NAME": "$(TARGET_NAME)",
         "SKIP_INSTALL": "YES",
@@ -391,6 +393,7 @@ def main() -> None:
     build_files: list[tuple[str, str, str, str]] = []  # id, file ref id, name, phase
     app_sources: list[tuple[str, str]] = []  # build id, name
     app_resources: list[tuple[str, str]] = []
+    widget_resources: list[tuple[str, str]] = []
     widget_sources: list[tuple[str, str]] = []
     ui_test_sources: list[tuple[str, str]] = []
     registered_paths: set[str] = set()
@@ -425,6 +428,12 @@ def main() -> None:
     add_build_file(assets, "app", "Resources", app_resources)
     for path in mp3_files + lrc_files:
         add_build_file(path, "app", "Resources", app_resources)
+    app_xcstrings = sorted((APP_DIR / "Resources").rglob("*.xcstrings"))
+    widget_xcstrings = sorted(WIDGETS_DIR.rglob("*.xcstrings"))
+    for path in app_xcstrings:
+        add_build_file(path, "app", "Resources", app_resources)
+    for path in widget_xcstrings:
+        add_build_file(path, "widgets", "Resources", widget_resources)
 
     # Info.plist files are referenced by INFOPLIST_FILE and must not be copied
     # as resources. The widget extension has its own Info.plist.
@@ -443,6 +452,9 @@ def main() -> None:
 
     add_to_tree(app_group, ["Resources"], "Assets.xcassets", oid("fileref:" + assets.relative_to(ROOT).as_posix()))
     add_to_tree(app_group, ["Resources"], "Info.plist", info_id)
+    for path in app_xcstrings:
+        rel = path.relative_to(APP_DIR).as_posix().split("/")
+        add_to_tree(app_group, rel[:-1], rel[-1], oid("fileref:" + path.relative_to(ROOT).as_posix()))
     if attribution.exists():
         add_to_tree(
             app_group,
@@ -458,6 +470,9 @@ def main() -> None:
         rel = path.relative_to(WIDGETS_DIR).as_posix().split("/")
         add_to_tree(widget_group, rel[:-1], rel[-1], oid("fileref:" + path.relative_to(ROOT).as_posix()))
     add_to_tree(widget_group, [], "Info.plist", widget_info_id)
+    for path in widget_xcstrings:
+        rel = path.relative_to(WIDGETS_DIR).as_posix().split("/")
+        add_to_tree(widget_group, rel[:-1], rel[-1], oid("fileref:" + path.relative_to(ROOT).as_posix()))
 
     ui_test_group = Group(name=UI_TESTS_TARGET_NAME, rel=UI_TESTS_TARGET_NAME)
     for path in ui_test_swift_files:
@@ -586,7 +601,7 @@ def main() -> None:
     resources_block = render_phase_block(app_resources, "Resources")
     sources_block = render_phase_block(app_sources, "Sources")
     widget_sources_block = render_phase_block(widget_sources, "Sources")
-    widget_resources_block = ""
+    widget_resources_block = render_phase_block(widget_resources, "Resources")
     ui_test_sources_block = render_phase_block(ui_test_sources, "Sources")
 
     project_file = f"""// !$*UTF8*$!
@@ -751,6 +766,7 @@ def main() -> None:
 \t\t\t\ten,
 \t\t\t\tBase,
 \t\t\t\t"zh-Hans",
+\t\t\t\t"zh-Hant",
 \t\t\t);
 \t\t\tmainGroup = {main_group_id};
 \t\t\tproductRefGroup = {products_group_id} /* Products */;

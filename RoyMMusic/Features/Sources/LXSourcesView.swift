@@ -81,9 +81,12 @@ struct LXSourcesView: View {
             titleVisibility: .visible
         ) {
             Button("删除", role: .destructive) {
-                if let item = pendingDeletion {
-                    lxSources.delete(item.id)
-                    app.showToast("已删除 JS 音源「\(item.record.metadata.name)」", icon: "trash")
+                    if let item = pendingDeletion {
+                        lxSources.delete(item.id)
+                        app.showToast(
+                            String(localized: "已删除 JS 音源「\(item.record.metadata.name)」"),
+                            icon: "trash"
+                        )
                 }
                 pendingDeletion = nil
             }
@@ -147,22 +150,24 @@ private struct LXScriptCard: View {
 
     private var platformsHint: String {
         if case .failed = item.state {
-            return "初始化失败，未能读取支持的平台"
+            return String(localized: "初始化失败，未能读取支持的平台")
         }
         if item.state == .initializing {
-            return "正在读取支持的平台…"
+            return String(localized: "正在读取支持的平台…")
         }
         if !item.record.enabled {
-            return "启用后显示支持的平台"
+            return String(localized: "启用后显示支持的平台")
         }
-        return "尚未初始化，暂未读取支持的平台"
+        return String(localized: "尚未初始化，暂未读取支持的平台")
     }
 
     private var lastInitializationText: String? {
         guard let result = item.lastInitialization else { return nil }
-        let outcome = result.succeeded ? "成功" : "失败"
+        let outcome = result.succeeded
+            ? String(localized: "成功")
+            : String(localized: "失败")
         let time = result.date.formatted(date: .abbreviated, time: .shortened)
-        return "上次初始化\(outcome) · \(time)"
+        return String(localized: "上次初始化\(outcome) · \(time)")
     }
 
     private var lastInitializationColor: Color {
@@ -175,18 +180,18 @@ private struct LXScriptCard: View {
 
     private var status: (label: String, icon: String, tint: Color) {
         if case .failed = item.state {
-            return ("初始化失败", "exclamationmark.triangle.fill", LXPalette.danger)
+            return (String(localized: "初始化失败"), "exclamationmark.triangle.fill", LXPalette.danger)
         }
         if item.state == .initializing {
-            return ("初始化中…", "arrow.triangle.2.circlepath", LXPalette.warning)
+            return (String(localized: "初始化中…"), "arrow.triangle.2.circlepath", LXPalette.warning)
         }
         if !item.record.enabled {
-            return ("已停用", "pause.circle.fill", LXPalette.textTertiary)
+            return (String(localized: "已停用"), "pause.circle.fill", LXPalette.textTertiary)
         }
         if item.state == .idle {
-            return ("等待初始化", "clock", LXPalette.textSecondary)
+            return (String(localized: "等待初始化"), "clock", LXPalette.textSecondary)
         }
-        return ("就绪", "checkmark.circle.fill", LXPalette.success)
+        return (String(localized: "就绪"), "checkmark.circle.fill", LXPalette.success)
     }
 
     private var failureMessage: String? {
@@ -276,8 +281,8 @@ private struct LXScriptCard: View {
                     .scaleEffect(0.85)
                     .accessibilityLabel(
                         item.record.enabled
-                            ? "停用 JS 音源 \(item.record.metadata.name)"
-                            : "启用 JS 音源 \(item.record.metadata.name)"
+                            ? String(localized: "停用 JS 音源 \(item.record.metadata.name)")
+                            : String(localized: "启用 JS 音源 \(item.record.metadata.name)")
                     )
 
                     Menu {
@@ -316,7 +321,9 @@ private struct LXScriptCard: View {
                             .frame(width: 30, height: 26)
                             .contentShape(Rectangle())
                     }
-                    .accessibilityLabel("\(item.record.metadata.name) 更多操作")
+                    .accessibilityLabel(
+                        String(localized: "\(item.record.metadata.name) 更多操作")
+                    )
                 }
             }
 
@@ -352,9 +359,9 @@ private struct LXScriptCard: View {
                     .opacity(item.record.enabled ? 1 : 0.6)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(
-                        "支持平台：" + platforms
-                            .map { "\($0.platform.title)（\($0.qualities.map { $0.shortLabel }.joined(separator: "/"))）" }
-                            .joined(separator: "、")
+                        String(
+                            localized: "支持平台：\(platforms.map { "\($0.platform.title)（\($0.qualities.map { $0.shortLabel }.joined(separator: "/"))）" }.joined(separator: "、"))"
+                        )
                     )
                 }
             }
@@ -387,7 +394,7 @@ private struct LXScriptCard: View {
             }
 
             if let failureMessage {
-                Text(failureMessage)
+                Text(AppLocalization.string(failureMessage))
                     .font(LXFont.caption(11))
                     .foregroundStyle(LXPalette.danger)
                     .lineLimit(4)

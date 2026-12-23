@@ -51,7 +51,7 @@ enum SharePresentationError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .noActiveWindow:
-            return "无法打开分享菜单，请返回应用后重试"
+            return String(localized: "无法打开分享菜单，请返回应用后重试")
         }
     }
 }

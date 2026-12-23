@@ -8,6 +8,15 @@ struct NowPlayingView: View {
     private var reduceMotion: Bool {
         systemReduceMotion || ProcessInfo.processInfo.arguments.contains("-uiTestsDisableAnimations")
     }
+    /// UI-test-only hooks. They never change playback logic; they only replace
+    /// indeterminate and clock-driven UI that would keep XCUITest from reaching
+    /// an idle state on the simulator.
+    private var suppressIndeterminateProgress: Bool {
+        ProcessInfo.processInfo.arguments.contains("-uiTestsDisableIndeterminateProgress")
+    }
+    private var freezePlaybackClockUI: Bool {
+        ProcessInfo.processInfo.arguments.contains("-uiTestsFreezePlaybackClockUI")
+    }
     @EnvironmentObject private var app: AppModel
     @EnvironmentObject private var settings: SettingsStore
     @EnvironmentObject private var player: PlaybackController
@@ -651,7 +660,7 @@ struct NowPlayingView: View {
             Spacer(minLength: 4)
 
             VStack(spacing: 3) {
-                Text(showLyrics ? track.title : "正在播放")
+                Text(showLyrics ? track.title : String(localized: "正在播放"))
                     .font(LXFont.caption(12, weight: .semibold))
                     .foregroundStyle(Color.white.opacity(0.9))
                     .lineLimit(1)
@@ -700,7 +709,7 @@ struct NowPlayingView: View {
             }
             return source
         }
-        return player.isLoading ? "正在解析线路…" : "—"
+        return player.isLoading ? String(localized: "正在解析线路…") : "—"
     }
 
     @ViewBuilder
@@ -710,7 +719,9 @@ struct NowPlayingView: View {
             Haptic.light()
         } label: {
             Label(
-                library.isFavorite(track) ? "取消收藏" : "收藏",
+                library.isFavorite(track)
+                    ? String(localized: "取消收藏")
+                    : String(localized: "收藏"),
                 systemImage: library.isFavorite(track) ? "heart.slash" : "heart"
             )
         }
@@ -726,7 +737,11 @@ struct NowPlayingView: View {
                 app.startDownload(track)
             } label: {
                 Label(
-                    downloads.isDownloaded(track) ? "已下载" : (downloads.isDownloading(track) ? "正在下载…" : "下载"),
+                    downloads.isDownloaded(track)
+                        ? String(localized: "已下载")
+                        : (downloads.isDownloading(track)
+                            ? String(localized: "正在下载…")
+                            : String(localized: "下载")),
                     systemImage: downloads.isDownloaded(track) ? "checkmark.circle" : "arrow.down.circle"
                 )
             }
@@ -789,7 +804,7 @@ struct NowPlayingView: View {
         } label: {
             Label(
                 String(
-                    format: "音效强度 · %.1f×",
+                    format: String(localized: "音效强度 · %.1f×"),
                     settings.settings.audioEffectIntensity
                 ),
                 systemImage: "dial.medium"
@@ -802,8 +817,8 @@ struct NowPlayingView: View {
         } label: {
             Label(
                 settings.settings.audioWorkbenchBypassed
-                    ? "A/B 对比 · 当前原声"
-                    : "A/B 对比 · 当前处理",
+                    ? String(localized: "A/B 对比 · 当前原声")
+                    : String(localized: "A/B 对比 · 当前处理"),
                 systemImage: "arrow.left.arrow.right.circle"
             )
         }
@@ -833,8 +848,10 @@ struct NowPlayingView: View {
         } label: {
             Label(
                 player.sleepTimerMode == nil
-                    ? "睡眠定时"
-                    : "睡眠定时 · \(player.sleepTimerDescription ?? "已开启")",
+                    ? String(localized: "睡眠定时")
+                    : String(
+                        localized: "睡眠定时 · \(player.sleepTimerDescription ?? String(localized: "已开启"))"
+                    ),
                 systemImage: "moon.zzz"
             )
         }
@@ -995,7 +1012,7 @@ struct NowPlayingView: View {
                 }
 
                 let effectTitle = settings.settings.audioEffect == .off
-                    ? "原声"
+                    ? String(localized: "原声")
                     : settings.settings.audioEffect.title
                 Menu {
                     ForEach(AudioEffectPreset.allCases) { preset in
@@ -1021,9 +1038,15 @@ struct NowPlayingView: View {
                 .accessibilityLabel("音效 \(effectTitle)，点击切换")
             } else {
                 HStack(spacing: 6) {
-                    ProgressView()
-                        .tint(Color.white.opacity(0.7))
-                        .scaleEffect(0.7)
+                    if suppressIndeterminateProgress {
+                        Image(systemName: "ellipsis")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Color.white.opacity(0.7))
+                    } else {
+                        ProgressView()
+                            .tint(Color.white.opacity(0.7))
+                            .scaleEffect(0.7)
+                    }
                     Text("正在解析播放地址…")
                         .font(LXFont.caption(12))
                         .foregroundStyle(Color.white.opacity(0.5))
@@ -1068,7 +1091,11 @@ struct NowPlayingView: View {
 
     private func bottomControls(_ track: Track) -> some View {
         VStack(spacing: 10) {
-            PlayerProgressSection()
+            if freezePlaybackClockUI {
+                StaticPlayerProgressSection()
+            } else {
+                PlayerProgressSection()
+            }
             transportRow
             utilityRow(track)
         }
@@ -1130,9 +1157,15 @@ struct NowPlayingView: View {
                     .shadow(color: settings.settings.accent.primary.opacity(0.45), radius: 20, x: 0, y: 10)
 
                 if player.isLoading {
-                    ProgressView()
-                        .tint(.white)
-                        .scaleEffect(0.95)
+                    if suppressIndeterminateProgress {
+                        Image(systemName: "hourglass")
+                            .font(.system(size: 22, weight: .semibold))
+                            .foregroundStyle(.white)
+                    } else {
+                        ProgressView()
+                            .tint(.white)
+                            .scaleEffect(0.95)
+                    }
                 } else {
                     Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
                         .font(.system(size: 24, weight: .bold))
@@ -1144,7 +1177,9 @@ struct NowPlayingView: View {
         }
         .buttonStyle(PressableButtonStyle(scale: 0.94))
         .disabled(player.isLoading)
-        .accessibilityLabel(player.isPlaying ? "暂停" : "播放")
+        .accessibilityLabel(
+            player.isPlaying ? String(localized: "暂停") : String(localized: "播放")
+        )
     }
 
     private func smallControl(
@@ -1164,7 +1199,7 @@ struct NowPlayingView: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(PressableButtonStyle(scale: 0.90))
-        .accessibilityLabel(accessibilityLabel)
+        .accessibilityLabel(Text(AppLocalization.string(accessibilityLabel)))
     }
 
     private func utilityRow(_ track: Track) -> some View {
@@ -1204,9 +1239,14 @@ struct NowPlayingView: View {
                 VStack(spacing: 5) {
                     Group {
                         if isDownloading {
-                            ProgressView()
-                                .tint(Color.white.opacity(0.75))
-                                .scaleEffect(0.68)
+                            if suppressIndeterminateProgress {
+                                Image(systemName: "arrow.down.circle")
+                                    .font(.system(size: 18, weight: .semibold))
+                            } else {
+                                ProgressView()
+                                    .tint(Color.white.opacity(0.75))
+                                    .scaleEffect(0.68)
+                            }
                         } else {
                             Image(systemName: (isDownloaded || isOffline) ? "checkmark.circle.fill" : "arrow.down.circle")
                                 .font(.system(size: 18, weight: .semibold))
@@ -1214,7 +1254,15 @@ struct NowPlayingView: View {
                     }
                     .frame(height: 20)
 
-                    Text(isDownloading ? "下载中" : (isDownloaded ? "已下载" : (isOffline ? "离线" : "下载")))
+                    Text(
+                        isDownloading
+                            ? String(localized: "下载中")
+                            : (isDownloaded
+                                ? String(localized: "已下载")
+                                : (isOffline
+                                    ? String(localized: "离线")
+                                    : String(localized: "下载")))
+                    )
                         .font(.system(size: 10, weight: .semibold))
                 }
                 .frame(maxWidth: .infinity)
@@ -1227,7 +1275,13 @@ struct NowPlayingView: View {
             }
             .buttonStyle(PressableButtonStyle(scale: 0.92))
             .disabled(isDownloaded || isDownloading || isOffline)
-            .accessibilityLabel(isDownloaded ? "已下载" : (isOffline ? "已离线可用" : "下载"))
+            .accessibilityLabel(
+                isDownloaded
+                    ? String(localized: "已下载")
+                    : (isOffline
+                        ? String(localized: "已离线可用")
+                        : String(localized: "下载"))
+            )
 
             utilityButton(
                 systemName: "list.bullet",
@@ -1254,7 +1308,7 @@ struct NowPlayingView: View {
                 Image(systemName: systemName)
                     .font(.system(size: 18, weight: .semibold))
                     .frame(height: 20)
-                Text(title)
+                Text(AppLocalization.string(title))
                     .font(.system(size: 10, weight: .semibold))
             }
             .frame(maxWidth: .infinity)
@@ -1291,7 +1345,8 @@ struct NowPlayingView: View {
 
     /// Lyrics load for the cover view too, so the two-line preview can render.
     private var showsLyricsPreview: Bool {
-        !showLyrics && !isLoadingLyrics && (parsedLyrics?.isEmpty == false)
+        !freezePlaybackClockUI && !showLyrics && !isLoadingLyrics
+            && (parsedLyrics?.isEmpty == false)
     }
 
     private var lyricsTaskKey: String {
@@ -1393,6 +1448,32 @@ private struct PlayerProgressSection: View {
 
     private var remainingTime: TimeInterval {
         max(0, clock.duration - displayedTime)
+    }
+}
+
+/// UI-test-only stand-in for `PlayerProgressSection`. The real section observes
+/// `PlaybackClock`, which publishes several times per second while a track is
+/// playing. This static version keeps the player layout without subscribing to
+/// that clock, so XCUITest can see the app become idle.
+private struct StaticPlayerProgressSection: View {
+    var body: some View {
+        VStack(spacing: 5) {
+            SeekBar(
+                value: .constant(0),
+                range: 0...1,
+                onEditingChanged: { _ in }
+            )
+            .disabled(true)
+
+            HStack {
+                Text("0:00")
+                Spacer()
+                Text("-0:00")
+            }
+            .font(.system(size: 11, weight: .medium))
+            .monospacedDigit()
+            .foregroundStyle(Color.white.opacity(0.48))
+        }
     }
 }
 

@@ -55,7 +55,7 @@ jobs:
             -test-timeouts-enabled YES \
             -default-test-execution-time-allowance 120 \
             -maximum-test-execution-time-allowance 300 \
-            -only-testing:RoyMMusicUITests/testHomeDiscoveryAndTabNavigation \
+            -only-testing:RoyMMusicUITests \
             CODE_SIGNING_ALLOWED=NO \
             2>&1 | tee build/ui-test-logs/xcodebuild-test.log
 

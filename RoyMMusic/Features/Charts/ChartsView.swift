@@ -12,13 +12,16 @@ import Foundation
 /// The view has no dependency on `AppModel` or the navigation stack, so it can be
 /// pushed onto a `NavigationStack` or presented in a sheet. Pass `onClose` when
 /// presenting modally to show a close button; the sheet can also just be swiped
-/// down. `ChartsView` manages its own `ChartStore` and loading lifecycle.
+/// down. `ChartsView` uses the shared `ChartStore` so the home feed can reuse
+/// the aggregate result and persisted hot-chart snapshot.
 struct ChartsView: View {
     @EnvironmentObject private var settings: SettingsStore
     @EnvironmentObject private var player: PlaybackController
     @EnvironmentObject private var registry: SourceRegistry
 
-    @StateObject private var store = ChartStore()
+    // Shared with the home feed: aggregate results, in-flight work, and the
+    // persisted hot-chart snapshot stay consistent and are not fetched twice.
+    @StateObject private var store = ChartStore.shared
     @State private var source: ChartSource = .aggregate
     @State private var category: ChartCategory = .hot
 
@@ -128,16 +131,18 @@ struct ChartsView: View {
     private var headerSubtitle: String {
         if source == .aggregate {
             return registry.onlineSourceCount > 0
-                ? "聚合 \(registry.onlineSourceCount) 个在线音源 · 每日稳定排序"
-                : "还没有可用的在线音源"
+                ? String(
+                    localized: "聚合 \(registry.onlineSourceCount) 个在线音源 · 每日稳定排序"
+                )
+                : String(localized: "还没有可用的在线音源")
         }
         if currentBoard.usesAggregate || store.isFallback {
-            return "\(source.title) · 聚合回退"
+            return String(localized: "\(source.title) · 聚合回退")
         }
         if !platformPlaybackAvailable {
-            return "\(source.title) · 导入洛雪 JS 音源后即可播放"
+            return String(localized: "\(source.title) · 导入洛雪 JS 音源后即可播放")
         }
-        return "平台官方榜单 · 点击歌曲即可播放"
+        return String(localized: "平台官方榜单 · 点击歌曲即可播放")
     }
 
     // MARK: - Pickers
@@ -153,7 +158,9 @@ struct ChartsView: View {
                     }
                     .buttonStyle(PressableButtonStyle(scale: 0.96))
                     .accessibilityLabel(
-                        source == item ? "\(item.title)，已选择" : item.title
+                        source == item
+                            ? String(localized: "\(item.title)，已选择")
+                            : item.title
                     )
                 }
             }
@@ -197,7 +204,9 @@ struct ChartsView: View {
                     }
                     .buttonStyle(PressableButtonStyle(scale: 0.96))
                     .accessibilityLabel(
-                        category == item ? "\(item.title)，已选择" : item.title
+                        category == item
+                            ? String(localized: "\(item.title)，已选择")
+                            : item.title
                     )
                 }
             }
@@ -324,31 +333,37 @@ struct ChartsView: View {
         let resolvedTitle = store.chartTitle.flatMap { $0.isEmpty ? nil : $0 }
             ?? currentBoard.displayTitle
         if source == .aggregate {
-            return "聚合榜 · \(category.title)"
+            return String(localized: "聚合榜 · \(category.title)")
         }
         if currentBoard.usesAggregate {
-            return "\(source.title) · \(category.title)"
+            return String(localized: "\(source.title) · \(category.title)")
         }
-        return "\(source.title) · \(resolvedTitle)"
+        return String(localized: "\(source.title) · \(resolvedTitle)")
     }
 
     private var boardSubtitle: String {
         if source == .aggregate {
             let count = registry.onlineSourceCount
             return count > 0
-                ? "由 \(count) 个在线音源的搜索结果合并生成，相同歌曲自动合并"
-                : "聚合榜只使用在线音源的真实搜索结果"
+                ? String(
+                    localized: "由 \(count) 个在线音源的搜索结果合并生成，相同歌曲自动合并"
+                )
+                : String(localized: "聚合榜只使用在线音源的真实搜索结果")
         }
         if currentBoard.usesAggregate {
-            return "该平台未提供官方\(category.title)，当前为聚合结果"
+            return String(
+                localized: "该平台未提供官方\(category.title)，当前为聚合结果"
+            )
         }
         if store.isFallback {
-            return "官方榜暂时不可用 · 当前为聚合结果"
+            return String(localized: "官方榜暂时不可用 · 当前为聚合结果")
         }
         if !platformPlaybackAvailable {
-            return "尚未导入支持该平台的洛雪 JS 音源 · 可查看榜单，导入后即可播放"
+            return String(
+                localized: "尚未导入支持该平台的洛雪 JS 音源 · 可查看榜单，导入后即可播放"
+            )
         }
-        return "平台官方榜单 · 点击歌曲即可播放"
+        return String(localized: "平台官方榜单 · 点击歌曲即可播放")
     }
 
     private func noteBanner(_ message: String) -> some View {
@@ -357,7 +372,7 @@ struct ChartsView: View {
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(store.isFallback ? LXPalette.warning : LXPalette.textSecondary)
                 .padding(.top, 1)
-            Text(message)
+            Text(AppLocalization.string(message))
                 .font(LXFont.caption(11))
                 .foregroundStyle(LXPalette.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -412,33 +427,35 @@ struct ChartsView: View {
     }
 
     private var emptyTitle: String {
-        if store.errorMessage != nil { return "榜单暂时无法加载" }
+        if store.errorMessage != nil { return String(localized: "榜单暂时无法加载") }
         if source == .aggregate && registry.onlineSourceCount == 0 {
-            return "还没有可用的在线音源"
+            return String(localized: "还没有可用的在线音源")
         }
         if currentBoard.usesAggregate && source != .aggregate {
-            return "聚合结果暂时为空"
+            return String(localized: "聚合结果暂时为空")
         }
-        return "暂时没有榜单内容"
+        return String(localized: "暂时没有榜单内容")
     }
 
     private var emptyMessage: String {
         if let error = store.errorMessage {
             if let note = store.note, !note.isEmpty {
-                return "\(error) \(note)"
+                return "\(AppLocalization.string(error)) \(AppLocalization.string(note))"
             }
-            return error
+            return AppLocalization.string(error)
         }
         if let note = store.note, !note.isEmpty {
-            return note
+            return AppLocalization.string(note)
         }
         if source == .aggregate {
             if registry.onlineSourceCount == 0 {
-                return "聚合榜只使用在线音源的真实搜索结果，不包含内置示例曲目。添加 JSON 音源或导入洛雪 JS 自定义源后即可生成。"
+                return String(
+                    localized: "聚合榜只使用在线音源的真实搜索结果，不包含内置示例曲目。添加 JSON 音源或导入洛雪 JS 自定义源后即可生成。"
+                )
             }
-            return "本次搜索没有找到歌曲，可以下拉刷新或稍后再试。"
+            return String(localized: "本次搜索没有找到歌曲，可以下拉刷新或稍后再试。")
         }
-        return "平台官方接口暂时没有返回歌曲，可以点击重新加载再试一次。"
+        return String(localized: "平台官方接口暂时没有返回歌曲，可以点击重新加载再试一次。")
     }
 
     private var chartList: some View {
@@ -470,12 +487,18 @@ struct ChartsView: View {
 
     private var footerText: String {
         if source == .aggregate {
-            return "聚合榜来自已启用音源的公开搜索结果，按出现次数与排名加权排序，同一歌曲自动合并；日期哈希让当天排序保持稳定。"
+            return String(
+                localized: "聚合榜来自已启用音源的公开搜索结果，按出现次数与排名加权排序，同一歌曲自动合并；日期哈希让当天排序保持稳定。"
+            )
         }
         if currentBoard.usesAggregate {
-            return "\(source.title)暂未提供官方\(category.title)，当前展示聚合榜结果。"
+            return String(
+                localized: "\(source.title)暂未提供官方\(category.title)，当前展示聚合榜结果。"
+            )
         }
-        return "榜单数据来自\(source.title)的公开接口，仅作展示；歌曲版权归各平台所有。"
+        return String(
+            localized: "榜单数据来自\(source.title)的公开接口，仅作展示；歌曲版权归各平台所有。"
+        )
     }
 
     // MARK: - Actions
@@ -588,7 +611,9 @@ private struct ChartRow: View {
         .buttonStyle(.plain)
         .padding(.vertical, 7)
         .accessibilityLabel(
-            "\(entry.track.title)，\(entry.track.artist)，第 \(entry.rank) 名，点击播放"
+            String(
+                localized: "\(entry.track.title)，\(entry.track.artist)，第 \(entry.rank) 名，点击播放"
+            )
         )
     }
 }

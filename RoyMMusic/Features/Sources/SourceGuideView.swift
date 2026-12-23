@@ -94,7 +94,7 @@ struct SourceGuideView: View {
                 .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
                 .foregroundStyle(settings.settings.accent.primary)
                 .frame(width: 84, alignment: .leading)
-            Text(description)
+            Text(AppLocalization.string(description))
                 .font(LXFont.caption(11))
                 .foregroundStyle(LXPalette.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -147,7 +147,10 @@ struct SourceGuideView: View {
                         copied = false
                     }
                 } label: {
-                    Label(copied ? "已复制" : "复制", systemImage: copied ? "checkmark" : "doc.on.doc")
+                    Label(
+                        copied ? String(localized: "已复制") : String(localized: "复制"),
+                        systemImage: copied ? "checkmark" : "doc.on.doc"
+                    )
                         .font(LXFont.caption(11, weight: .semibold))
                         .foregroundStyle(LXPalette.textPrimary)
                         .padding(.horizontal, 11)
@@ -246,7 +249,7 @@ struct SourceGuideView: View {
                 Image(systemName: icon)
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(settings.settings.accent.primary)
-                Text(title)
+                Text(AppLocalization.string(title))
                     .font(LXFont.title(18))
                     .foregroundStyle(LXPalette.textPrimary)
             }
@@ -262,7 +265,7 @@ struct SourceGuideView: View {
                 .fill(settings.settings.accent.primary.opacity(0.7))
                 .frame(width: 4, height: 4)
                 .padding(.top, 6)
-            Text(text)
+            Text(AppLocalization.string(text))
                 .font(LXFont.caption(11.5))
                 .foregroundStyle(LXPalette.textSecondary)
                 .lineSpacing(3)

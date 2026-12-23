@@ -135,7 +135,11 @@ struct ShareCardView: View {
             }
             .shadow(color: Color.black.opacity(0.5), radius: 26, x: 0, y: 18)
         }
-        .accessibilityLabel(cover == nil ? "封面占位图" : "专辑封面")
+        .accessibilityLabel(
+            cover == nil
+                ? String(localized: "封面占位图")
+                : String(localized: "专辑封面")
+        )
     }
 
     private var titleBlock: some View {

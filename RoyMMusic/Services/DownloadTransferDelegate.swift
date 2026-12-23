@@ -139,7 +139,11 @@ final class DownloadTransferDelegate: NSObject, URLSessionDownloadDelegate {
                 NSError(
                     domain: "RoyMMusic.Download",
                     code: 1,
-                    userInfo: [NSLocalizedDescriptionKey: "无法保存下载的临时文件。"]
+                    userInfo: [
+                        NSLocalizedDescriptionKey: String(
+                            localized: "无法保存下载的临时文件。"
+                        )
+                    ]
                 ),
                 nil
             )
@@ -182,7 +186,11 @@ final class DownloadTransferDelegate: NSObject, URLSessionDownloadDelegate {
                 NSError(
                     domain: "RoyMMusic.Download",
                     code: 3,
-                    userInfo: [NSLocalizedDescriptionKey: "下载任务结束但没有收到音频文件。"]
+                    userInfo: [
+                        NSLocalizedDescriptionKey: String(
+                            localized: "下载任务结束但没有收到音频文件。"
+                        )
+                    ]
                 ),
                 nil
             )

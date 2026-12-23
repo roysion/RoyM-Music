@@ -20,11 +20,11 @@ enum TrackMetadataError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .emptyTitle:
-            return "标题不能为空。"
+            return String(localized: "标题不能为空。")
         case .duplicateIdentity(let title):
-            return "已有歌曲使用「\(title)」这个标题和歌手，请修改后再保存。"
+            return String(localized: "已有歌曲使用「\(title)」这个标题和歌手，请修改后再保存。")
         case .notFound:
-            return "找不到这首歌，它可能已经被移除。"
+            return String(localized: "找不到这首歌，它可能已经被移除。")
         }
     }
 }
@@ -69,21 +69,21 @@ struct DuplicateSongGroup: Identifiable, Sendable {
     var duplicateSummary: String {
         var parts: [String] = []
         if localCount > 1 {
-            parts.append("本地 \(localCount) 个文件")
+            parts.append(String(localized: "本地 \(localCount) 个文件"))
         } else if localCount == 1, downloadedCount > 0 {
-            parts.append("本地副本")
+            parts.append(String(localized: "本地副本"))
         }
         if downloadedCount > 1 {
-            parts.append("下载 \(downloadedCount) 条")
+            parts.append(String(localized: "下载 \(downloadedCount) 条"))
         }
         if favoriteCount > 1 {
-            parts.append("收藏 \(favoriteCount) 条")
+            parts.append(String(localized: "收藏 \(favoriteCount) 条"))
         }
         if playlistDuplicateCount > 0 {
-            parts.append("歌单重复 \(playlistDuplicateCount) 条")
+            parts.append(String(localized: "歌单重复 \(playlistDuplicateCount) 条"))
         }
         if playlistReferenceCount > 0 {
-            parts.append("\(playlistReferenceCount) 个歌单")
+            parts.append(String(localized: "\(playlistReferenceCount) 个歌单"))
         }
         return parts.joined(separator: " · ")
     }
@@ -168,7 +168,7 @@ struct PlaylistImportResult: Sendable {
 /// User-facing summary of an M3U/JSON import, including entries that were skipped.
 struct PlaylistTransferReport: Identifiable, Sendable {
     let id = UUID()
-    var title: String = "导入结果"
+    var title: String = String(localized: "导入结果")
     var importedPlaylists: [String] = []
     var addedTracks: Int = 0
     var duplicateTracks: Int = 0
@@ -481,7 +481,7 @@ final class LibraryStore: ObservableObject {
                 if title.isEmpty {
                     title = url.deletingPathExtension().lastPathComponent
                 }
-                if artist.isEmpty { artist = "本地文件" }
+                if artist.isEmpty { artist = String(localized: "本地文件") }
                 let duration: TimeInterval? = {
                     guard let value = loadedDuration?.seconds, value.isFinite, value > 0 else { return nil }
                     return value
@@ -491,7 +491,7 @@ final class LibraryStore: ObservableObject {
                     id: "local::\(fileName)",
                     title: title,
                     artist: artist,
-                    album: album.isEmpty ? "本地音乐" : album,
+                    album: album.isEmpty ? String(localized: "本地音乐") : album,
                     duration: duration,
                     coverURL: nil,
                     coverAssetName: nil,
@@ -582,7 +582,7 @@ final class LibraryStore: ObservableObject {
     ) throws -> Track {
         let trimmedTitle = title.lxTrimmed
         guard !trimmedTitle.isEmpty else { throw TrackMetadataError.emptyTitle }
-        let trimmedArtist = artist.lxTrimmed.isEmpty ? "未知歌手" : artist.lxTrimmed
+        let trimmedArtist = artist.lxTrimmed.isEmpty ? String(localized: "未知歌手") : artist.lxTrimmed
         let trimmedAlbum = album.lxTrimmed
 
         guard let index = localTracks.firstIndex(where: { $0.id == track.id }) else {
@@ -729,8 +729,8 @@ final class LibraryStore: ObservableObject {
                 ?? firstPlaylistTrack(for: key)
             return DuplicateSongGroup(
                 identityKey: key,
-                title: canonical?.title ?? "未知歌曲",
-                artist: canonical?.artist ?? "未知歌手",
+                title: canonical?.title ?? String(localized: "未知歌曲"),
+                artist: canonical?.artist ?? String(localized: "未知歌手"),
                 album: canonical?.album ?? "",
                 localTracks: local,
                 downloadedTracks: downloaded,
@@ -814,7 +814,7 @@ final class LibraryStore: ObservableObject {
                     } catch {
                         // Keep the record when the file could not be moved, so no
                         // reference is left pointing at a missing/reserved path.
-                        report.failures.append("无法归档本地文件 \(resource)：\(error.localizedDescription)")
+                        report.failures.append(String(localized: "无法归档本地文件 \(resource)：\(error.localizedDescription)"))
                         continue
                     }
                 } else {
@@ -1031,7 +1031,7 @@ final class LibraryStore: ObservableObject {
             }
 
             let trimmedArtist = track.artist.lxTrimmed
-            let artistName = trimmedArtist.isEmpty ? "未知歌手" : trimmedArtist
+            let artistName = trimmedArtist.isEmpty ? String(localized: "未知歌手") : trimmedArtist
             let artistKey = artistName.lxFolded
             if let index = artistIndex[artistKey] {
                 let current = artists[index]
@@ -1085,7 +1085,7 @@ final class LibraryStore: ObservableObject {
     func importPlaylist(_ imported: Playlist) -> PlaylistImportResult {
         var playlist = imported
         let trimmedName = playlist.name.lxTrimmed
-        playlist.name = trimmedName.isEmpty ? "导入的歌单" : trimmedName
+        playlist.name = trimmedName.isEmpty ? String(localized: "导入的歌单") : trimmedName
         if playlists.contains(where: { $0.id == playlist.id }) {
             playlist.id = UUID().uuidString
             playlist.name = uniquePlaylistName(playlist.name)
@@ -1136,7 +1136,7 @@ final class LibraryStore: ObservableObject {
 
     private func uniquePlaylistName(_ requested: String) -> String {
         let trimmed = requested.lxTrimmed
-        let root = trimmed.isEmpty ? "导入的歌单" : trimmed
+        let root = trimmed.isEmpty ? String(localized: "导入的歌单") : trimmed
         if !playlists.contains(where: { $0.name.lxFolded == root.lxFolded }) {
             return root
         }
@@ -1151,9 +1151,9 @@ final class LibraryStore: ObservableObject {
     /// `[Playlist]`, `[Track]` or library-snapshot JSON. Malformed input is
     /// reported in the result instead of throwing.
     func importJSONFile(data: Data, fileName: String) -> PlaylistTransferReport {
-        var report = PlaylistTransferReport(title: "导入结果")
+        var report = PlaylistTransferReport(title: String(localized: "导入结果"))
         guard let payload = PlaylistTransferCodec.decodeJSON(data) else {
-            report.failures.append("\(fileName)：无法识别该 JSON 文件，未导入任何内容。")
+            report.failures.append(String(localized: "\(fileName)：无法识别该 JSON 文件，未导入任何内容。"))
             return report
         }
 
@@ -1168,7 +1168,7 @@ final class LibraryStore: ObservableObject {
 
         if !payload.tracks.isEmpty {
             let baseName = (fileName as NSString).deletingPathExtension
-            let result = addImportedTracks(payload.tracks, playlistName: baseName, note: "从 \(fileName) 导入")
+            let result = addImportedTracks(payload.tracks, playlistName: baseName, note: String(localized: "从 \(fileName) 导入"))
             if let stored = result.playlist {
                 report.importedPlaylists.append(stored.name)
             }
@@ -1189,7 +1189,7 @@ final class LibraryStore: ObservableObject {
         }
 
         if report.importedPlaylists.isEmpty, report.addedTracks == 0, report.restoredFavorites == 0 {
-            report.failures.append("\(fileName)：文件里没有可导入的歌单、歌曲或收藏。")
+            report.failures.append(String(localized: "\(fileName)：文件里没有可导入的歌单、歌曲或收藏。"))
         }
         return report
     }
@@ -1205,10 +1205,10 @@ final class LibraryStore: ObservableObject {
         registry: SourceRegistry,
         knownTracksByPath: [String: Track] = [:]
     ) async -> PlaylistTransferReport {
-        var report = PlaylistTransferReport(title: "导入结果")
+        var report = PlaylistTransferReport(title: String(localized: "导入结果"))
         let decoded = PlaylistTransferCodec.decodeM3U(data)
         guard !decoded.entries.isEmpty else {
-            report.failures.append("\(fileName)：没有找到可导入的歌曲条目。")
+            report.failures.append(String(localized: "\(fileName)：没有找到可导入的歌曲条目。"))
             return report
         }
 
@@ -1226,7 +1226,7 @@ final class LibraryStore: ObservableObject {
                     continue
                 }
                 guard FileManager.default.fileExists(atPath: path) else {
-                    report.skipped.append("\(label)：本地文件不存在（\(fileURL.lastPathComponent)）")
+                    report.skipped.append(String(localized: "\(label)：本地文件不存在（\(fileURL.lastPathComponent)）"))
                     continue
                 }
                 let outcome = await importLocalTracks(urls: [fileURL])
@@ -1235,7 +1235,7 @@ final class LibraryStore: ObservableObject {
                     tracks.append(imported)
                     report.importedLocalFiles += 1
                 } else {
-                    let reason = outcome.failures.first ?? "无法读取该文件"
+                    let reason = outcome.failures.first ?? String(localized: "无法读取该文件")
                     report.skipped.append("\(label)：\(reason)")
                 }
                 continue
@@ -1245,7 +1245,7 @@ final class LibraryStore: ObservableObject {
                 if let restored = restorableTrack(encoded, registry: registry) {
                     tracks.append(restored)
                 } else {
-                    report.skipped.append("\(label)：音源不可用或文件缺失，无法恢复")
+                    report.skipped.append(String(localized: "\(label)：音源不可用或文件缺失，无法恢复"))
                 }
                 continue
             }
@@ -1255,7 +1255,7 @@ final class LibraryStore: ObservableObject {
                     if isRemoteTrackPlayable(remote, registry: registry) {
                         tracks.append(remote)
                     } else {
-                        report.skipped.append("\(label)：远程条目来自未启用的音源，已跳过")
+                        report.skipped.append(String(localized: "\(label)：远程条目来自未启用的音源，已跳过"))
                     }
                     continue
                 }
@@ -1268,17 +1268,17 @@ final class LibraryStore: ObservableObject {
             if let location = entry.location {
                 let lowered = location.lowercased()
                 if lowered.hasPrefix("http://") || lowered.hasPrefix("https://") {
-                    report.skipped.append("\(label)：远程链接无法直接解析为应用音源，已跳过")
+                    report.skipped.append(String(localized: "\(label)：远程链接无法直接解析为应用音源，已跳过"))
                 } else {
-                    report.skipped.append("\(label)：不支持的条目「\(location)」")
+                    report.skipped.append(String(localized: "\(label)：不支持的条目「\(location)」"))
                 }
             } else {
-                report.skipped.append("\(label)：缺少可播放的位置")
+                report.skipped.append(String(localized: "\(label)：缺少可播放的位置"))
             }
         }
 
         guard !tracks.isEmpty else {
-            report.failures.append("\(fileName)：没有可导入的歌曲，未创建歌单。")
+            report.failures.append(String(localized: "\(fileName)：没有可导入的歌曲，未创建歌单。"))
             return report
         }
 
@@ -1287,7 +1287,7 @@ final class LibraryStore: ObservableObject {
         let result = addImportedTracks(
             tracks,
             playlistName: requestedName.isEmpty ? baseName : requestedName,
-            note: "从 \(fileName) 导入"
+            note: String(localized: "从 \(fileName) 导入")
         )
         if let stored = result.playlist {
             report.importedPlaylists.append(stored.name)
@@ -1365,7 +1365,7 @@ struct M3UEntry: Sendable {
 
     func label(fallbackIndex: Int) -> String {
         let trimmedTitle = title.lxTrimmed
-        guard !trimmedTitle.isEmpty else { return "第 \(fallbackIndex) 项" }
+        guard !trimmedTitle.isEmpty else { return String(localized: "第 \(fallbackIndex) 项") }
         let trimmedArtist = artist.lxTrimmed
         return trimmedArtist.isEmpty ? "「\(trimmedTitle)」" : "「\(trimmedArtist) - \(trimmedTitle)」"
     }
@@ -1670,7 +1670,7 @@ enum PlaylistTransferCodec {
         return Track(
             id: "remote::\(sourceID)::\(remoteID)",
             title: title.isEmpty ? remoteID : title,
-            artist: artist.isEmpty ? "未知歌手" : artist,
+            artist: artist.isEmpty ? String(localized: "未知歌手") : artist,
             album: album,
             duration: duration,
             coverURL: nil,

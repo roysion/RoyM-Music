@@ -13,7 +13,13 @@ struct AudioWorkbenchValues: Codable, Equatable, Sendable {
     /// Must stay in sync with `AudioDSPConstants.bandFrequencies`.
     static let frequencies: [Float] = [80, 250, 1_000, 3_000, 8_000]
     static let bandTitles = ["80", "250", "1k", "3k", "8k"]
-    static let bandAccessibilityTitles = ["80 赫兹", "250 赫兹", "1 千赫兹", "3 千赫兹", "8 千赫兹"]
+    static let bandAccessibilityTitles = [
+        String(localized: "80 赫兹"),
+        String(localized: "250 赫兹"),
+        String(localized: "1 千赫兹"),
+        String(localized: "3 千赫兹"),
+        String(localized: "8 千赫兹")
+    ]
 
     static let gainRange: ClosedRange<Double> = -12...12
     static let preampRange: ClosedRange<Double> = -12...12
@@ -122,7 +128,7 @@ struct AudioCustomPreset: Codable, Identifiable, Equatable, Sendable {
     ) {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         self.id = id
-        self.name = String((trimmed.isEmpty ? "未命名预设" : trimmed).prefix(24))
+        self.name = String((trimmed.isEmpty ? String(localized: "未命名预设") : trimmed).prefix(24))
         self.values = values.normalized
         self.createdAt = createdAt
     }
@@ -168,10 +174,10 @@ enum AudioOutputProfileKey: String, Codable, CaseIterable, Identifiable, Sendabl
 
     var title: String {
         switch self {
-        case .speaker: return "扬声器"
-        case .wiredHeadphones: return "有线耳机"
-        case .bluetooth: return "蓝牙"
-        case .other: return "其他"
+        case .speaker: return String(localized: "扬声器")
+        case .wiredHeadphones: return String(localized: "有线耳机")
+        case .bluetooth: return String(localized: "蓝牙")
+        case .other: return String(localized: "其他")
         }
     }
 
@@ -242,7 +248,7 @@ extension AppSettings {
     mutating func saveAudioWorkbenchPreset(named rawName: String) -> AudioCustomPreset {
         let values = audioWorkbenchValues.normalized
         let trimmed = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
-        let name = String((trimmed.isEmpty ? "未命名预设" : trimmed).prefix(24))
+        let name = String((trimmed.isEmpty ? String(localized: "未命名预设") : trimmed).prefix(24))
         if let index = audioEffectCustomPresets.firstIndex(where: {
             $0.name.caseInsensitiveCompare(name) == .orderedSame
         }) {

@@ -1,5 +1,6 @@
 import Foundation
 import Combine
+import os
 
 /// Loads official charts and builds the aggregated chart.
 ///
@@ -15,10 +16,17 @@ import Combine
 /// The hash makes the order deterministic for a given day regardless of network
 /// completion order, while still letting tied songs rotate from day to day.
 /// Results are cached in memory for a short period; manual refresh bypasses the
-/// cache. If an official endpoint fails, the store automatically falls back to
-/// the aggregated result and labels the slot as a fallback.
+/// cache. The hot aggregate is also written to a persisted, TTL-limited
+/// `HomeChartSnapshot` so the home feed can render a chart shelf without
+/// duplicating these searches. If an official endpoint fails, the store
+/// automatically falls back to the aggregated result and labels the slot as a
+/// fallback.
 @MainActor
 final class ChartStore: ObservableObject {
+    /// Shared so the home feed and the Charts sheet reuse the same aggregate
+    /// cache, in-flight aggregate work, and persisted hot-chart snapshot.
+    static let shared = ChartStore()
+
     @Published private(set) var entries: [ChartEntry] = []
     @Published private(set) var isLoading = false
     @Published private(set) var errorMessage: String?
@@ -41,7 +49,17 @@ final class ChartStore: ObservableObject {
     }
 
     private var cache: [String: CachedResult] = [:]
+    private var aggregateTasks: [String: Task<ChartResult, Never>] = [:]
     private var activeToken = UUID()
+    private let performanceSignposter = OSSignposter(
+        subsystem: "com.roym.music",
+        category: "Charts"
+    )
+
+    private var snapshotRecords: [String: HomeChartSnapshot] = [:]
+    private var didLoadSnapshotRecords = false
+    private static let snapshotCacheFile = "home-chart-snapshot-v1.json"
+    private let snapshotStaleLifetime: TimeInterval = 24 * 60 * 60
 
     private let cacheLifetime: TimeInterval = 10 * 60
     private let officialLimit = 100
@@ -101,13 +119,14 @@ final class ChartStore: ObservableObject {
         }
 
         if usesAggregate {
-            let aggregate = await makeAggregateResult(
+            let aggregate = await aggregateResult(
                 category: category,
                 registry: registry,
-                dayKey: dayKey
+                dayKey: dayKey,
+                signature: signature,
+                force: force
             )
             guard !Task.isCancelled, activeToken == token else { return }
-            cache[aggregateKey] = CachedResult(result: aggregate, storedAt: Date())
             if source == .aggregate {
                 apply(aggregate)
             } else {
@@ -131,22 +150,23 @@ final class ChartStore: ObservableObject {
             )
             guard !Task.isCancelled, activeToken == token else { return }
             cache[officialKey] = CachedResult(result: result, storedAt: Date())
+            // Only let official rows reach the home shelf when the matching LX
+            // platform source can actually resolve them. Otherwise the chart
+            // page can still browse the board, but Home stays playable.
+            if category == .hot, canPlayOfficialChart(source: source, registry: registry) {
+                recordSnapshot(result, signature: signature, dayKey: dayKey)
+            }
             apply(result)
         } catch {
             guard !Task.isCancelled, activeToken == token else { return }
-            let aggregate: ChartResult
-            if let cached = cachedResult(for: aggregateKey) {
-                aggregate = cached
-            } else {
-                let fresh = await makeAggregateResult(
-                    category: category,
-                    registry: registry,
-                    dayKey: dayKey
-                )
-                guard !Task.isCancelled, activeToken == token else { return }
-                cache[aggregateKey] = CachedResult(result: fresh, storedAt: Date())
-                aggregate = fresh
-            }
+            let aggregate = await aggregateResult(
+                category: category,
+                registry: registry,
+                dayKey: dayKey,
+                signature: signature,
+                force: false
+            )
+            guard !Task.isCancelled, activeToken == token else { return }
             let fallback = repackageAggregate(
                 aggregate,
                 source: source,
@@ -155,7 +175,9 @@ final class ChartStore: ObservableObject {
             )
             apply(fallback)
             if aggregate.entries.isEmpty {
-                errorMessage = "官方榜获取失败：\(error.localizedDescription)"
+                errorMessage = String(
+                    localized: "官方榜获取失败：\(error.localizedDescription)"
+                )
             }
         }
     }
@@ -171,6 +193,107 @@ final class ChartStore: ObservableObject {
 
     func clearCache() {
         cache.removeAll()
+    }
+
+    // MARK: - Home chart snapshot
+
+    /// Returns the persisted hot-chart snapshot when it still belongs to the
+    /// current source set. `allowStale` is used for failure fallback: a snapshot
+    /// from earlier today (up to 24h old) can keep the home shelf useful while
+    /// a fresh aggregate is unavailable.
+    func homeChartSnapshot(
+        registry: SourceRegistry,
+        maxAge: TimeInterval,
+        allowStale: Bool
+    ) -> HomeChartSnapshot? {
+        loadSnapshotRecordsIfNeeded()
+        guard let snapshot = snapshotRecords[ChartCategory.hot.rawValue],
+              snapshot.signature == registry.homeSourceSignature else {
+            return nil
+        }
+        let age = Date().timeIntervalSince(snapshot.storedAt)
+        let isFresh = snapshot.dayKey == Self.dayKey(for: Date()) && age < maxAge
+        if isFresh {
+            performanceSignposter.emitEvent("Chart snapshot cache hit")
+            return snapshot
+        }
+        if allowStale, age < snapshotStaleLifetime {
+            performanceSignposter.emitEvent("Chart snapshot stale fallback")
+            return snapshot
+        }
+        return nil
+    }
+
+    /// Returns a fresh snapshot without touching the network when one exists.
+    /// Otherwise this reuses the aggregate pipeline (and its in-flight work) so
+    /// the home feed and Charts sheet never run identical hot-chart searches
+    /// concurrently. On failure the last good snapshot is returned instead.
+    func refreshHomeChartSnapshot(
+        registry: SourceRegistry,
+        maxAge: TimeInterval
+    ) async -> HomeChartSnapshot? {
+        if let fresh = homeChartSnapshot(registry: registry, maxAge: maxAge, allowStale: false) {
+            return fresh
+        }
+        let signature = registry.homeSourceSignature
+        let dayKey = Self.dayKey(for: Date())
+        let result = await aggregateResult(
+            category: .hot,
+            registry: registry,
+            dayKey: dayKey,
+            signature: signature,
+            force: false
+        )
+        guard !Task.isCancelled else { return nil }
+        // A caller that joined another screen's in-flight task can resume
+        // before that screen's aggregateResult has recorded the snapshot, so
+        // record it here too. This keeps the home shelf deterministic.
+        if !result.entries.isEmpty {
+            recordSnapshot(result, signature: signature, dayKey: dayKey)
+        }
+        return homeChartSnapshot(registry: registry, maxAge: maxAge, allowStale: true)
+    }
+
+    private func loadSnapshotRecordsIfNeeded() {
+        guard !didLoadSnapshotRecords else { return }
+        didLoadSnapshotRecords = true
+        let interval = performanceSignposter.beginInterval("Chart snapshot disk load")
+        defer { performanceSignposter.endInterval("Chart snapshot disk load", interval) }
+        if let stored = DiskStore.load(HomeChartSnapshots.self, from: Self.snapshotCacheFile) {
+            snapshotRecords = stored.snapshots
+        }
+    }
+
+    private func recordSnapshot(
+        _ result: ChartResult,
+        signature: String,
+        dayKey: String
+    ) {
+        guard result.category == .hot, !result.entries.isEmpty else { return }
+        loadSnapshotRecordsIfNeeded()
+        let snapshot = HomeChartSnapshot(
+            categoryRaw: result.category.rawValue,
+            sourceRaw: result.source.rawValue,
+            signature: signature,
+            dayKey: dayKey,
+            storedAt: Date(),
+            isFallback: result.isFallback,
+            // Home only needs the top shelf and affinity ranks; keeping 50 rows
+            // bounds the disk file and the synchronous decode on first access.
+            entries: result.entries.prefix(50).map { entry in
+                HomeChartSnapshot.Entry(
+                    rank: entry.rank,
+                    track: entry.track,
+                    badge: entry.badge
+                )
+            }
+        )
+        snapshotRecords[result.category.rawValue] = snapshot
+        let stored = HomeChartSnapshots(snapshots: snapshotRecords)
+        let fileName = Self.snapshotCacheFile
+        Task.detached(priority: .utility) {
+            DiskStore.save(stored, to: fileName)
+        }
     }
 
     // MARK: - Applying results
@@ -193,6 +316,56 @@ final class ChartStore: ObservableObject {
         return entry.result
     }
 
+    /// Shared aggregate path used by both the Charts sheet and the home feed.
+    /// Fresh results are cached for `cacheLifetime` and written into the
+    /// persisted hot-chart snapshot; concurrent callers await the same task.
+    private func aggregateResult(
+        category: ChartCategory,
+        registry: SourceRegistry,
+        dayKey: String,
+        signature: String,
+        force: Bool
+    ) async -> ChartResult {
+        let key = "aggregate.\(category.rawValue).\(dayKey).\(signature)"
+        if !force, let cached = cachedResult(for: key) {
+            performanceSignposter.emitEvent("Chart aggregate cache hit")
+            return cached
+        }
+        if !force, let task = aggregateTasks[key] {
+            performanceSignposter.emitEvent("Chart aggregate joined in-flight")
+            return await task.value
+        }
+
+        let interval = performanceSignposter.beginInterval("Chart aggregate load")
+        defer { performanceSignposter.endInterval("Chart aggregate load", interval) }
+        let result: ChartResult
+        if force {
+            let computed = await makeAggregateResult(
+                category: category,
+                registry: registry,
+                dayKey: dayKey
+            )
+            // A cancelled forced load returns an empty placeholder; never let
+            // that poison the shared cache for the next ten minutes.
+            guard !Task.isCancelled else { return computed }
+            result = computed
+        } else {
+            let task = Task {
+                await self.makeAggregateResult(
+                    category: category,
+                    registry: registry,
+                    dayKey: dayKey
+                )
+            }
+            aggregateTasks[key] = task
+            result = await task.value
+            aggregateTasks.removeValue(forKey: key)
+        }
+        cache[key] = CachedResult(result: result, storedAt: Date())
+        recordSnapshot(result, signature: signature, dayKey: dayKey)
+        return result
+    }
+
     /// Converts an aggregated base result into the slot the user is looking at,
     /// adding an honest note when the platform board itself is unavailable.
     private func repackageAggregate(
@@ -203,9 +376,15 @@ final class ChartStore: ObservableObject {
     ) -> ChartResult {
         var parts: [String] = []
         if let reason, !reason.isEmpty {
-            parts.append("官方榜暂时无法加载（\(reason)），已回退到聚合结果。")
+            parts.append(
+                String(localized: "官方榜暂时无法加载（\(reason)），已回退到聚合结果。")
+            )
         } else if board.isFallback {
-            parts.append("\(source.title)目前没有提供官方\(board.category.title)，这里显示聚合结果。")
+            parts.append(
+                String(
+                    localized: "\(source.title)目前没有提供官方\(board.category.title)，这里显示聚合结果。"
+                )
+            )
         }
         if let baseNote = base.note, !baseNote.isEmpty {
             parts.append(baseNote)
@@ -267,7 +446,7 @@ final class ChartStore: ObservableObject {
                 category: category,
                 entries: [],
                 chartTitle: category.title,
-                note: "已取消加载。",
+                note: String(localized: "已取消加载。"),
                 isFallback: false,
                 updatedAt: now
             )
@@ -338,16 +517,22 @@ final class ChartStore: ObservableObject {
         if !failures.isEmpty {
             let names = failures.keys.sorted()
             let sample = names.prefix(2).joined(separator: "、")
-            let suffix = names.count > 2 ? " 等" : ""
+            let suffix = names.count > 2 ? String(localized: " 等") : ""
             noteParts.append(
-                "\(names.count) 个音源本次搜索失败（\(sample)\(suffix)），聚合结果可能不完整。"
+                String(
+                    localized: "\(names.count) 个音源本次搜索失败（\(sample)\(suffix)），聚合结果可能不完整。"
+                )
             )
         }
         if rankedEntries.isEmpty {
             if registry.onlineSourceCount == 0 {
-                noteParts.append("还没有可用的在线音源。添加 JSON 音源或导入洛雪 JS 自定义源后即可生成聚合榜。")
+                noteParts.append(
+                    String(localized: "还没有可用的在线音源。添加 JSON 音源或导入洛雪 JS 自定义源后即可生成聚合榜。")
+                )
             } else {
-                noteParts.append("本次聚合搜索没有返回歌曲，可以下拉刷新重试。")
+                noteParts.append(
+                    String(localized: "本次聚合搜索没有返回歌曲，可以下拉刷新重试。")
+                )
             }
         }
 
@@ -367,6 +552,14 @@ final class ChartStore: ObservableObject {
             return platform.shortTitle
         }
         return registry.displayName(for: track.sourceID)
+    }
+
+    private func canPlayOfficialChart(
+        source: ChartSource,
+        registry: SourceRegistry
+    ) -> Bool {
+        guard let platform = source.platform else { return false }
+        return registry.lxSources?.qualities(for: platform).isEmpty == false
     }
 
     // MARK: - Deterministic daily ordering helpers

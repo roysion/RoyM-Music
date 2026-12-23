@@ -17,23 +17,25 @@ enum SourceClientError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .invalidURL(let value):
-            return "无法生成请求地址：\(value)"
+            return String(localized: "无法生成请求地址：\(value)")
         case .badStatus(let code):
-            return "服务端返回 HTTP \(code)"
+            return String(localized: "服务端返回 HTTP \(code)")
         case .emptyResponse:
-            return "服务端返回了空内容"
+            return String(localized: "服务端返回了空内容")
         case .invalidJSON:
-            return "响应不是有效的 JSON"
+            return String(localized: "响应不是有效的 JSON")
         case .invalidPayload(let message):
             return message
         case .missingItems(let path):
-            return "响应中找不到歌曲列表：\(path.isEmpty ? "根路径" : path)"
+            return String(
+                localized: "响应中找不到歌曲列表：\(path.isEmpty ? String(localized: "根路径") : path)"
+            )
         case .emptyStreamURL:
-            return "音源没有返回可用的播放地址"
+            return String(localized: "音源没有返回可用的播放地址")
         case .allMirrorsFailed(let sourceName, let lastMessage):
-            return "「\(sourceName)」的所有线路都不可用：\(lastMessage)"
+            return String(localized: "「\(sourceName)」的所有线路都不可用：\(lastMessage)")
         case .noEnabledMirrors(let sourceName):
-            return "「\(sourceName)」没有启用任何线路"
+            return String(localized: "「\(sourceName)」没有启用任何线路")
         }
     }
 }

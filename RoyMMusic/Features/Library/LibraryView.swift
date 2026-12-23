@@ -78,7 +78,10 @@ struct LibraryView: View {
                 Button("删除", role: .destructive) {
                     if let playlist = pendingDeletion {
                         library.deletePlaylist(id: playlist.id)
-                        app.showToast("已删除歌单「\(playlist.name)」", icon: "trash")
+                        app.showToast(
+                            String(localized: "已删除歌单「\(playlist.name)」"),
+                            icon: "trash"
+                        )
                     }
                     pendingDeletion = nil
                 }
@@ -97,7 +100,10 @@ struct LibraryView: View {
             ) {
                 Button("清空", role: .destructive) {
                     library.clearHistory()
-                    app.showToast("已清空播放记录", icon: "clock.arrow.circlepath")
+                    app.showToast(
+                        String(localized: "已清空播放记录"),
+                        icon: "clock.arrow.circlepath"
+                    )
                 }
                 Button("取消", role: .cancel) {}
             } message: {
@@ -110,7 +116,7 @@ struct LibraryView: View {
             ) {
                 Button("清空", role: .destructive) {
                     downloads.clearAllDownloads()
-                    app.showToast("已清空全部下载", icon: "trash")
+                    app.showToast(String(localized: "已清空全部下载"), icon: "trash")
                 }
                 Button("取消", role: .cancel) {}
             } message: {
@@ -209,15 +215,19 @@ struct LibraryView: View {
     private var headerSubtitle: String {
         switch app.libraryTab {
         case .playlists:
-            return "\(library.playlists.count) 个歌单 · \(library.localTracks.count) 首本地音乐"
+            return String(
+                localized: "\(library.playlists.count) 个歌单 · \(library.localTracks.count) 首本地音乐"
+            )
         case .favorites:
-            return "\(library.favorites.count) 首喜欢的歌曲"
+            return String(localized: "\(library.favorites.count) 首喜欢的歌曲")
         case .recent:
-            return "\(library.history.count) 条播放记录"
+            return String(localized: "\(library.history.count) 条播放记录")
         case .downloads:
-            var summary = "\(downloads.items.count) 首 · \(downloads.totalBytes.lxByteCount)"
+            var summary = String(
+                localized: "\(downloads.items.count) 首 · \(downloads.totalBytes.lxByteCount)"
+            )
             if !downloads.transfers.isEmpty {
-                summary += " · \(downloads.transfers.count) 个任务"
+                summary += String(localized: " · \(downloads.transfers.count) 个任务")
             }
             return summary
         }
@@ -361,7 +371,7 @@ struct LibraryView: View {
                         Spacer()
                         Button {
                             Haptic.light()
-                            batchTitle = "收藏"
+                            batchTitle = String(localized: "LibraryTab.favorites")
                             batchTracks = library.favorites
                             showBatchDownload = true
                         } label: {
@@ -489,6 +499,44 @@ struct LibraryView: View {
                 Spacer()
             }
 
+            if downloads.failedTransferCount > 0 {
+                HStack(spacing: 10) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(LXPalette.warning)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("\(downloads.failedTransferCount) 首下载失败")
+                            .font(LXFont.caption(12, weight: .semibold))
+                            .foregroundStyle(LXPalette.textPrimary)
+                        if downloads.retryPendingTransferCount > 0 {
+                            Text("其中 \(downloads.retryPendingTransferCount) 首正在等待自动重试")
+                                .font(LXFont.caption(10.5))
+                                .foregroundStyle(LXPalette.textTertiary)
+                        }
+                    }
+                    Spacer(minLength: 4)
+                    Button("重试全部") {
+                        Haptic.medium()
+                        downloads.retryAllFailedDownloads()
+                    }
+                    .font(LXFont.caption(12, weight: .semibold))
+                    .foregroundStyle(settings.settings.accent.primary)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
+                    .background(Capsule().fill(settings.settings.accent.primary.opacity(0.12)))
+                    .accessibilityLabel("重试全部失败下载")
+                }
+                .padding(12)
+                .background {
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .fill(LXPalette.warning.opacity(0.08))
+                }
+                .overlay {
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .strokeBorder(LXPalette.warning.opacity(0.22), lineWidth: 0.8)
+                }
+            }
+
             VStack(spacing: 0) {
                 ForEach(Array(downloads.transfers.enumerated()), id: \.element.id) { index, transfer in
                     DownloadTransferRow(transfer: transfer)
@@ -561,7 +609,10 @@ struct LibraryView: View {
         switch result {
         case .failure(let error):
             if (error as NSError).code == NSUserCancelledError { return }
-            app.showToast("无法选择文件：\(error.localizedDescription)", icon: "exclamationmark.triangle.fill")
+            app.showToast(
+                String(localized: "无法选择文件：\(error.localizedDescription)"),
+                icon: "exclamationmark.triangle.fill"
+            )
         case .success(let urls):
             guard !urls.isEmpty else { return }
             Task { @MainActor in
@@ -593,7 +644,7 @@ struct LibraryView: View {
             knownByPath[downloads.fileURL(for: item).standardizedFileURL.path] = item.track
         }
 
-        var report = PlaylistTransferReport(title: "导入结果")
+        var report = PlaylistTransferReport(title: String(localized: "导入结果"))
         for url in urls {
             let scoped = url.startAccessingSecurityScopedResource()
             defer {
@@ -623,18 +674,28 @@ struct LibraryView: View {
                     if trimmed.hasPrefix("{") || trimmed.hasPrefix("[") {
                         part = library.importJSONFile(data: data, fileName: name)
                     } else {
-                        var fallback = PlaylistTransferReport(title: "导入结果")
-                        fallback.failures.append("\(name)：无法识别的文件格式，仅支持 M3U/M3U8 歌单与 JSON。")
+                        var fallback = PlaylistTransferReport(
+                            title: String(localized: "导入结果")
+                        )
+                        fallback.failures.append(
+                            String(localized: "\(name)：无法识别的文件格式，仅支持 M3U/M3U8 歌单与 JSON。")
+                        )
                         part = fallback
                     }
                 } else {
-                    var fallback = PlaylistTransferReport(title: "导入结果")
-                    fallback.failures.append("\(name)：无法识别的文件格式，仅支持 M3U/M3U8 歌单与 JSON。")
+                    var fallback = PlaylistTransferReport(
+                        title: String(localized: "导入结果")
+                    )
+                    fallback.failures.append(
+                        String(localized: "\(name)：无法识别的文件格式，仅支持 M3U/M3U8 歌单与 JSON。")
+                    )
                     part = fallback
                 }
                 report.merge(part)
             } catch {
-                report.failures.append("\(name)：无法读取文件（\(error.localizedDescription)）")
+                report.failures.append(
+                    String(localized: "\(name)：无法读取文件（\(error.localizedDescription)）")
+                )
             }
         }
 
@@ -643,19 +704,23 @@ struct LibraryView: View {
            report.restoredFavorites == 0,
            report.skipped.isEmpty,
            report.failures.isEmpty {
-            report.failures.append("没有找到可导入的内容。")
+            report.failures.append(String(localized: "没有找到可导入的内容。"))
         }
 
         transferReport = report
         if report.hasIssues {
             app.showToast(
-                "导入完成，但有 \(report.skipped.count + report.failures.count) 条需要查看",
+                String(
+                    localized: "导入完成，但有 \(report.skipped.count + report.failures.count) 条需要查看"
+                ),
                 icon: "exclamationmark.triangle.fill"
             )
         } else {
             Haptic.success()
             app.showToast(
-                "已导入 \(report.importedPlaylists.count) 个歌单、\(report.addedTracks) 首歌曲",
+                String(
+                    localized: "已导入 \(report.importedPlaylists.count) 个歌单、\(report.addedTracks) 首歌曲"
+                ),
                 icon: "square.and.arrow.down"
             )
         }
@@ -669,11 +734,14 @@ struct LibraryView: View {
 
     private func createPlaylist() {
         guard let playlist = library.createPlaylist(named: newPlaylistName) else {
-            app.showToast("请输入歌单名称", icon: "exclamationmark.triangle.fill")
+            app.showToast(String(localized: "请输入歌单名称"), icon: "exclamationmark.triangle.fill")
             return
         }
         Haptic.success()
-        app.showToast("已创建歌单「\(playlist.name)」", icon: "music.note.list")
+        app.showToast(
+            String(localized: "已创建歌单「\(playlist.name)」"),
+            icon: "music.note.list"
+        )
         newPlaylistName = ""
     }
 }
@@ -784,7 +852,10 @@ private struct DownloadedRow: View {
     private func share(_ item: DownloadedTrack) {
         let url = downloads.fileURL(for: item)
         guard FileManager.default.fileExists(atPath: url.path) else {
-            app.showToast("找不到这个下载文件", icon: "exclamationmark.triangle.fill")
+            app.showToast(
+                String(localized: "找不到这个下载文件"),
+                icon: "exclamationmark.triangle.fill"
+            )
             return
         }
         do {
@@ -835,7 +906,7 @@ private struct DownloadTransferRow: View {
                         .accessibilityLabel("《\(transfer.track.title)》下载进度")
                         .accessibilityValue(progressText)
                 } else if let message = transfer.message, !message.isEmpty {
-                    Text(message)
+                    Text(AppLocalization.string(message))
                         .font(LXFont.caption(10))
                         .foregroundStyle(transfer.state == .failed ? LXPalette.warning : LXPalette.textTertiary)
                         .lineLimit(2)
@@ -889,7 +960,10 @@ private struct DownloadTransferRow: View {
 
                 Button(role: .destructive) {
                     downloads.cancelDownload(transfer.track)
-                    app.showToast("已移除下载任务《\(transfer.track.title)》", icon: "xmark.circle")
+                    app.showToast(
+                        String(localized: "已移除下载任务《\(transfer.track.title)》"),
+                        icon: "xmark.circle"
+                    )
                 } label: {
                     Label("移除任务", systemImage: "xmark.circle")
                 }
@@ -909,17 +983,25 @@ private struct DownloadTransferRow: View {
         var parts = [transfer.track.artist]
         switch transfer.state {
         case .downloading:
-            parts.append("正在下载")
+            parts.append(String(localized: "正在下载"))
         case .paused:
-            parts.append(transfer.hasResumeData ? "已暂停 · 可续传" : "已暂停 · 无续传数据")
+            parts.append(
+                transfer.hasResumeData
+                    ? String(localized: "已暂停 · 可续传")
+                    : String(localized: "已暂停 · 无续传数据")
+            )
         case .failed:
-            parts.append(transfer.hasResumeData ? "下载失败 · 可续传" : "下载失败")
+            parts.append(
+                transfer.hasResumeData
+                    ? String(localized: "下载失败 · 可续传")
+                    : String(localized: "下载失败")
+            )
         }
         return parts.joined(separator: " · ")
     }
 
     private var progressText: String {
-        guard let progress = transfer.progress else { return "未知" }
+        guard let progress = transfer.progress else { return String(localized: "未知") }
         return "\(Int((progress * 100).rounded()))%"
     }
 
@@ -933,9 +1015,12 @@ private struct DownloadTransferRow: View {
 
     private var primaryAccessibilityLabel: String {
         switch transfer.state {
-        case .downloading: return "暂停《\(transfer.track.title)》的下载"
-        case .paused: return "继续下载《\(transfer.track.title)》"
-        case .failed: return "重试下载《\(transfer.track.title)》"
+        case .downloading:
+            return String(localized: "暂停《\(transfer.track.title)》的下载")
+        case .paused:
+            return String(localized: "继续下载《\(transfer.track.title)》")
+        case .failed:
+            return String(localized: "重试下载《\(transfer.track.title)》")
         }
     }
 
@@ -1002,7 +1087,7 @@ struct TransferReportView: View {
                 }
                 .scrollIndicators(.hidden)
             }
-            .navigationTitle(report.title)
+            .navigationTitle(Text(AppLocalization.string(report.title)))
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(.hidden, for: .navigationBar)
             .toolbar {
@@ -1028,7 +1113,11 @@ struct TransferReportView: View {
                     size: 44
                 )
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(report.hasIssues ? "部分内容已导入" : "导入完成")
+                    Text(
+                        report.hasIssues
+                            ? String(localized: "部分内容已导入")
+                            : String(localized: "导入完成")
+                    )
                         .font(LXFont.body(15, weight: .semibold))
                         .foregroundStyle(LXPalette.textPrimary)
                     Text(summaryLine)
@@ -1060,13 +1149,22 @@ struct TransferReportView: View {
                 Divider().overlay(LXPalette.divider)
                 VStack(alignment: .leading, spacing: 6) {
                     if report.duplicateTracks > 0 {
-                        statLine("重复歌曲已合并", value: "\(report.duplicateTracks) 首")
+                        statLine(
+                            "重复歌曲已合并",
+                            value: String(localized: "\(report.duplicateTracks) 首")
+                        )
                     }
                     if report.importedLocalFiles > 0 {
-                        statLine("导入本地文件", value: "\(report.importedLocalFiles) 首")
+                        statLine(
+                            "导入本地文件",
+                            value: String(localized: "\(report.importedLocalFiles) 首")
+                        )
                     }
                     if report.restoredFavorites > 0 {
-                        statLine("恢复收藏", value: "\(report.restoredFavorites) 首")
+                        statLine(
+                            "恢复收藏",
+                            value: String(localized: "\(report.restoredFavorites) 首")
+                        )
                     }
                 }
             }
@@ -1078,21 +1176,23 @@ struct TransferReportView: View {
     private var summaryLine: String {
         var parts: [String] = []
         if !report.importedPlaylists.isEmpty {
-            parts.append("新建/恢复 \(report.importedPlaylists.count) 个歌单")
+            parts.append(
+                String(localized: "新建/恢复 \(report.importedPlaylists.count) 个歌单")
+            )
         }
-        parts.append("新增 \(report.addedTracks) 首歌曲")
+        parts.append(String(localized: "新增 \(report.addedTracks) 首歌曲"))
         if !report.skipped.isEmpty {
-            parts.append("跳过 \(report.skipped.count) 条")
+            parts.append(String(localized: "跳过 \(report.skipped.count) 条"))
         }
         if !report.failures.isEmpty {
-            parts.append("失败 \(report.failures.count) 条")
+            parts.append(String(localized: "失败 \(report.failures.count) 条"))
         }
         return parts.joined(separator: " · ")
     }
 
     private func statLine(_ title: String, value: String) -> some View {
         HStack {
-            Text(title)
+            Text(AppLocalization.string(title))
                 .font(LXFont.caption(12))
                 .foregroundStyle(LXPalette.textSecondary)
             Spacer()
@@ -1114,7 +1214,7 @@ struct TransferReportView: View {
                 Image(systemName: icon)
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(tint)
-                Text("\(title)（\(lines.count)）")
+                Text("\(AppLocalization.string(title))（\(lines.count)）")
                     .font(LXFont.body(14, weight: .semibold))
                     .foregroundStyle(LXPalette.textPrimary)
                 Spacer()
@@ -1122,7 +1222,7 @@ struct TransferReportView: View {
 
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(lines.indices, id: \.self) { index in
-                    Text(lines[index])
+                    Text(AppLocalization.string(lines[index]))
                         .font(LXFont.caption(11))
                         .foregroundStyle(LXPalette.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -1219,10 +1319,15 @@ struct WeeklyListeningReportView: View {
 
             HStack(alignment: .top, spacing: 8) {
                 statColumn(title: "播放次数", value: "\(summary.playCount)")
-                statColumn(title: "不同歌曲", value: "\(summary.uniqueSongCount) 首")
+                statColumn(
+                    title: "不同歌曲",
+                    value: String(localized: "\(summary.uniqueSongCount) 首")
+                )
                 statColumn(
                     title: "累计时长",
-                    value: summary.totalDuration > 0 ? summary.totalDuration.lxSpokenDuration : "未知"
+                    value: summary.totalDuration > 0
+                        ? summary.totalDuration.lxSpokenDuration
+                        : String(localized: "未知")
                 )
             }
         }
@@ -1237,7 +1342,7 @@ struct WeeklyListeningReportView: View {
                 .foregroundStyle(LXPalette.textPrimary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.65)
-            Text(title)
+            Text(AppLocalization.string(title))
                 .font(LXFont.caption(11))
                 .foregroundStyle(LXPalette.textTertiary)
         }
@@ -1246,8 +1351,12 @@ struct WeeklyListeningReportView: View {
 
     private func dateRangeText(_ summary: WeeklyListeningReport) -> String {
         let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "zh_CN")
-        formatter.dateFormat = "M 月 d 日"
+        formatter.locale = Locale.current
+        if Locale.preferredLanguages.first?.hasPrefix("zh") == true {
+            formatter.dateFormat = "M 月 d 日"
+        } else {
+            formatter.setLocalizedDateFormatFromTemplate("MMMd")
+        }
         return "\(formatter.string(from: summary.startDate)) – \(formatter.string(from: summary.endDate))"
     }
 
@@ -1292,8 +1401,8 @@ struct WeeklyListeningReportView: View {
 
     private func dayLabel(_ date: Date) -> String {
         let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "zh_CN")
-        formatter.dateFormat = "E"
+        formatter.locale = Locale.current
+        formatter.setLocalizedDateFormatFromTemplate("EEE")
         return formatter.string(from: date)
     }
 
@@ -1538,7 +1647,11 @@ struct BatchDownloadView: View {
                 .font(LXFont.caption(12, weight: .semibold))
                 .foregroundStyle(LXPalette.textPrimary)
             Spacer()
-            Button(allSelected ? "取消全选" : "全选") {
+            Button(
+                allSelected
+                    ? String(localized: "取消全选")
+                    : String(localized: "全选")
+            ) {
                 Haptic.selection()
                 if allSelected {
                     selected.removeAll()
@@ -1624,17 +1737,21 @@ struct BatchDownloadView: View {
     }
 
     private func statusText(_ track: Track, downloaded: Bool, downloading: Bool) -> String {
-        if downloading { return "\(track.artist) · 正在下载…" }
-        if downloaded { return "\(track.artist) · 已下载" }
+        if downloading {
+            return String(localized: "\(track.artist) · 正在下载…")
+        }
+        if downloaded {
+            return String(localized: "\(track.artist) · 已下载")
+        }
         switch track.kind {
         case .remote:
-            return "\(track.artist) · 可下载"
+            return String(localized: "\(track.artist) · 可下载")
         case .demo:
-            return "\(track.artist) · 示例音源，无需下载"
+            return String(localized: "\(track.artist) · 示例音源，无需下载")
         case .local:
-            return "\(track.artist) · 本地音乐，无需下载"
+            return String(localized: "\(track.artist) · 本地音乐，无需下载")
         case .downloaded:
-            return "\(track.artist) · 已下载"
+            return String(localized: "\(track.artist) · 已下载")
         }
     }
 
@@ -1651,7 +1768,11 @@ struct BatchDownloadView: View {
                         Image(systemName: "arrow.down.circle.fill")
                             .font(.system(size: 13, weight: .bold))
                     }
-                    Text(isRunning ? "正在下载…" : "下载所选（\(pendingSelection.count)）")
+                    Text(
+                        isRunning
+                            ? String(localized: "正在下载…")
+                            : String(localized: "下载所选（\(pendingSelection.count)）")
+                    )
                         .font(LXFont.body(15, weight: .semibold))
                 }
                 .foregroundStyle(.white)
@@ -1703,28 +1824,53 @@ struct BatchDownloadView: View {
             runTask = nil
 
             if outcome.isCancelled {
-                app.showToast("已停止批量下载", icon: "stop.circle")
+                app.showToast(String(localized: "已停止批量下载"), icon: "stop.circle")
             } else if outcome.completed.isEmpty {
                 if outcome.failed.isEmpty {
                     let queued = outcome.queuedForWiFi + outcome.queuedForLowPower
                     if queued > 0 {
-                        app.showToast("已加入等待队列，条件满足后自动继续", icon: "pause.circle")
+                        app.showToast(
+                            String(localized: "已加入等待队列，条件满足后自动继续"),
+                            icon: "pause.circle"
+                        )
                     } else {
-                        app.showToast("没有新的歌曲需要下载", icon: "checkmark.circle")
+                        app.showToast(
+                            String(localized: "没有新的歌曲需要下载"),
+                            icon: "checkmark.circle"
+                        )
                     }
+                } else if outcome.queuedForRetry > 0,
+                          outcome.queuedForRetry == outcome.failed.count {
+                    app.showToast(
+                        String(localized: "\(outcome.queuedForRetry) 首下载失败，将自动重试"),
+                        icon: "arrow.clockwise.circle"
+                    )
                 } else {
-                    app.showToast("批量下载未完成，\(outcome.failed.count) 首失败", icon: "exclamationmark.triangle.fill")
+                    app.showToast(
+                        String(localized: "批量下载未完成，\(outcome.failed.count) 首失败"),
+                        icon: "exclamationmark.triangle.fill"
+                    )
                 }
             } else if outcome.failed.isEmpty {
                 let queued = outcome.queuedForWiFi + outcome.queuedForLowPower
                 if queued > 0 {
-                    app.showToast("已下载 \(outcome.completed.count) 首，另有 \(queued) 首等待条件", icon: "arrow.down.circle.fill")
+                    app.showToast(
+                        String(
+                            localized: "已下载 \(outcome.completed.count) 首，另有 \(queued) 首等待条件"
+                        ),
+                        icon: "arrow.down.circle.fill"
+                    )
                 } else {
-                    app.showToast("已下载 \(outcome.completed.count) 首歌曲", icon: "arrow.down.circle.fill")
+                    app.showToast(
+                        String(localized: "已下载 \(outcome.completed.count) 首歌曲"),
+                        icon: "arrow.down.circle.fill"
+                    )
                 }
             } else {
                 app.showToast(
-                    "已下载 \(outcome.completed.count) 首，另有 \(outcome.failed.count) 首失败",
+                    String(
+                        localized: "已下载 \(outcome.completed.count) 首，另有 \(outcome.failed.count) 首失败"
+                    ),
                     icon: "exclamationmark.triangle.fill"
                 )
             }
@@ -1732,7 +1878,7 @@ struct BatchDownloadView: View {
     }
 
     private func resultCard(_ result: BatchDownloadResult) -> some View {
-        let hasQueued = result.queuedForWiFi + result.queuedForLowPower > 0
+        let hasQueued = result.queuedForWiFi + result.queuedForLowPower + result.queuedForRetry > 0
         let showsSuccess = result.failed.isEmpty && !hasQueued && !result.isCancelled
         return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
@@ -1753,7 +1899,7 @@ struct BatchDownloadView: View {
             if !result.failed.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(result.failed.indices, id: \.self) { index in
-                        Text(result.failed[index])
+                        Text(AppLocalization.string(result.failed[index]))
                             .font(LXFont.caption(11))
                             .foregroundStyle(LXPalette.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -1777,27 +1923,34 @@ struct BatchDownloadView: View {
     }
 
     private func resultSummary(_ result: BatchDownloadResult) -> String {
-        var parts: [String] = ["已下载 \(result.completed.count) 首"]
+        var parts: [String] = [
+            String(localized: "已下载 \(result.completed.count) 首")
+        ]
         if result.skippedDownloaded > 0 {
-            parts.append("跳过已下载 \(result.skippedDownloaded) 首")
+            parts.append(String(localized: "跳过已下载 \(result.skippedDownloaded) 首"))
         }
         if result.skippedDownloading > 0 {
-            parts.append("跳过下载中 \(result.skippedDownloading) 首")
+            parts.append(String(localized: "跳过下载中 \(result.skippedDownloading) 首"))
         }
         if result.unsupported > 0 {
-            parts.append("本地/示例 \(result.unsupported) 首")
+            parts.append(String(localized: "本地/示例 \(result.unsupported) 首"))
         }
         if result.queuedForWiFi > 0 {
-            parts.append("等待 Wi-Fi \(result.queuedForWiFi) 首")
+            parts.append(String(localized: "等待 Wi-Fi \(result.queuedForWiFi) 首"))
         }
         if result.queuedForLowPower > 0 {
-            parts.append("等待退出低电量 \(result.queuedForLowPower) 首")
+            parts.append(String(localized: "等待退出低电量 \(result.queuedForLowPower) 首"))
         }
-        if !result.failed.isEmpty {
-            parts.append("失败 \(result.failed.count) 首")
+        let retryCount = result.queuedForRetry
+        let permanentFailureCount = max(0, result.failed.count - retryCount)
+        if retryCount > 0 {
+            parts.append(String(localized: "将自动重试 \(retryCount) 首"))
+        }
+        if permanentFailureCount > 0 {
+            parts.append(String(localized: "失败 \(permanentFailureCount) 首"))
         }
         if result.isCancelled {
-            parts.append("已取消")
+            parts.append(String(localized: "已取消"))
         }
         return parts.joined(separator: " · ")
     }

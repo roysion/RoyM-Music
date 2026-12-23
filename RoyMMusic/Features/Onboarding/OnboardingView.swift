@@ -19,7 +19,11 @@ struct OnboardingView: View {
     @State private var page = 0
 
     private let pageCount = 3
-    private let pageTitles = ["欢迎", "功能与隐私", "手势与歌词"]
+    private let pageTitles = [
+        String(localized: "欢迎"),
+        String(localized: "功能与隐私"),
+        String(localized: "手势与歌词")
+    ]
 
     init(isReview: Bool = false, onComplete: @escaping () -> Void) {
         self.isReview = isReview
@@ -115,7 +119,11 @@ struct OnboardingView: View {
                 advance()
             } label: {
                 HStack(spacing: 8) {
-                    Text(page == pageCount - 1 ? "开始使用" : "下一步")
+                    Text(
+                        page == pageCount - 1
+                            ? String(localized: "开始使用")
+                            : String(localized: "下一步")
+                    )
                         .font(LXFont.body(16, weight: .semibold))
                     Image(systemName: page == pageCount - 1 ? "checkmark" : "arrow.right")
                         .font(.system(size: 13, weight: .bold))
@@ -128,8 +136,16 @@ struct OnboardingView: View {
                 .shadow(color: RoyMBrand.colors[1].opacity(0.35), radius: 18, x: 0, y: 9)
             }
             .buttonStyle(PressableButtonStyle())
-            .accessibilityLabel(page == pageCount - 1 ? "开始使用" : "下一步，第 \(page + 2) 页，共 \(pageCount) 页")
-            .accessibilityHint(page == pageCount - 1 ? "进入 RoyM音乐" : "查看下一页")
+            .accessibilityLabel(
+                page == pageCount - 1
+                    ? String(localized: "开始使用")
+                    : String(localized: "下一步，第 \(page + 2) 页，共 \(pageCount) 页")
+            )
+            .accessibilityHint(
+                page == pageCount - 1
+                    ? String(localized: "进入 RoyM音乐")
+                    : String(localized: "查看下一页")
+            )
         }
         .padding(.horizontal, 24)
         .padding(.top, 12)
@@ -296,11 +312,11 @@ struct OnboardingView: View {
 
     private func pageHeading(title: String, subtitle: String) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title)
+            Text(AppLocalization.string(title))
                 .font(LXFont.display(28))
                 .foregroundStyle(LXPalette.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
-            Text(subtitle)
+            Text(AppLocalization.string(subtitle))
                 .font(LXFont.body(14))
                 .foregroundStyle(LXPalette.textSecondary)
         }
@@ -332,7 +348,9 @@ struct OnboardingView: View {
         guard UIAccessibility.isVoiceOverRunning, pageTitles.indices.contains(index) else { return }
         UIAccessibility.post(
             notification: .announcement,
-            argument: "第 \(index + 1) 页，共 \(pageCount) 页：\(pageTitles[index])"
+            argument: String(
+                localized: "第 \(index + 1) 页，共 \(pageCount) 页：\(pageTitles[index])"
+            )
         )
     }
 
@@ -364,10 +382,10 @@ private struct OnboardingFeatureRow: View {
             .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 3) {
-                Text(title)
+                Text(AppLocalization.string(title))
                     .font(LXFont.body(15, weight: .semibold))
                     .foregroundStyle(LXPalette.textPrimary)
-                Text(detail)
+                Text(AppLocalization.string(detail))
                     .font(LXFont.caption(12))
                     .foregroundStyle(LXPalette.textSecondary)
                     .lineSpacing(2)
@@ -399,10 +417,10 @@ private struct OnboardingGestureRow: View {
             .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 3) {
-                Text(title)
+                Text(AppLocalization.string(title))
                     .font(LXFont.body(15, weight: .semibold))
                     .foregroundStyle(LXPalette.textPrimary)
-                Text(detail)
+                Text(AppLocalization.string(detail))
                     .font(LXFont.caption(12))
                     .foregroundStyle(LXPalette.textSecondary)
                     .lineSpacing(2)

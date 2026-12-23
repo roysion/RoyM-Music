@@ -97,7 +97,11 @@ struct QueueView: View {
                 Haptic.light()
                 isEditing.toggle()
             } label: {
-                Text(isEditing ? "完成" : "排序")
+                Text(
+                    isEditing
+                        ? String(localized: "完成")
+                        : String(localized: "排序")
+                )
                     .font(LXFont.caption(12, weight: .semibold))
                     .foregroundStyle(
                         player.queue.count > 1 && !player.isShuffled
@@ -137,9 +141,11 @@ struct QueueView: View {
 
     private var headerSubtitle: String {
         guard let index = player.currentIndex, !player.queue.isEmpty else {
-            return "\(player.queue.count) 首歌曲"
+            return String(localized: "\(player.queue.count) 首歌曲")
         }
-        return "\(player.queue.count) 首歌曲 · 正在播放第 \(index + 1) 首"
+        return String(
+            localized: "\(player.queue.count) 首歌曲 · 正在播放第 \(index + 1) 首"
+        )
     }
 
     private func queueRow(track: Track, index: Int, editing: Bool = false) -> some View {
@@ -239,9 +245,12 @@ private struct QueueCacheBadge: View {
 
     private var title: String {
         switch state {
-        case .preparing: return "解析中"
-        case .ready: return isPrevious ? "上一首已预载" : "已预载"
-        case .failed: return "预载失败"
+        case .preparing: return String(localized: "解析中")
+        case .ready:
+            return isPrevious
+                ? String(localized: "上一首已预载")
+                : String(localized: "已预载")
+        case .failed: return String(localized: "预载失败")
         }
     }
 

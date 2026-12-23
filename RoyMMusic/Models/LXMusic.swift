@@ -10,21 +10,21 @@ enum LXPlatform: String, Codable, CaseIterable, Hashable, Sendable {
 
     var title: String {
         switch self {
-        case .kw: return "酷我音乐"
-        case .kg: return "酷狗音乐"
-        case .tx: return "QQ音乐"
-        case .wy: return "网易云音乐"
-        case .mg: return "咪咕音乐"
+        case .kw: return String(localized: "酷我音乐")
+        case .kg: return String(localized: "酷狗音乐")
+        case .tx: return String(localized: "QQ音乐")
+        case .wy: return String(localized: "网易云音乐")
+        case .mg: return String(localized: "咪咕音乐")
         }
     }
 
     var shortTitle: String {
         switch self {
-        case .kw: return "酷我"
-        case .kg: return "酷狗"
+        case .kw: return String(localized: "酷我")
+        case .kg: return String(localized: "酷狗")
         case .tx: return "QQ"
-        case .wy: return "网易"
-        case .mg: return "咪咕"
+        case .wy: return String(localized: "网易")
+        case .mg: return String(localized: "咪咕")
         }
     }
 

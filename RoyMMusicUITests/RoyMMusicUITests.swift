@@ -9,13 +9,30 @@ import CoreGraphics
 /// launches a fresh process with `-uiTestsSkipOnboarding`; RootView uses that
 /// test-only launch argument to bypass the first-run cover while leaving the
 /// persisted onboarding setting untouched.
+///
+/// Launch arguments used by every test:
+/// - `-uiTestsDisableAnimations`: skips repeating/transition animations.
+/// - `-uiTestsDisableIndeterminateProgress`: swaps indeterminate ProgressViews
+///   for static glyphs so XCUITest can reach an idle state.
+/// - `-uiTestsFreezePlaybackClockUI`: replaces the player/mini-player progress
+///   displays (and the karaoke cover preview) with static UI. Playback logic
+///   still runs; only the views driven by `PlaybackClock` are removed.
+/// - `-AppleLanguages (zh-Hans)` / `-AppleLocale zh_CN`: pins the app to
+///   Simplified Chinese because the assertions below use Chinese labels.
 final class RoyMMusicUITests: XCTestCase {
     private var app: XCUIApplication!
 
     override func setUpWithError() throws {
         continueAfterFailure = false
         app = XCUIApplication()
-        app.launchArguments = ["-uiTestsSkipOnboarding", "-uiTestsDisableAnimations"]
+        app.launchArguments = [
+            "-uiTestsSkipOnboarding",
+            "-uiTestsDisableAnimations",
+            "-uiTestsDisableIndeterminateProgress",
+            "-uiTestsFreezePlaybackClockUI",
+            "-AppleLanguages", "(zh-Hans)",
+            "-AppleLocale", "zh_CN"
+        ]
         app.launch()
     }
 
@@ -61,32 +78,45 @@ final class RoyMMusicUITests: XCTestCase {
         XCTAssertTrue(closePlayer.waitForExistence(timeout: 15), "点击今日精选后应打开播放页")
 
         let playPausePredicate = NSPredicate(format: "label == %@ OR label == %@", "暂停", "播放")
-        guard let playPause = waitForHittableButton(matching: playPausePredicate, timeout: 15) else {
+        guard let loadedPlayPause = waitForHittableButton(matching: playPausePredicate, timeout: 15) else {
             XCTFail("播放页应提供播放/暂停按钮")
             return
         }
-        XCTAssertTrue(waitUntil(timeout: 10) { playPause.isEnabled }, "播放控制应完成加载")
+        XCTAssertTrue(waitUntil(timeout: 10) { loadedPlayPause.isEnabled }, "播放控制应完成加载")
 
         // The hero starts playback, but the test accepts either initial state
         // and proves both directions of the play/pause toggle.
         for _ in 0..<2 {
-            let before = playPause.label
-            let expected = before == "暂停" ? "播放" : "暂停"
+            guard let playPause = waitForHittableButton(matching: playPausePredicate, timeout: 5) else {
+                XCTFail("播放页的播放/暂停按钮应保持可点击")
+                return
+            }
+            let expected = playPause.label == "暂停" ? "播放" : "暂停"
             playPause.tap()
-            let toggled = app.buttons[expected].firstMatch
-            XCTAssertTrue(
-                toggled.waitForExistence(timeout: 10),
-                "点击播放/暂停后按钮应变为「\(expected)」"
-            )
+            guard let toggled = waitForHittableButton(
+                matching: NSPredicate(format: "label == %@", expected),
+                timeout: 10
+            ) else {
+                XCTFail("点击播放/暂停后按钮应变为「\(expected)」")
+                return
+            }
             XCTAssertTrue(waitUntil(timeout: 5) { toggled.isEnabled }, "播放控制应保持可操作")
         }
 
         // Leave playback paused so the player clock / Home playing indicator do
         // not keep the app busy while the remaining assertions run.
-        let pause = app.buttons["暂停"].firstMatch
-        if pause.exists {
+        if let pause = waitForHittableButton(
+            matching: NSPredicate(format: "label == %@", "暂停"),
+            timeout: 3
+        ) {
             pause.tap()
-            _ = app.buttons["播放"].firstMatch.waitForExistence(timeout: 10)
+            XCTAssertNotNil(
+                waitForHittableButton(
+                    matching: NSPredicate(format: "label == %@", "播放"),
+                    timeout: 10
+                ),
+                "暂停后播放按钮应可操作"
+            )
         }
 
         // EdgeSwipeBack is a UIScreenEdgePanGestureRecognizer on the left

@@ -64,7 +64,7 @@ struct TrackMetadataEditSheet: View {
                                 Image(systemName: "exclamationmark.triangle.fill")
                                     .font(.system(size: 12, weight: .semibold))
                                     .foregroundStyle(LXPalette.warning)
-                                Text(errorMessage)
+                                Text(AppLocalization.string(errorMessage))
                                     .font(LXFont.caption(12))
                                     .foregroundStyle(LXPalette.textSecondary)
                                     .fixedSize(horizontal: false, vertical: true)
@@ -80,8 +80,8 @@ struct TrackMetadataEditSheet: View {
                         }
 
                         Text(target.isLocal
-                            ? "只修改应用内显示的信息，音频文件本身不会移动或重新编码。修改标题或歌手会改变歌曲的识别标识，若与现有歌曲重复将无法保存。"
-                            : "只修改下载歌曲的显示信息，离线音频和音质保持不变。修改标题或歌手会同步到收藏、歌单、历史和本周报告。")
+                            ? String(localized: "只修改应用内显示的信息，音频文件本身不会移动或重新编码。修改标题或歌手会改变歌曲的识别标识，若与现有歌曲重复将无法保存。")
+                            : String(localized: "只修改下载歌曲的显示信息，离线音频和音质保持不变。修改标题或歌手会同步到收藏、歌单、历史和本周报告。"))
                             .font(LXFont.caption(11))
                             .foregroundStyle(LXPalette.textTertiary)
                             .lineSpacing(4)
@@ -122,10 +122,18 @@ struct TrackMetadataEditSheet: View {
         HStack(spacing: 12) {
             ArtworkView(track: target.track, size: 44, cornerRadius: 12, shadow: false)
             VStack(alignment: .leading, spacing: 3) {
-                Text(target.isLocal ? "本地歌曲" : "已下载歌曲")
+                Text(
+                    target.isLocal
+                        ? String(localized: "本地歌曲")
+                        : String(localized: "已下载歌曲")
+                )
                     .font(LXFont.body(14, weight: .semibold))
                     .foregroundStyle(LXPalette.textPrimary)
-                Text(target.isLocal ? "音频保存在 Documents/RoyMMusic/LocalMusic" : "音频保存在 Documents/RoyMMusic/Downloads")
+                Text(
+                    target.isLocal
+                        ? String(localized: "音频保存在 Documents/RoyMMusic/LocalMusic")
+                        : String(localized: "音频保存在 Documents/RoyMMusic/Downloads")
+                )
                     .font(LXFont.caption(11))
                     .foregroundStyle(LXPalette.textSecondary)
                     .lineLimit(2)
@@ -173,14 +181,14 @@ struct TrackMetadataEditSheet: View {
 
     private func field(label: String, placeholder: String, text: Binding<String>) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(label)
+            Text(AppLocalization.string(label))
                 .font(LXFont.caption(11, weight: .semibold))
                 .foregroundStyle(settings.settings.accent.primary)
-            TextField(placeholder, text: text)
+            TextField(AppLocalization.string(placeholder), text: text)
                 .font(LXFont.body(15, weight: .medium))
                 .foregroundStyle(LXPalette.textPrimary)
                 .textFieldStyle(.plain)
-                .accessibilityLabel(label)
+                .accessibilityLabel(Text(AppLocalization.string(label)))
         }
     }
 
@@ -190,7 +198,9 @@ struct TrackMetadataEditSheet: View {
             errorMessage = TrackMetadataError.emptyTitle.localizedDescription
             return
         }
-        let newArtist = artist.lxTrimmed.isEmpty ? "未知歌手" : artist.lxTrimmed
+        let newArtist = artist.lxTrimmed.isEmpty
+            ? String(localized: "未知歌手")
+            : artist.lxTrimmed
         let newAlbum = album.lxTrimmed
         let oldKey = target.track.identityKey
         let newKey = Track.identityKey(title: newTitle, artist: newArtist)
@@ -221,7 +231,10 @@ struct TrackMetadataEditSheet: View {
             }
             errorMessage = nil
             Haptic.success()
-            app.showToast("已更新《\(newTitle)》的信息", icon: "pencil")
+            app.showToast(
+                String(localized: "已更新《\(newTitle)》的信息"),
+                icon: "pencil"
+            )
             dismiss()
         } catch {
             errorMessage = error.localizedDescription

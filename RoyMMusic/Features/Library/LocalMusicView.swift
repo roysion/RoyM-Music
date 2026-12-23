@@ -37,7 +37,10 @@ struct LocalMusicView: View {
                                         context: library.localTracks,
                                         onDeleteLocal: {
                                             library.deleteLocalTrack(track)
-                                            app.showToast("已移除《\(track.title)》", icon: "trash")
+                                            app.showToast(
+                                                String(localized: "已移除《\(track.title)》"),
+                                                icon: "trash"
+                                            )
                                         }
                                     )
 
@@ -147,7 +150,10 @@ struct LocalMusicView: View {
         switch result {
         case .failure(let error):
             if (error as NSError).code == NSUserCancelledError { return }
-            app.showToast("无法选择文件：\(error.localizedDescription)", icon: "exclamationmark.triangle.fill")
+            app.showToast(
+                String(localized: "无法选择文件：\(error.localizedDescription)"),
+                icon: "exclamationmark.triangle.fill"
+            )
         case .success(let urls):
             guard !urls.isEmpty else { return }
             Task { @MainActor in
@@ -155,15 +161,23 @@ struct LocalMusicView: View {
                 if summary.added > 0 {
                     if summary.failures.isEmpty {
                         Haptic.success()
-                        app.showToast("已导入 \(summary.added) 首本地歌曲", icon: "folder.fill")
+                        app.showToast(
+                            String(localized: "已导入 \(summary.added) 首本地歌曲"),
+                            icon: "folder.fill"
+                        )
                     } else {
                         app.showToast(
-                            "已导入 \(summary.added) 首，另有 \(summary.failures.count) 首失败",
+                            String(
+                                localized: "已导入 \(summary.added) 首，另有 \(summary.failures.count) 首失败"
+                            ),
                             icon: "exclamationmark.triangle.fill"
                         )
                     }
                 } else if let firstFailure = summary.failures.first {
-                    app.showToast("导入失败：\(firstFailure)", icon: "exclamationmark.triangle.fill")
+                    app.showToast(
+                        String(localized: "导入失败：\(firstFailure)"),
+                        icon: "exclamationmark.triangle.fill"
+                    )
                 }
             }
         }

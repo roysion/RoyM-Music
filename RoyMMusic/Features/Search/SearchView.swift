@@ -8,6 +8,12 @@ struct SearchView: View {
     @EnvironmentObject private var registry: SourceRegistry
     @EnvironmentObject private var search: SearchService
 
+    /// UI-test-only hook: replace the indeterminate search spinner with a
+    /// static glyph so XCUITest can reach an idle state while results load.
+    private var suppressIndeterminateProgress: Bool {
+        ProcessInfo.processInfo.arguments.contains("-uiTestsDisableIndeterminateProgress")
+    }
+
     @State private var query = ""
     @State private var results: [Track] = []
     @State private var failures: [SourceFailure] = []
@@ -277,7 +283,7 @@ struct SearchView: View {
             sourceInfoCard
 
             Text(
-                "提示：同时搜索全部已启用的线上音源\(registry.isBuiltinSourceEnabled ? "与内置示例音源" : "")。同一首歌出现在多个音源时会自动合并，并在播放时自动切换备用源。"
+                "提示：同时搜索全部已启用的线上音源\(registry.isBuiltinSourceEnabled ? String(localized: "与内置示例音源") : "")。同一首歌出现在多个音源时会自动合并，并在播放时自动切换备用源。"
             )
                 .font(LXFont.caption(11))
                 .foregroundStyle(LXPalette.textTertiary)
@@ -297,8 +303,12 @@ struct SearchView: View {
                         .foregroundStyle(LXPalette.textPrimary)
                     Text(
                         online == 0
-                            ? (demoEnabled ? "当前仅内置示例音源可用" : "还没有可用音源")
-                            : (demoEnabled ? "\(online) 个线上音源 + 内置示例音源" : "\(online) 个线上音源")
+                            ? (demoEnabled
+                                ? String(localized: "当前仅内置示例音源可用")
+                                : String(localized: "还没有可用音源"))
+                            : (demoEnabled
+                                ? String(localized: "\(online) 个线上音源 + 内置示例音源")
+                                : String(localized: "\(online) 个线上音源"))
                     )
                         .font(LXFont.caption(12))
                         .foregroundStyle(LXPalette.textSecondary)
@@ -310,10 +320,18 @@ struct SearchView: View {
 
             HStack(alignment: .center, spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(online == 0 ? "还没有启用音源" : "线路状态")
+                    Text(
+                        online == 0
+                            ? String(localized: "还没有启用音源")
+                            : String(localized: "线路状态")
+                    )
                         .font(LXFont.caption(12, weight: .semibold))
                         .foregroundStyle(LXPalette.textPrimary)
-                    Text(online == 0 ? "添加 JSON 音源或导入洛雪 JS 音源后即可搜索完整曲库" : routeSummary)
+                    Text(
+                        online == 0
+                            ? String(localized: "添加 JSON 音源或导入洛雪 JS 音源后即可搜索完整曲库")
+                            : routeSummary
+                    )
                         .font(LXFont.caption(11))
                         .foregroundStyle(LXPalette.textSecondary)
                         .lineLimit(2)
@@ -323,7 +341,11 @@ struct SearchView: View {
                     Haptic.light()
                     app.selectedTab = .sources
                 } label: {
-                    Text(online == 0 ? "添加音源" : "管理")
+                    Text(
+                        online == 0
+                            ? String(localized: "添加音源")
+                            : String(localized: "管理")
+                    )
                         .font(LXFont.caption(12, weight: .semibold))
                         .foregroundStyle(settings.settings.accent.primary)
                         .padding(.horizontal, 12)
@@ -339,11 +361,11 @@ struct SearchView: View {
 
     private var routeSummary: String {
         let summary = registry.healthSummary
-        if registry.isTesting { return "正在测速…" }
-        guard summary.lineCount > 0 else { return "点击管理音源与线路" }
-        var text = "\(summary.reachableCount)/\(summary.lineCount) 条线路可用"
+        if registry.isTesting { return String(localized: "正在测速…") }
+        guard summary.lineCount > 0 else { return String(localized: "点击管理音源与线路") }
+        var text = String(localized: "\(summary.reachableCount)/\(summary.lineCount) 条线路可用")
         if let average = summary.averageLatencyMs {
-            text += " · 平均 \(average) ms"
+            text += String(localized: " · 平均 \(average) ms")
         }
         return text
     }
@@ -351,8 +373,14 @@ struct SearchView: View {
     private var searchingContent: some View {
         VStack(alignment: .leading, spacing: 18) {
             HStack(spacing: 10) {
-                ProgressView()
-                    .tint(LXPalette.textSecondary)
+                if suppressIndeterminateProgress {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(LXPalette.textSecondary)
+                } else {
+                    ProgressView()
+                        .tint(LXPalette.textSecondary)
+                }
                 Text("正在搜索「\(query.lxTrimmed)」")
                     .font(LXFont.body(14, weight: .medium))
                     .foregroundStyle(LXPalette.textSecondary)
@@ -383,7 +411,7 @@ struct SearchView: View {
                 groupedResultList
 
                 Text(
-                    "结果来自 \(totalSearchedSourceCount) 个音源\(registry.isBuiltinSourceEnabled ? "（含内置示例音源）" : "")，已按「\(grouping.title)」分组。点击歌曲即可播放。"
+                    "结果来自 \(totalSearchedSourceCount) 个音源\(registry.isBuiltinSourceEnabled ? String(localized: "（含内置示例音源）") : "")，已按「\(grouping.title)」分组。点击歌曲即可播放。"
                 )
                     .font(LXFont.caption(11))
                     .foregroundStyle(LXPalette.textTertiary)
@@ -405,7 +433,7 @@ struct SearchView: View {
                 .lxGlass(radius: 26)
 
                 Text(
-                    "结果来自 \(totalSearchedSourceCount) 个音源\(registry.isBuiltinSourceEnabled ? "（含内置示例音源）" : "")，点击歌曲即可播放。"
+                    "结果来自 \(totalSearchedSourceCount) 个音源\(registry.isBuiltinSourceEnabled ? String(localized: "（含内置示例音源）") : "")，点击歌曲即可播放。"
                 )
                     .font(LXFont.caption(11))
                     .foregroundStyle(LXPalette.textTertiary)
@@ -451,26 +479,30 @@ struct SearchView: View {
             case .none:
                 return nil
             case .artist:
-                let title = first.artist.lxTrimmed.isEmpty ? "未知歌手" : first.artist.lxTrimmed
+                let title = first.artist.lxTrimmed.isEmpty
+                    ? String(localized: "未知歌手")
+                    : first.artist.lxTrimmed
                 return SearchResultGroup(
                     id: key,
                     title: title,
-                    subtitle: "\(tracks.count) 首歌曲",
+                    subtitle: String(localized: "\(tracks.count) 首歌曲"),
                     tracks: tracks
                 )
             case .album:
-                let artist = first.artist.lxTrimmed.isEmpty ? "未知歌手" : first.artist.lxTrimmed
+                let artist = first.artist.lxTrimmed.isEmpty
+                    ? String(localized: "未知歌手")
+                    : first.artist.lxTrimmed
                 return SearchResultGroup(
                     id: key,
                     title: first.displayAlbum,
-                    subtitle: "\(artist) · \(tracks.count) 首歌曲",
+                    subtitle: String(localized: "\(artist) · \(tracks.count) 首歌曲"),
                     tracks: tracks
                 )
             case .source:
                 return SearchResultGroup(
                     id: key,
                     title: sourceGroupTitle(for: first),
-                    subtitle: "\(tracks.count) 首歌曲",
+                    subtitle: String(localized: "\(tracks.count) 首歌曲"),
                     tracks: tracks
                 )
             }
@@ -480,11 +512,11 @@ struct SearchView: View {
     private func sourceGroupTitle(for track: Track) -> String {
         switch track.kind {
         case .demo:
-            return "内置示例音源"
+            return String(localized: "内置示例音源")
         case .local:
-            return "本地音乐"
+            return String(localized: "本地音乐")
         case .downloaded:
-            return "已下载"
+            return String(localized: "已下载")
         case .remote:
             if let sourceID = track.sourceID, !sourceID.isEmpty {
                 return registry.displayName(for: sourceID)
@@ -492,7 +524,7 @@ struct SearchView: View {
             if let sourceID = track.searchableSourceIDs.first {
                 return registry.displayName(for: sourceID)
             }
-            return "未知音源"
+            return String(localized: "未知音源")
         }
     }
 
@@ -564,7 +596,10 @@ struct SearchView: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 Menu {
-                    filterOptionButton("全部音源", selected: filter.sourceID == nil) {
+                    filterOptionButton(
+                        String(localized: "全部音源"),
+                        selected: filter.sourceID == nil
+                    ) {
                         filter.sourceID = nil
                     }
                     Divider()
@@ -651,7 +686,9 @@ struct SearchView: View {
                 } label: {
                     filterPill(
                         icon: "bookmark",
-                        title: search.savedFilters.isEmpty ? "已保存" : "已保存 \(search.savedFilters.count)",
+                        title: search.savedFilters.isEmpty
+                            ? String(localized: "已保存")
+                            : String(localized: "已保存 \(search.savedFilters.count)"),
                         active: false
                     )
                 }
@@ -712,7 +749,7 @@ struct SearchView: View {
         HStack(spacing: 5) {
             Image(systemName: icon)
                 .font(.system(size: 10, weight: .semibold))
-            Text(title)
+            Text(AppLocalization.string(title))
                 .font(LXFont.caption(12, weight: .semibold))
                 .lineLimit(1)
             Image(systemName: "chevron.down")
@@ -760,10 +797,10 @@ struct SearchView: View {
     private var resultsSummary: some View {
         let visible = filteredResults
         let title: String = {
-            if results.isEmpty { return "没有找到歌曲" }
-            if visible.isEmpty { return "没有符合筛选的歌曲" }
-            if filter.isActive { return "筛选后 \(visible.count) 首歌曲" }
-            return "找到 \(results.count) 首歌曲"
+            if results.isEmpty { return String(localized: "没有找到歌曲") }
+            if visible.isEmpty { return String(localized: "没有符合筛选的歌曲") }
+            if filter.isActive { return String(localized: "筛选后 \(visible.count) 首歌曲") }
+            return String(localized: "找到 \(results.count) 首歌曲")
         }()
         return HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 3) {
@@ -797,12 +834,14 @@ struct SearchView: View {
     }
 
     private var resultsSubtitle: String {
-        var text = "耗时 \(Int(elapsed * 1000)) ms · 已搜索 \(totalSearchedSourceCount) 个音源"
+        var text = String(
+            localized: "耗时 \(Int(elapsed * 1000)) ms · 已搜索 \(totalSearchedSourceCount) 个音源"
+        )
         if filter.isActive, !results.isEmpty {
-            text += " · 已筛选 \(filter.activeCount) 项"
+            text += String(localized: " · 已筛选 \(filter.activeCount) 项")
         }
         if grouping != .none, !results.isEmpty {
-            text += " · 分组：\(grouping.title)"
+            text += String(localized: " · 分组：\(grouping.title)")
         }
         return text
     }
@@ -836,7 +875,7 @@ struct SearchView: View {
                             Text(failure.sourceName)
                                 .font(LXFont.caption(12, weight: .semibold))
                                 .foregroundStyle(LXPalette.textPrimary)
-                            Text(failure.message)
+                            Text(AppLocalization.string(failure.message))
                                 .font(LXFont.caption(11))
                                 .foregroundStyle(LXPalette.textSecondary)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -865,7 +904,9 @@ struct SearchView: View {
             EmptyStateView(
                 icon: "antenna.radiowaves.left.and.right",
                 title: "还没有可用音源",
-                message: "「\(query.lxTrimmed)」没有结果。添加 JSON 音源，或导入洛雪 JS 自定义源后，可以搜索更完整的曲库。",
+                message: String(
+                    localized: "「\(query.lxTrimmed)」没有结果。添加 JSON 音源，或导入洛雪 JS 自定义源后，可以搜索更完整的曲库。"
+                ),
                 actionTitle: "去添加音源",
                 action: { app.selectedTab = .sources }
             )
@@ -873,7 +914,9 @@ struct SearchView: View {
             EmptyStateView(
                 icon: "music.note.list",
                 title: "示例音源中没有结果",
-                message: "「\(query.lxTrimmed)」在内置示例音源中没有结果。添加 JSON 音源或导入洛雪 JS 自定义源后，可以搜索更完整的曲库。",
+                message: String(
+                    localized: "「\(query.lxTrimmed)」在内置示例音源中没有结果。添加 JSON 音源或导入洛雪 JS 自定义源后，可以搜索更完整的曲库。"
+                ),
                 actionTitle: "去添加音源",
                 action: { app.selectedTab = .sources }
             )
@@ -881,15 +924,19 @@ struct SearchView: View {
             EmptyStateView(
                 icon: "wifi.slash",
                 title: "音源暂时不可用",
-                message: "「\(query.lxTrimmed)」没有结果，部分音源搜索失败。展开上方失败详情，检查线路、接口配置或 JS 脚本状态后重试。",
+                message: String(
+                    localized: "「\(query.lxTrimmed)」没有结果，部分音源搜索失败。展开上方失败详情，检查线路、接口配置或 JS 脚本状态后重试。"
+                ),
                 actionTitle: "重新搜索",
                 action: { scheduleSearch(query, debounce: 0) }
             )
         } else {
             EmptyStateView(
                 icon: "magnifyingglass",
-                title: "没有找到「\(query.lxTrimmed)」",
-                message: "试试更短的关键词、歌手名，或检查已启用的音源与自定义脚本。\(demoEnabled ? "内置示例音源也参与了本次搜索。" : "")",
+                title: String(localized: "没有找到「\(query.lxTrimmed)」"),
+                message: String(
+                    localized: "试试更短的关键词、歌手名，或检查已启用的音源与自定义脚本。\(demoEnabled ? String(localized: "内置示例音源也参与了本次搜索。") : "")"
+                ),
                 actionTitle: "再搜一次",
                 action: { scheduleSearch(query, debounce: 0) }
             )
@@ -900,7 +947,9 @@ struct SearchView: View {
         EmptyStateView(
             icon: "line.3.horizontal.decrease.circle",
             title: "没有符合筛选的歌曲",
-            message: "当前找到的 \(results.count) 首歌曲都不符合所选条件。可以放宽音质或时长，切换音源，或者重置筛选查看全部结果。",
+            message: String(
+                localized: "当前找到的 \(results.count) 首歌曲都不符合所选条件。可以放宽音质或时长，切换音源，或者重置筛选查看全部结果。"
+            ),
             actionTitle: "重置筛选",
             action: {
                 Haptic.light()
@@ -975,11 +1024,17 @@ struct SearchView: View {
             filter: filter,
             grouping: grouping
         ) else {
-            app.showToast("请输入筛选名称", icon: "exclamationmark.triangle.fill")
+            app.showToast(
+                String(localized: "请输入筛选名称"),
+                icon: "exclamationmark.triangle.fill"
+            )
             return
         }
         Haptic.success()
-        app.showToast("已保存筛选「\(saved.name)」", icon: "bookmark.fill")
+        app.showToast(
+            String(localized: "已保存筛选「\(saved.name)」"),
+            icon: "bookmark.fill"
+        )
         filterNameDraft = ""
     }
 
@@ -989,7 +1044,10 @@ struct SearchView: View {
             filter = saved.filter
             grouping = saved.grouping
         }
-        app.showToast("已应用筛选「\(saved.name)」", icon: "bookmark.fill")
+        app.showToast(
+            String(localized: "已应用筛选「\(saved.name)」"),
+            icon: "bookmark.fill"
+        )
     }
 }
 

@@ -98,7 +98,10 @@ struct SourcesView: View {
                 Button("删除", role: .destructive) {
                     if let source = pendingDeletion {
                         registry.delete(source.id)
-                        app.showToast("已删除音源「\(source.name)」", icon: "trash")
+                        app.showToast(
+                            String(localized: "已删除音源「\(source.name)」"),
+                            icon: "trash"
+                        )
                     }
                     pendingDeletion = nil
                 }
@@ -117,7 +120,7 @@ struct SourcesView: View {
                 Button("删除示例音源", role: .destructive) {
                     Haptic.light()
                     registry.removeBuiltinSource()
-                    app.showToast("已删除内置示例音源", icon: "trash")
+                    app.showToast(String(localized: "已删除内置示例音源"), icon: "trash")
                 }
                 Button("取消", role: .cancel) {}
             } message: {
@@ -236,10 +239,10 @@ struct SourcesView: View {
 
     private var lxSummary: String {
         guard !lxSources.items.isEmpty else {
-            return "尚未导入脚本"
+            return String(localized: "尚未导入脚本")
         }
         if lxSources.enabledScriptCount == 0 {
-            return "\(lxSources.scriptCount) 个脚本 · 已全部停用"
+            return String(localized: "\(lxSources.scriptCount) 个脚本 · 已全部停用")
         }
         let available = lxSources.availablePlatforms.count
         let failedCount = lxSources.items.filter {
@@ -248,15 +251,21 @@ struct SourcesView: View {
         }.count
         if available == 0,
            lxSources.items.contains(where: { $0.state == .initializing }) {
-            return "正在初始化脚本…"
+            return String(localized: "正在初始化脚本…")
         }
         if available == 0, failedCount > 0 {
-            return "\(lxSources.scriptCount) 个脚本 · \(failedCount) 个初始化失败"
+            return String(
+                localized: "\(lxSources.scriptCount) 个脚本 · \(failedCount) 个初始化失败"
+            )
         }
         if failedCount > 0 {
-            return "\(lxSources.scriptCount) 个脚本 · \(available) 个平台可用 · \(failedCount) 个初始化失败"
+            return String(
+                localized: "\(lxSources.scriptCount) 个脚本 · \(available) 个平台可用 · \(failedCount) 个初始化失败"
+            )
         }
-        return "\(lxSources.scriptCount) 个脚本 · \(available) 个平台可用"
+        return String(
+            localized: "\(lxSources.scriptCount) 个脚本 · \(available) 个平台可用"
+        )
     }
 
     // MARK: - Auto route
@@ -311,7 +320,11 @@ struct SourcesView: View {
                             Image(systemName: "arrow.clockwise")
                                 .font(.system(size: 11, weight: .semibold))
                         }
-                        Text(registry.isTesting ? "测速中…" : "重新测速")
+                        Text(
+                            registry.isTesting
+                                ? String(localized: "测速中…")
+                                : String(localized: "重新测速")
+                        )
                             .font(LXFont.caption(12, weight: .semibold))
                     }
                     .foregroundStyle(LXPalette.textPrimary)
@@ -343,7 +356,7 @@ struct SourcesView: View {
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
-            Text(title)
+            Text(AppLocalization.string(title))
                 .font(LXFont.caption(10, weight: .medium))
                 .foregroundStyle(LXPalette.textSecondary)
         }
@@ -361,12 +374,14 @@ struct SourcesView: View {
 
     private func routeHint(_ summary: HealthSummary) -> String {
         if summary.sourceCount == 0 {
-            return "添加 JSON 音源后开始自动选路"
+            return String(localized: "添加 JSON 音源后开始自动选路")
         }
         if registry.autoRoute {
-            return "当前按实测延迟自动排序线路。关闭后，可在音源详情中手动指定优先线路。"
+            return String(
+                localized: "当前按实测延迟自动排序线路。关闭后，可在音源详情中手动指定优先线路。"
+            )
         }
-        return "自动选路已关闭，播放时优先使用你在音源详情中选择的线路。"
+        return String(localized: "自动选路已关闭，播放时优先使用你在音源详情中选择的线路。")
     }
 
     // MARK: - Source cards
@@ -396,7 +411,11 @@ struct SourcesView: View {
                 .labelsHidden()
                 .tint(settings.settings.accent.primary)
                 .scaleEffect(0.85)
-                .accessibilityLabel(enabled ? "停用音源 \(source.name)" : "启用音源 \(source.name)")
+                .accessibilityLabel(
+                    enabled
+                        ? String(localized: "停用音源 \(source.name)")
+                        : String(localized: "启用音源 \(source.name)")
+                )
 
                 Menu {
                     Button {
@@ -453,14 +472,14 @@ struct SourcesView: View {
 
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 8) {
-                    Text(SourceRegistry.builtinSourceName)
+                    Text(AppLocalization.string(SourceRegistry.builtinSourceName))
                         .font(LXFont.body(16, weight: .semibold))
                         .foregroundStyle(LXPalette.textPrimary)
                         .lineLimit(1)
                     CapsuleTag(text: "内置", icon: "lock.fill", tint: LXPalette.warning)
                 }
 
-                Text(SourceRegistry.builtinSourceSummary)
+                Text(AppLocalization.string(SourceRegistry.builtinSourceSummary))
                     .font(LXFont.caption(12))
                     .foregroundStyle(LXPalette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -508,7 +527,7 @@ struct SourcesView: View {
                 Button {
                     Haptic.light()
                     registry.restoreBuiltinSource()
-                    app.showToast("已恢复内置示例音源", icon: "sparkles")
+                    app.showToast(String(localized: "已恢复内置示例音源"), icon: "sparkles")
                 } label: {
                     Label("恢复示例音源", systemImage: "arrow.uturn.backward")
                         .font(LXFont.caption(12, weight: .semibold))
@@ -558,11 +577,11 @@ private struct SourceCardMain: View {
     }
 
     private var healthText: String {
-        guard isEnabled else { return "已停用" }
+        guard isEnabled else { return String(localized: "已停用") }
         let value = summary
-        if !value.checked { return "待测速" }
-        if value.reachable == 0 { return "线路不可用" }
-        return "\(value.reachable)/\(value.total) 条线路可用"
+        if !value.checked { return String(localized: "待测速") }
+        if value.reachable == 0 { return String(localized: "线路不可用") }
+        return String(localized: "\(value.reachable)/\(value.total) 条线路可用")
     }
 
     private var healthIcon: String {
@@ -601,7 +620,11 @@ private struct SourceCardMain: View {
                         .background(Capsule().fill(LXPalette.textTertiary.opacity(0.12)))
                 }
 
-                Text(source.summary.isEmpty ? "未填写描述" : source.summary)
+                Text(
+                    source.summary.isEmpty
+                        ? String(localized: "未填写描述")
+                        : source.summary
+                )
                     .font(LXFont.caption(12))
                     .foregroundStyle(LXPalette.textSecondary)
                     .lineLimit(2)
@@ -609,7 +632,11 @@ private struct SourceCardMain: View {
 
                 HStack(spacing: 6) {
                     CapsuleTag(text: healthText, icon: healthIcon, tint: healthTint, filled: true)
-                    CapsuleTag(text: "\(source.mirrors.count) 条线路", icon: "network", tint: LXPalette.textSecondary)
+                    CapsuleTag(
+                        text: String(localized: "\(source.mirrors.count) 条线路"),
+                        icon: "network",
+                        tint: LXPalette.textSecondary
+                    )
                 }
 
                 if let average = summary.average, isEnabled {

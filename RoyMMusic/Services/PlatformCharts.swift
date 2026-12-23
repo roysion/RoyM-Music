@@ -12,17 +12,17 @@ enum PlatformChartError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .unsupportedBoard:
-            return "该榜单没有可用的官方接口"
+            return String(localized: "该榜单没有可用的官方接口")
         case .invalidURL:
-            return "无法生成榜单请求地址"
+            return String(localized: "无法生成榜单请求地址")
         case .badStatus(let code):
-            return "榜单接口返回 HTTP \(code)"
+            return String(localized: "榜单接口返回 HTTP \(code)")
         case .invalidPayload(let message):
             return message
         case .service(let message):
             return message
         case .empty:
-            return "榜单接口暂时没有返回歌曲"
+            return String(localized: "榜单接口暂时没有返回歌曲")
         }
     }
 }
@@ -158,7 +158,7 @@ enum PlatformCharts {
         ]
         let plain = try JSONSerialization.data(withJSONObject: payload, options: [])
         guard let encrypted = aesECB(plain, key: kuwoWBDKey, encrypt: true) else {
-            throw PlatformChartError.service("酷我榜单请求加密失败")
+            throw PlatformChartError.service(String(localized: "酷我榜单请求加密失败"))
         }
         let dataString = encrypted.base64EncodedString()
         let time = String(Int(Date().timeIntervalSince1970 * 1000))
@@ -176,15 +176,15 @@ enum PlatformCharts {
         let responseData = try await performData(request)
         try Task.checkCancellation()
         guard let rawString = String(data: responseData, encoding: .utf8) else {
-            throw PlatformChartError.invalidPayload("酷我榜单没有返回数据")
+            throw PlatformChartError.invalidPayload(String(localized: "酷我榜单没有返回数据"))
         }
         let rawText = rawString.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !rawText.isEmpty else {
-            throw PlatformChartError.invalidPayload("酷我榜单没有返回数据")
+            throw PlatformChartError.invalidPayload(String(localized: "酷我榜单没有返回数据"))
         }
         if rawText.hasPrefix("{") {
             let object = (try? JSONSerialization.jsonObject(with: Data(rawText.utf8))) as? [String: Any]
-            throw PlatformChartError.service(string(object?["msg"]) ?? "酷我榜单请求失败")
+            throw PlatformChartError.service(string(object?["msg"]) ?? String(localized: "酷我榜单请求失败"))
         }
         let encoded = rawText.removingPercentEncoding ?? rawText
         guard let encryptedResponse = Data(
@@ -192,14 +192,14 @@ enum PlatformCharts {
             options: .ignoreUnknownCharacters
         ),
             let decrypted = aesECB(encryptedResponse, key: kuwoWBDKey, encrypt: false) else {
-            throw PlatformChartError.invalidPayload("酷我榜单响应无法解析")
+            throw PlatformChartError.invalidPayload(String(localized: "酷我榜单响应无法解析"))
         }
         let decodedObject = try? JSONSerialization.jsonObject(with: decrypted)
         guard let json = decodedObject as? [String: Any] else {
-            throw PlatformChartError.invalidPayload("酷我榜单响应无法解析")
+            throw PlatformChartError.invalidPayload(String(localized: "酷我榜单响应无法解析"))
         }
         guard int(json["code"]) == 200, let data = json["data"] as? [String: Any] else {
-            throw PlatformChartError.service(string(json["msg"]) ?? "酷我榜单服务暂不可用")
+            throw PlatformChartError.service(string(json["msg"]) ?? String(localized: "酷我榜单服务暂不可用"))
         }
         let rawItems = (data["musiclist"] as? [Any]) ?? []
         var tracks: [Track] = []
@@ -220,7 +220,7 @@ enum PlatformCharts {
             let (types, typeMap) = qualityPayloads(qualities)
             var info: [String: Any] = [
                 "name": title,
-                "singer": artist.isEmpty ? "未知艺人" : artist,
+                "singer": artist.isEmpty ? String(localized: "未知艺人") : artist,
                 "albumName": album,
                 "albumId": albumID,
                 "source": LXPlatform.kw.rawValue,
@@ -288,7 +288,7 @@ enum PlatformCharts {
             let (types, typeMap) = qualityPayloads(qualities)
             var info: [String: Any] = [
                 "name": title,
-                "singer": artist.isEmpty ? "未知艺人" : artist,
+                "singer": artist.isEmpty ? String(localized: "未知艺人") : artist,
                 "albumName": album,
                 "albumId": albumID,
                 "source": LXPlatform.kw.rawValue,
@@ -438,7 +438,7 @@ enum PlatformCharts {
         guard int(json["errcode"]) == 0,
               int(json["status"]) == 1,
               let data = json["data"] as? [String: Any] else {
-            throw PlatformChartError.service(string(json["error"]) ?? "酷狗榜单服务暂不可用")
+            throw PlatformChartError.service(string(json["error"]) ?? String(localized: "酷狗榜单服务暂不可用"))
         }
         let rawItems = (data["info"] as? [Any]) ?? []
         return FetchedChart(title: nil, tracks: kugouTracks(from: rawItems, limit: limit))
@@ -542,7 +542,7 @@ enum PlatformCharts {
             let cover = kugouCover(item)
             var info: [String: Any] = [
                 "name": title,
-                "singer": artist.isEmpty ? "未知艺人" : artist,
+                "singer": artist.isEmpty ? String(localized: "未知艺人") : artist,
                 "albumName": album,
                 "albumId": albumID,
                 "source": LXPlatform.kg.rawValue,
@@ -588,7 +588,7 @@ enum PlatformCharts {
 
     private static func fetchQQ(boardID: String, limit: Int) async throws -> FetchedChart {
         guard let topID = Int(boardID) else {
-            throw PlatformChartError.invalidPayload("QQ音乐榜单编号无效")
+            throw PlatformChartError.invalidPayload(String(localized: "QQ音乐榜单编号无效"))
         }
         let body: [String: Any] = [
             "toplist": [
@@ -623,7 +623,7 @@ enum PlatformCharts {
               let top = json["toplist"] as? [String: Any],
               int(top["code"]) == 0,
               let data = top["data"] as? [String: Any] else {
-            throw PlatformChartError.service(string(json["message"]) ?? "QQ音乐榜单服务暂不可用")
+            throw PlatformChartError.service(string(json["message"]) ?? String(localized: "QQ音乐榜单服务暂不可用"))
         }
         let metadata = data["data"] as? [String: Any]
         let chartTitle = string(metadata?["title"])
@@ -685,7 +685,7 @@ enum PlatformCharts {
             let cover = qqCover(albumMID: albumMID, singers: item["singer"])
             var info: [String: Any] = [
                 "name": songTitle,
-                "singer": artist.isEmpty ? "未知艺人" : artist,
+                "singer": artist.isEmpty ? String(localized: "未知艺人") : artist,
                 "albumName": albumName,
                 "albumId": albumMID,
                 "albumMid": albumMID,
@@ -777,7 +777,7 @@ enum PlatformCharts {
         try Task.checkCancellation()
         guard int(json["code"]) == 200,
               let playlist = json["playlist"] as? [String: Any] else {
-            throw PlatformChartError.service(string(json["message"]) ?? "网易云音乐榜单服务暂不可用")
+            throw PlatformChartError.service(string(json["message"]) ?? String(localized: "网易云音乐榜单服务暂不可用"))
         }
         let rawItems = (playlist["tracks"] as? [Any]) ?? []
         return FetchedChart(
@@ -804,7 +804,7 @@ enum PlatformCharts {
         try Task.checkCancellation()
         guard int(json["code"]) == 200,
               let result = json["result"] as? [String: Any] else {
-            throw PlatformChartError.service(string(json["message"]) ?? "网易云音乐榜单服务暂不可用")
+            throw PlatformChartError.service(string(json["message"]) ?? String(localized: "网易云音乐榜单服务暂不可用"))
         }
         let rawItems = (result["tracks"] as? [Any]) ?? []
         return FetchedChart(
@@ -885,7 +885,7 @@ enum PlatformCharts {
         let (types, typeMap) = qualityPayloads(qualities)
         var info: [String: Any] = [
             "name": title,
-            "singer": artist.isEmpty ? "未知艺人" : artist,
+            "singer": artist.isEmpty ? String(localized: "未知艺人") : artist,
             "albumName": albumName,
             "albumId": albumID,
             "source": LXPlatform.wy.rawValue,
@@ -934,7 +934,7 @@ enum PlatformCharts {
         try Task.checkCancellation()
         guard string(json["code"]) == "000000",
               let column = json["columnInfo"] as? [String: Any] else {
-            throw PlatformChartError.service(string(json["info"]) ?? "咪咕音乐榜单服务暂不可用")
+            throw PlatformChartError.service(string(json["info"]) ?? String(localized: "咪咕音乐榜单服务暂不可用"))
         }
         let rawItems = (column["contents"] as? [Any]) ?? []
         var tracks: [Track] = []
@@ -995,7 +995,7 @@ enum PlatformCharts {
         let (types, typeMap) = qualityPayloads(qualities)
         var info: [String: Any] = [
             "name": title,
-            "singer": artist.isEmpty ? "未知艺人" : artist,
+            "singer": artist.isEmpty ? String(localized: "未知艺人") : artist,
             "albumName": album,
             "albumId": albumID,
             "source": LXPlatform.mg.rawValue,
@@ -1062,7 +1062,7 @@ enum PlatformCharts {
     ) throws -> (params: String, encSecKey: String) {
         guard let data = try? JSONSerialization.data(withJSONObject: object, options: []),
               let text = String(data: data, encoding: .utf8) else {
-            throw PlatformChartError.invalidPayload("网易云榜单请求编码失败")
+            throw PlatformChartError.invalidPayload(String(localized: "网易云榜单请求编码失败"))
         }
         let fixedKey = Data("0CoJUm6Qyw8W8jud".utf8)
         let fixedIV = Data("0102030405060708".utf8)
@@ -1072,7 +1072,7 @@ enum PlatformCharts {
             iv: fixedIV,
             mode: .cbc
         ) else {
-            throw PlatformChartError.service("网易云榜单请求加密失败")
+            throw PlatformChartError.service(String(localized: "网易云榜单请求加密失败"))
         }
         let secret = randomBase62(16)
         guard let second = LXCrypto.aesEncrypt(
@@ -1081,7 +1081,7 @@ enum PlatformCharts {
             iv: fixedIV,
             mode: .cbc
         ) else {
-            throw PlatformChartError.service("网易云榜单请求加密失败")
+            throw PlatformChartError.service(String(localized: "网易云榜单请求加密失败"))
         }
         guard let encryptedKey = LXCrypto.rawRSA(
             input: Data(String(secret.reversed()).utf8),
@@ -1089,7 +1089,7 @@ enum PlatformCharts {
             exponent: 65_537,
             outputCount: 128
         ) else {
-            throw PlatformChartError.service("网易云榜单请求加密失败")
+            throw PlatformChartError.service(String(localized: "网易云榜单请求加密失败"))
         }
         return (
             params: second.base64EncodedString(),
@@ -1136,7 +1136,7 @@ enum PlatformCharts {
     private static func performData(_ request: URLRequest) async throws -> Data {
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse else {
-            throw PlatformChartError.invalidPayload("榜单服务没有返回有效响应")
+            throw PlatformChartError.invalidPayload(String(localized: "榜单服务没有返回有效响应"))
         }
         guard (200..<300).contains(http.statusCode) else {
             throw PlatformChartError.badStatus(http.statusCode)
@@ -1148,13 +1148,13 @@ enum PlatformCharts {
         let data = try await performData(request)
         do {
             guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-                throw PlatformChartError.invalidPayload("榜单服务返回的不是 JSON 对象")
+                throw PlatformChartError.invalidPayload(String(localized: "榜单服务返回的不是 JSON 对象"))
             }
             return object
         } catch let error as PlatformChartError {
             throw error
         } catch {
-            throw PlatformChartError.invalidPayload("榜单服务返回了无法解析的数据")
+            throw PlatformChartError.invalidPayload(String(localized: "榜单服务返回了无法解析的数据"))
         }
     }
 
@@ -1184,7 +1184,7 @@ enum PlatformCharts {
         return Track(
             id: "remote::\(platform.sourceID)::\(songID)",
             title: title,
-            artist: artist.isEmpty ? "未知艺人" : artist,
+            artist: artist.isEmpty ? String(localized: "未知艺人") : artist,
             album: album,
             duration: duration,
             coverURL: normalizeCover(coverURL),
@@ -1207,7 +1207,7 @@ enum PlatformCharts {
         guard JSONSerialization.isValidJSONObject(info),
               let data = try? JSONSerialization.data(withJSONObject: info, options: []),
               let string = String(data: data, encoding: .utf8) else {
-            throw PlatformChartError.invalidPayload("歌曲信息编码失败")
+            throw PlatformChartError.invalidPayload(String(localized: "歌曲信息编码失败"))
         }
         return string
     }

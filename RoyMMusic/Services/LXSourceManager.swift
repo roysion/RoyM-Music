@@ -88,7 +88,7 @@ struct LXScriptImportPreview: Identifiable {
     }
 
     var platformSummary: String {
-        guard !platforms.isEmpty else { return "未声明可用平台" }
+        guard !platforms.isEmpty else { return String(localized: "未声明可用平台") }
         return platforms
             .map { "\($0.platform.shortTitle)（\($0.qualityLabel)）" }
             .joined(separator: "、")
@@ -135,19 +135,21 @@ enum LXImportError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .invalidURL:
-            return "请输入有效的 http 或 https 链接"
+            return String(localized: "请输入有效的 http 或 https 链接")
         case .downloadFailed(let message):
-            return "下载脚本失败：\(message)"
+            return String(localized: "下载脚本失败：\(message)")
         case .tooLarge:
-            return "脚本文件过大（最多 2 MB）"
+            return String(localized: "脚本文件过大（最多 2 MB）")
         case .invalidText:
-            return "脚本不是有效的 UTF-8 文本"
+            return String(localized: "脚本不是有效的 UTF-8 文本")
         case .emptyScript:
-            return "脚本内容为空"
+            return String(localized: "脚本内容为空")
         case .looksLikeJSON:
-            return "这看起来是 JSON 音源。JSON 音源请使用「添加 JSON 音源」导入。"
+            return String(
+                localized: "这看起来是 JSON 音源。JSON 音源请使用「添加 JSON 音源」导入。"
+            )
         case .missingMetadata:
-            return "未找到洛雪自定义源元数据（@name 等）"
+            return String(localized: "未找到洛雪自定义源元数据（@name 等）")
         }
     }
 }
@@ -459,20 +461,26 @@ final class LXSourceManager: ObservableObject {
         var warnings: [String] = []
 
         if !validated.hadVersion {
-            warnings.append("脚本未声明 @version，将使用默认版本 1.0.0。")
+            warnings.append(String(localized: "脚本未声明 @version，将使用默认版本 1.0.0。"))
         }
         if let fileName {
             let lowercased = fileName.lowercased()
             if !lowercased.hasSuffix(".js") {
-                warnings.append("所选文件「\(fileName)」的扩展名不是 .js，请确认它是洛雪 JS 自定义源脚本。")
+                warnings.append(
+                    String(localized: "所选文件「\(fileName)」的扩展名不是 .js，请确认它是洛雪 JS 自定义源脚本。")
+                )
             }
         }
         if validated.byteCount > (Self.maxScriptBytes * 3) / 4 {
-            warnings.append("脚本大小接近 2 MB 上限，过大可能影响初始化速度。")
+            warnings.append(
+                String(localized: "脚本大小接近 2 MB 上限，过大可能影响初始化速度。")
+            )
         }
         if items.contains(where: { $0.record.metadata.name == metadata.name }) {
             warnings.append(
-                "已存在同名脚本「\(metadata.name)」；确认导入会替换原脚本，并保留原有启用状态与导入时间。"
+                String(
+                    localized: "已存在同名脚本「\(metadata.name)」；确认导入会替换原脚本，并保留原有启用状态与导入时间。"
+                )
             )
         }
 
@@ -495,7 +503,9 @@ final class LXSourceManager: ObservableObject {
 
         let platforms = Self.platformSupports(from: declarations)
         if platforms.isEmpty {
-            warnings.append("脚本没有声明可用的 musicUrl 平台，导入后无法解析播放地址。")
+        warnings.append(
+            String(localized: "脚本没有声明可用的 musicUrl 平台，导入后无法解析播放地址。")
+        )
         }
 
         return LXScriptImportPreview(

@@ -14,6 +14,9 @@ struct HomeView: View {
         systemReduceMotion || ProcessInfo.processInfo.arguments.contains("-uiTestsDisableAnimations")
     }
     @State private var showCharts = false
+    /// Pushed category page. It carries the 10 shelf seeds so the page can show
+    /// content immediately while it rebuilds/joins the 100-track queue.
+    @State private var categoryRoute: HomeCategoryRoute?
     @State private var carouselIndex = 0
     @State private var recommendationOffset = 0
     /// The song that was playing when the current For You batch was selected.
@@ -37,6 +40,11 @@ struct HomeView: View {
                             .padding(.horizontal, 20)
                     }
 
+                    if let track = continueTrack {
+                        continueSection(track)
+                            .padding(.horizontal, 20)
+                    }
+
                     chartsEntry
                         .padding(.horizontal, 20)
 
@@ -48,6 +56,10 @@ struct HomeView: View {
                         shelfSection(taste, queue: taste.tracks)
                     }
 
+                    if homeFeed.chartShelf != nil {
+                        chartRecommendationSection
+                    }
+
                     if homeFeed.isLoadingCategories || !homeFeed.categoryShelves.isEmpty {
                         categoryRecommendationSection
                     }
@@ -55,7 +67,7 @@ struct HomeView: View {
                     quickActions
                         .padding(.horizontal, 20)
 
-                    if !library.history.isEmpty {
+                    if !recentShelfTracks.isEmpty {
                         recentSection
                     }
 
@@ -104,6 +116,9 @@ struct HomeView: View {
                 ChartsView(onClose: { showCharts = false })
                     .presentationDetents([.large])
                     .presentationDragIndicator(.visible)
+            }
+            .navigationDestination(item: $categoryRoute) { route in
+                CategoryDetailView(route: route)
             }
         }
     }
@@ -221,15 +236,19 @@ struct HomeView: View {
 
     private var sourcePillText: String {
         if registry.onlineSourceCount == 0 {
-            return registry.isBuiltinSourceEnabled ? "示例音源" : "无音源"
+            return registry.isBuiltinSourceEnabled
+                ? String(localized: "示例音源")
+                : String(localized: "无音源")
         }
-        if registry.isTesting { return "测速中" }
+        if registry.isTesting { return String(localized: "测速中") }
         let summary = registry.healthSummary
         if summary.lineCount > 0, summary.reachableCount == 0 {
             let lxCount = max(0, registry.onlineSourceCount - summary.sourceCount)
-            return lxCount > 0 ? "JSON 待测" : "线路待测"
+            return lxCount > 0
+                ? String(localized: "JSON 待测")
+                : String(localized: "线路待测")
         }
-        return "\(registry.onlineSourceCount) 个音源"
+        return String(localized: "\(registry.onlineSourceCount) 个音源")
     }
 
     private var sourceDotColor: Color {
@@ -427,8 +446,8 @@ struct HomeView: View {
 
                         Text(
                             homeFeed.isDemoFallback
-                                ? "内置示例音源 · 离线可用"
-                                : "\(homeFeed.dailyThemeTitle) · \(heroSourceLabel(for: track))"
+                                ? String(localized: "内置示例音源 · 离线可用")
+                                : "\(AppLocalization.string(homeFeed.dailyThemeTitle)) · \(heroSourceLabel(for: track))"
                         )
                             .font(LXFont.caption(11, weight: .semibold))
                             .foregroundStyle(Color.white.opacity(0.65))
@@ -484,17 +503,16 @@ struct HomeView: View {
     }
 
     private func heroSourceLabel(for track: Track) -> String {
-        if homeFeed.isDemoFallback { return "内置示例音源" }
+        if homeFeed.isDemoFallback { return String(localized: "内置示例音源") }
         if let hero = homeFeed.hero, hero.identityKey == track.identityKey {
-            return homeFeed.heroSourceName ?? "RoyM音乐"
+            return homeFeed.heroSourceName ?? String(localized: "RoyM音乐")
         }
         let name = registry.displayName(for: track.sourceID)
-        switch name {
-        case "未知音源", "不可用的音源":
-            return "RoyM音乐"
-        default:
-            return name
+        if name == String(localized: "未知音源")
+            || name == String(localized: "不可用的音源") {
+            return String(localized: "RoyM音乐")
         }
+        return name
     }
 
     private func resetHomePaging() {
@@ -551,11 +569,15 @@ struct HomeView: View {
     private var emptyFeedMessage: String {
         if registry.onlineSourceCount == 0 {
             if registry.isBuiltinSourceEnabled {
-                return "正在准备示例内容，下拉或稍后刷新即可。"
+                return String(localized: "正在准备示例内容，下拉或稍后刷新即可。")
             }
-            return "添加 JSON 音源或导入洛雪 JS 音源后，首页会自动更新今日精选和为你推荐。"
+            return String(
+                localized: "添加 JSON 音源或导入洛雪 JS 音源后，首页会自动更新今日精选和为你推荐。"
+            )
         }
-        return "当前音源暂时没有返回推荐内容，可以下拉刷新或去搜索页面换一个关键词。"
+        return String(
+            localized: "当前音源暂时没有返回推荐内容，可以下拉刷新或去搜索页面换一个关键词。"
+        )
     }
 
     private func homeSmallButton(
@@ -571,7 +593,7 @@ struct HomeView: View {
             HStack(spacing: 6) {
                 Image(systemName: icon)
                     .font(.system(size: 11, weight: .semibold))
-                Text(title)
+                Text(AppLocalization.string(title))
                     .font(LXFont.caption(12, weight: .semibold))
             }
             .foregroundStyle(filled ? Color.white : LXPalette.textPrimary)
@@ -602,7 +624,7 @@ struct HomeView: View {
                 Text("推荐更新提示")
                     .font(LXFont.caption(11, weight: .semibold))
                     .foregroundStyle(LXPalette.textPrimary)
-                Text(message)
+                Text(AppLocalization.string(message))
                     .font(LXFont.caption(11))
                     .foregroundStyle(LXPalette.textSecondary)
                     .lineLimit(3)
@@ -654,11 +676,19 @@ struct HomeView: View {
     private func shelfSection(
         _ section: HomeFeedSection,
         queue: [Track],
-        categoryID: String? = nil
+        categoryID: String? = nil,
+        ranks: [String: Int]? = nil,
+        headerActionTitle: String? = nil,
+        headerAction: (() -> Void)? = nil
     ) -> some View {
         let isPreparingQueue = categoryID.map { homeFeed.isPreparingCategoryQueue($0) } ?? false
         return VStack(alignment: .leading, spacing: 12) {
-            SectionHeader(title: section.title, subtitle: section.subtitle)
+            SectionHeader(
+                title: section.title,
+                subtitle: section.subtitle,
+                actionTitle: headerActionTitle,
+                action: headerAction
+            )
                 .padding(.horizontal, 20)
 
             ScrollView(.horizontal, showsIndicators: false) {
@@ -671,10 +701,23 @@ struct HomeView: View {
                                 playTrack(track, in: queue)
                             }
                         } label: {
-                            shelfCard(track)
+                            shelfCard(track, rank: ranks?[track.identityKey])
                         }
                         .buttonStyle(PressableButtonStyle())
                         .disabled(isPreparingQueue)
+                        .accessibilityLabel(
+                            shelfCardAccessibilityLabel(
+                                track,
+                                section: section,
+                                categoryID: categoryID,
+                                rank: ranks?[track.identityKey]
+                            )
+                        )
+                        .accessibilityValue(
+                            player.currentTrack?.identityKey == track.identityKey
+                                ? String(localized: "正在播放")
+                                : ""
+                        )
                     }
                 }
                 .padding(.horizontal, 20)
@@ -700,6 +743,25 @@ struct HomeView: View {
         }
     }
 
+    private func shelfCardAccessibilityLabel(
+        _ track: Track,
+        section: HomeFeedSection,
+        categoryID: String?,
+        rank: Int?
+    ) -> String {
+        var parts = ["\(track.title)，\(track.artist)"]
+        if categoryID != nil {
+            parts.append(
+                String(localized: "\(AppLocalization.string(section.title))分类")
+            )
+        }
+        if let rank {
+            parts.append(String(localized: "热歌榜第 \(rank) 名"))
+        }
+        parts.append(String(localized: "点击播放"))
+        return parts.joined(separator: "，")
+    }
+
     // MARK: - Personal and category shelves
 
     /// A shelf based on local listening history / favorites. It is rendered
@@ -719,12 +781,12 @@ struct HomeView: View {
 
     private var personalShelfSubtitle: String {
         if !library.history.isEmpty, !library.favorites.isEmpty {
-            return "根据最近播放与收藏口味"
+            return String(localized: "根据最近播放与收藏口味")
         }
         if !library.history.isEmpty {
-            return "根据最近常听的口味"
+            return String(localized: "根据最近常听的口味")
         }
-        return "根据你的收藏口味"
+        return String(localized: "根据你的收藏口味")
     }
 
     private var personalShelfTracks: [Track] {
@@ -796,10 +858,160 @@ struct HomeView: View {
                 shelfSection(
                     section,
                     queue: section.tracks,
-                    categoryID: section.categoryID
+                    categoryID: section.categoryID,
+                    headerActionTitle: "查看全部",
+                    headerAction: { openCategory(section) }
                 )
             }
         }
+    }
+
+    // MARK: - Continue listening
+
+    /// Current/restored player track when there is one, otherwise the most
+    /// recent history entry. The recent shelf filters this identity out so the
+    /// same song is not offered twice on the same screen.
+    private var continueTrack: Track? {
+        if let current = player.currentTrack {
+            return current
+        }
+        return library.history.first
+    }
+
+    private var recentShelfTracks: [Track] {
+        let continueKey = continueTrack?.identityKey
+        return Array(
+            library.history
+                .filter { $0.identityKey != continueKey }
+                .prefix(8)
+        )
+    }
+
+    private func continueSection(_ track: Track) -> some View {
+        let isCurrent = player.currentTrack?.identityKey == track.identityKey
+        let isPlaying = isCurrent && player.isPlaying
+        return Button {
+            continueListening()
+        } label: {
+            HStack(spacing: 14) {
+                ZStack(alignment: .bottomTrailing) {
+                    ArtworkView(track: track, size: 64, cornerRadius: 18)
+                    Circle()
+                        .fill(Color.white.opacity(0.94))
+                        .frame(width: 26, height: 26)
+                        .overlay {
+                            if isPlaying {
+                                PlayingIndicator(isPlaying: true)
+                            } else {
+                                Image(systemName: "play.fill")
+                                    .font(.system(size: 10, weight: .bold))
+                                    .foregroundStyle(Color(hex: "#16161E"))
+                                    .offset(x: 1)
+                            }
+                        }
+                        .shadow(color: Color.black.opacity(0.2), radius: 5, x: 0, y: 2)
+                        .padding(6)
+                }
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(
+                        isPlaying
+                            ? String(localized: "正在播放")
+                            : String(localized: "继续听")
+                    )
+                        .font(LXFont.caption(11, weight: .semibold))
+                        .foregroundStyle(settings.settings.accent.primary)
+                    Text(track.title)
+                        .font(LXFont.body(15, weight: .semibold))
+                        .foregroundStyle(LXPalette.textPrimary)
+                        .lineLimit(1)
+                    Text("\(track.artist) · \(continueSubtitle(isCurrent: isCurrent))")
+                        .font(LXFont.caption(11))
+                        .foregroundStyle(LXPalette.textSecondary)
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 4)
+
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(LXPalette.textTertiary)
+            }
+            .padding(14)
+            .lxGlass(radius: 22)
+        }
+        .buttonStyle(PressableButtonStyle(scale: 0.985))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(continueAccessibilityLabel(track, isPlaying: isPlaying))
+        .accessibilityHint(
+            isPlaying
+                ? String(localized: "打开播放器")
+                : (isCurrent
+                    ? String(localized: "从暂停位置继续当前播放队列")
+                    : String(localized: "从最近播放开始播放"))
+        )
+    }
+
+    private func continueSubtitle(isCurrent: Bool) -> String {
+        guard isCurrent else {
+            return String(localized: "上次播放")
+        }
+        if let index = player.currentIndex, player.queue.count > 1 {
+            return String(localized: "播放队列 \(index + 1)/\(player.queue.count)")
+        }
+        return player.isRestoredSession
+            ? String(localized: "上次停下的位置")
+            : String(localized: "当前播放")
+    }
+
+    private func continueAccessibilityLabel(_ track: Track, isPlaying: Bool) -> String {
+        let action = isPlaying
+            ? String(localized: "打开播放器")
+            : String(localized: "继续播放")
+        return "\(action)《\(track.title)》，\(track.artist)"
+    }
+
+    private func continueListening() {
+        Haptic.medium()
+        if let current = player.currentTrack {
+            if !player.isPlaying {
+                player.togglePlayPause()
+            }
+            app.openPlayer()
+        } else if let last = library.history.first {
+            player.play(last, in: library.history)
+            app.openPlayer()
+        }
+    }
+
+    // MARK: - Chart shelf
+
+    private var chartRecommendationSection: some View {
+        Group {
+            if let shelf = homeFeed.chartShelf {
+                shelfSection(
+                    shelf,
+                    queue: shelf.tracks,
+                    ranks: homeFeed.chartRankByKey,
+                    headerActionTitle: "全部榜单",
+                    headerAction: {
+                        Haptic.light()
+                        showCharts = true
+                    }
+                )
+            }
+        }
+    }
+
+    private func openCategory(_ section: HomeFeedSection) {
+        guard let categoryID = section.categoryID else { return }
+        Haptic.light()
+        categoryRoute = HomeCategoryRoute(
+            categoryID: categoryID,
+            title: section.title,
+            subtitle: section.subtitle,
+            seedTracks: section.tracks
+        )
     }
 
     private static func reasonSymbol(_ reason: String) -> String {
@@ -817,15 +1029,16 @@ struct HomeView: View {
 
     /// The For You pool is the daily queue minus the daily hero and the five
     /// Today's Picks carousel tracks, so the same song cannot appear in both
-    /// places at once. Matches from listening history and favorites are ranked
-    /// first; the rest keeps the store's daily order.
+    /// places at once. Matches from listening history, favorites, and the
+    /// shared hot chart are ranked first; the rest keeps the store's daily order.
     private var recommendationPool: [Track] {
         let carouselKeys = Set(carouselTracks.map(\.identityKey))
         let base = homeFeed.playbackTracks.filter { !carouselKeys.contains($0.identityKey) }
         return HomeRecommendationRanking.ordered(
             base,
             history: library.history,
-            favorites: library.favorites
+            favorites: library.favorites,
+            chartRanks: homeFeed.chartRankByKey
         )
     }
 
@@ -918,14 +1131,18 @@ struct HomeView: View {
             player.play(first, in: newBatch)
         } else {
             // Unrelated music (or nothing) is playing: only rotate and confirm.
-            app.showToast("已换一批", icon: "arrow.triangle.2.circlepath")
+            app.showToast(String(localized: "已换一批"), icon: "arrow.triangle.2.circlepath")
         }
     }
 
     @ViewBuilder
     private func recommendationModule(_ section: HomeFeedSection) -> some View {
         let batch = recommendationBatch
-        let profile = HomeTasteProfile(history: library.history, favorites: library.favorites)
+        let profile = HomeTasteProfile(
+            history: library.history,
+            favorites: library.favorites,
+            chartRanks: homeFeed.chartRankByKey
+        )
         VStack(alignment: .leading, spacing: 12) {
             recommendationHeader(section)
                 .padding(.horizontal, 20)
@@ -974,7 +1191,7 @@ struct HomeView: View {
         HStack(alignment: .top, spacing: 10) {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
-                    Text(section.title)
+                    Text(AppLocalization.string(section.title))
                         .font(LXFont.title(21))
                         .foregroundStyle(LXPalette.textPrimary)
                     CapsuleTag(
@@ -984,7 +1201,7 @@ struct HomeView: View {
                     )
                 }
                 if let subtitle = section.subtitle {
-                    Text(subtitle)
+                    Text(AppLocalization.string(subtitle))
                         .font(LXFont.caption(12))
                         .foregroundStyle(LXPalette.textTertiary)
                         .lineLimit(1)
@@ -1099,8 +1316,12 @@ struct HomeView: View {
             .shadow(color: Color.black.opacity(0.20), radius: 18, x: 0, y: 10)
         }
         .buttonStyle(PressableButtonStyle(scale: 0.985))
-        .accessibilityLabel("为你推荐主打：\(track.title)，\(track.artist)，推荐理由：\(reason)，点击播放")
-        .accessibilityValue(isActive ? "正在播放" : "")
+        .accessibilityLabel(
+            String(
+                localized: "为你推荐主打：\(track.title)，\(track.artist)，推荐理由：\(AppLocalization.string(reason))，点击播放"
+            )
+        )
+        .accessibilityValue(isActive ? String(localized: "正在播放") : "")
     }
 
     private func recommendationCard(_ track: Track, reason: String) -> some View {
@@ -1168,11 +1389,15 @@ struct HomeView: View {
             }
         }
         .buttonStyle(PressableButtonStyle(scale: 0.975))
-        .accessibilityLabel("\(track.title)，\(track.artist)，推荐理由：\(reason)，点击播放")
-        .accessibilityValue(isActive ? "正在播放" : "")
+        .accessibilityLabel(
+            String(
+                localized: "\(track.title)，\(track.artist)，推荐理由：\(AppLocalization.string(reason))，点击播放"
+            )
+        )
+        .accessibilityValue(isActive ? String(localized: "正在播放") : "")
     }
 
-    private func shelfCard(_ track: Track) -> some View {
+    private func shelfCard(_ track: Track, rank: Int? = nil) -> some View {
         let isActive = player.currentTrack?.identityKey == track.identityKey
         return VStack(alignment: .leading, spacing: 8) {
             ZStack(alignment: .bottomTrailing) {
@@ -1193,6 +1418,12 @@ struct HomeView: View {
                     }
                     .shadow(color: Color.black.opacity(0.2), radius: 7, x: 0, y: 3)
                     .padding(10)
+            }
+            .overlay(alignment: .topLeading) {
+                if let rank {
+                    RecommendationReasonTag(text: "Top \(rank)", icon: "flame.fill")
+                        .padding(8)
+                }
             }
 
             Text(track.title)
@@ -1285,7 +1516,7 @@ struct HomeView: View {
                     .background(Circle().fill(tint.opacity(0.14)))
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
+                    Text(AppLocalization.string(title))
                         .font(LXFont.caption(11, weight: .semibold))
                         .foregroundStyle(LXPalette.textPrimary)
                         .lineLimit(1)
@@ -1326,7 +1557,7 @@ struct HomeView: View {
 
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .top, spacing: 14) {
-                    ForEach(Array(library.history.prefix(8))) { track in
+                    ForEach(recentShelfTracks) { track in
                         Button {
                             Haptic.light()
                             player.play(track, in: library.history)
@@ -1408,28 +1639,30 @@ struct HomeView: View {
         let online = registry.onlineSourceCount
         if online == 0 {
             return registry.isBuiltinSourceEnabled
-                ? "当前仅内置示例音源可用 · 点击管理音源"
-                : "还没有可用音源 · 点击添加音源"
+                ? String(localized: "当前仅内置示例音源可用 · 点击管理音源")
+                : String(localized: "还没有可用音源 · 点击添加音源")
         }
-        if registry.isTesting { return "正在检测线路延迟…" }
+        if registry.isTesting { return String(localized: "正在检测线路延迟…") }
 
         let summary = registry.healthSummary
         var parts: [String] = []
         if summary.sourceCount > 0 {
-            parts.append("\(summary.sourceCount) 个 JSON 音源")
+            parts.append(String(localized: "\(summary.sourceCount) 个 JSON 音源"))
         }
         let lxCount = max(0, online - summary.sourceCount)
         if lxCount > 0 {
-            parts.append("\(lxCount) 个洛雪平台")
+            parts.append(String(localized: "\(lxCount) 个洛雪平台"))
         }
         if summary.lineCount > 0 {
-            parts.append("\(summary.reachableCount)/\(summary.lineCount) 条线路可用")
+            parts.append(
+                String(localized: "\(summary.reachableCount)/\(summary.lineCount) 条线路可用")
+            )
         }
         if let latency = summary.averageLatencyMs, summary.reachableCount > 0 {
-            parts.append("平均 \(latency) ms")
+            parts.append(String(localized: "平均 \(latency) ms"))
         }
         if parts.isEmpty {
-            parts.append("\(online) 个音源")
+            parts.append(String(localized: "\(online) 个音源"))
         }
         return parts.joined(separator: " · ")
     }
@@ -1446,9 +1679,13 @@ struct HomeView: View {
     private var disclaimerText: String {
         var lines: [String] = []
         if registry.isBuiltinSourceEnabled {
-            lines.append("示例曲目、歌词与封面均为原创合成内容，仅作功能演示。")
+            lines.append(
+                String(localized: "示例曲目、歌词与封面均为原创合成内容，仅作功能演示。")
+            )
         }
-        lines.append("所有线上音源均由你自行配置，请遵守当地法律与版权规定。")
+        lines.append(
+            String(localized: "所有线上音源均由你自行配置，请遵守当地法律与版权规定。")
+        )
         return lines.joined(separator: "\n")
     }
 }
@@ -1462,7 +1699,7 @@ private struct RecommendationReasonTag: View {
         HStack(spacing: 3) {
             Image(systemName: icon)
                 .font(.system(size: 8, weight: .bold))
-            Text(text)
+            Text(AppLocalization.string(text))
                 .font(LXFont.caption(9, weight: .bold))
                 .lineLimit(1)
         }
@@ -1473,20 +1710,23 @@ private struct RecommendationReasonTag: View {
         .overlay {
             Capsule().strokeBorder(Color.white.opacity(0.20), lineWidth: 0.6)
         }
-        .accessibilityLabel("推荐理由：\(text)")
+        .accessibilityLabel(
+            String(localized: "推荐理由：\(AppLocalization.string(text))")
+        )
     }
 }
 
-/// Local taste signals derived from listening history and favorites. Only
-/// identity keys and normalized artist names are kept, so scoring is cheap and
-/// deterministic for every render.
+/// Local taste signals derived from listening history, favorites, and the
+/// shared hot chart. Only identity keys, chart ranks, and normalized artist
+/// names are kept, so scoring stays cheap and deterministic for every render.
 private struct HomeTasteProfile {
     private let historyRank: [String: Int]
     private let favoriteKeys: Set<String>
     private let historyArtists: Set<String>
     private let favoriteArtists: Set<String>
+    private let chartRanks: [String: Int]
 
-    init(history: [Track], favorites: [Track]) {
+    init(history: [Track], favorites: [Track], chartRanks: [String: Int] = [:]) {
         var rank: [String: Int] = [:]
         var artists: Set<String> = []
         for (index, track) in history.enumerated() {
@@ -1503,10 +1743,11 @@ private struct HomeTasteProfile {
         historyArtists = artists
         favoriteKeys = Set(favorites.map(\.identityKey))
         favoriteArtists = favArtists
+        self.chartRanks = chartRanks
     }
 
     var isEmpty: Bool {
-        historyRank.isEmpty && favoriteKeys.isEmpty
+        historyRank.isEmpty && favoriteKeys.isEmpty && chartRanks.isEmpty
     }
 
     func affinity(for track: Track) -> Int {
@@ -1519,6 +1760,12 @@ private struct HomeTasteProfile {
             if favoriteArtists.contains(artist) { score += 35 }
             if historyArtists.contains(artist) { score += 25 }
         }
+        if let chartRank = chartRanks[key] {
+            // A chart-backed song gets a modest boost; taste signals above
+            // remain stronger so a chart hit cannot entirely replace the
+            // listener's own history.
+            score += max(0, 31 - min(chartRank, 31))
+        }
         return score
     }
 
@@ -1528,6 +1775,7 @@ private struct HomeTasteProfile {
         if historyRank[track.identityKey] != nil { return "最近常听" }
         if !artist.isEmpty, favoriteArtists.contains(artist) { return "收藏歌手" }
         if !artist.isEmpty, historyArtists.contains(artist) { return "常听歌手" }
+        if chartRanks[track.identityKey] != nil { return "热歌榜" }
         let trimmed = fallback.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? "为你精选" : trimmed
     }
@@ -1538,8 +1786,17 @@ private struct HomeTasteProfile {
 }
 
 private enum HomeRecommendationRanking {
-    static func ordered(_ tracks: [Track], history: [Track], favorites: [Track]) -> [Track] {
-        let profile = HomeTasteProfile(history: history, favorites: favorites)
+    static func ordered(
+        _ tracks: [Track],
+        history: [Track],
+        favorites: [Track],
+        chartRanks: [String: Int] = [:]
+    ) -> [Track] {
+        let profile = HomeTasteProfile(
+            history: history,
+            favorites: favorites,
+            chartRanks: chartRanks
+        )
         guard !profile.isEmpty else { return tracks }
         return tracks.enumerated().sorted { lhs, rhs in
             let left = profile.affinity(for: lhs.element)

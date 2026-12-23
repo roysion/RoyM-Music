@@ -20,10 +20,10 @@ enum AudioQuality: String, Codable, CaseIterable, Identifiable, Hashable, Compar
 
     var title: String {
         switch self {
-        case .standard: return "标准音质"
-        case .high: return "高品质"
-        case .lossless: return "无损音质"
-        case .hiRes: return "Hi-Res 无损"
+        case .standard: return String(localized: "标准音质")
+        case .high: return String(localized: "高品质")
+        case .lossless: return String(localized: "无损音质")
+        case .hiRes: return String(localized: "Hi-Res 无损")
         }
     }
 
@@ -38,10 +38,10 @@ enum AudioQuality: String, Codable, CaseIterable, Identifiable, Hashable, Compar
 
     var detail: String {
         switch self {
-        case .standard: return "省流量，适合移动网络"
-        case .high: return "细节与体积的平衡"
-        case .lossless: return "CD 级无损压缩"
-        case .hiRes: return "超越 CD 的高解析度"
+        case .standard: return String(localized: "省流量，适合移动网络")
+        case .high: return String(localized: "细节与体积的平衡")
+        case .lossless: return String(localized: "CD 级无损压缩")
+        case .hiRes: return String(localized: "超越 CD 的高解析度")
         }
     }
 
@@ -112,7 +112,9 @@ struct Track: Identifiable, Codable, Hashable, Sendable {
     }
 
     var displayAlbum: String {
-        album.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "未知专辑" : album
+        album.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? String(localized: "未知专辑")
+            : album
     }
 
     var primaryCandidate: TrackCandidate? {

@@ -19,9 +19,10 @@ struct SettingsView: View {
     @State private var showSavePresetAlert = false
     @State private var presetName = ""
     @State private var showOnboarding = false
+    @State private var showLanguageRestart = false
 
     private var version: String {
-        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.9.0"
+        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.0.0"
         let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
         return "\(short) (\(build))"
     }
@@ -37,6 +38,7 @@ struct SettingsView: View {
                     playbackSection
                     gestureSection
                     appearanceSection
+                    languageSection
                     lyricsSection
                     audioSection
                     storageSection
@@ -362,6 +364,67 @@ struct SettingsView: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
+    // MARK: - Language
+
+    private var languageSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            sectionTitle("语言")
+            VStack(spacing: 0) {
+                SettingRow(
+                    icon: "globe",
+                    tint: Color(hex: "#38BDF8"),
+                    title: "应用语言",
+                    subtitle: "跟随系统或指定语言，重启应用后生效"
+                ) {
+                    Menu {
+                        ForEach(AppLanguage.allCases) { language in
+                            Button {
+                                chooseLanguage(language)
+                            } label: {
+                                if settings.settings.language == language {
+                                    Label(language.title, systemImage: "checkmark")
+                                } else {
+                                    Text(language.title)
+                                }
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Text(settings.settings.language.title)
+                                .font(LXFont.caption(12, weight: .semibold))
+                            Image(systemName: "chevron.up.chevron.down")
+                                .font(.system(size: 9, weight: .bold))
+                                .foregroundStyle(LXPalette.textTertiary)
+                        }
+                        .foregroundStyle(settings.settings.accent.primary)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 8)
+                        .background(Capsule().fill(settings.settings.accent.primary.opacity(0.10)))
+                    }
+                    .accessibilityLabel("应用语言")
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 6)
+            .lxGlass(radius: 26)
+        }
+        .alert("需要重新启动应用", isPresented: $showLanguageRestart) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text("语言设置已保存，退出并重新打开 RoyM音乐后生效。")
+        }
+    }
+
+    private func chooseLanguage(_ language: AppLanguage) {
+        guard settings.settings.language != language else { return }
+        Haptic.selection()
+        settings.setLanguage(language)
+        // Present after the menu's dismissal animation has started.
+        DispatchQueue.main.async {
+            showLanguageRestart = true
+        }
+    }
+
     // MARK: - Lyrics
 
     private var lyricsSection: some View {
@@ -648,8 +711,12 @@ struct SettingsView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("自定义调音台")
-            .accessibilityValue(showWorkbench ? "已展开" : "已折叠")
-            .accessibilityHint(showWorkbench ? "轻点收起" : "轻点展开")
+            .accessibilityValue(
+                showWorkbench ? String(localized: "已展开") : String(localized: "已折叠")
+            )
+            .accessibilityHint(
+                showWorkbench ? String(localized: "轻点收起") : String(localized: "轻点展开")
+            )
 
             if showWorkbench {
                 divider
@@ -663,12 +730,12 @@ struct SettingsView: View {
 
     private var workbenchHeaderSubtitle: String {
         if settings.settings.audioWorkbenchBypassed {
-            return "A/B 正在试听原声 · 绕过全部音效"
+            return String(localized: "A/B 正在试听原声 · 绕过全部音效")
         }
         if settings.settings.audioEffect == .custom {
-            return "自定义音效已启用 · 5 段均衡、前级、混响与 3D 环绕"
+            return String(localized: "自定义音效已启用 · 5 段均衡、前级、混响与 3D 环绕")
         }
-        return "5 段均衡、前级、混响与 3D 环绕 · 可存预设与设备档案"
+        return String(localized: "5 段均衡、前级、混响与 3D 环绕 · 可存预设与设备档案")
     }
 
     private var workbenchControls: some View {
@@ -726,11 +793,14 @@ struct SettingsView: View {
     private var outputProfileRow: some View {
         let active = settings.settings.audioWorkbenchActiveProfile
         let saved = settings.settings.audioWorkbenchProfiles[active.rawValue] != nil
+        let savedText = saved
+            ? String(localized: " · 已保存")
+            : String(localized: " · 未单独保存")
         return SettingRow(
             icon: active.iconName,
             tint: Color(hex: "#38BDF8"),
             title: "输出设备档案",
-            subtitle: "当前：\(active.title)\(saved ? " · 已保存" : " · 未单独保存")"
+            subtitle: String(localized: "当前：\(active.title)\(savedText)")
         ) {
             Menu {
                 Section("保存") {
@@ -793,8 +863,8 @@ struct SettingsView: View {
             tint: Color(hex: "#8B5CF6"),
             title: "自定义预设",
             subtitle: presets.isEmpty
-                ? "把当前调音台参数保存下来，随时一键应用"
-                : "\(presets.count) 个已保存预设，可应用或删除"
+                ? String(localized: "把当前调音台参数保存下来，随时一键应用")
+                : String(localized: "\(presets.count) 个已保存预设，可应用或删除")
         ) {
             Menu {
                 if !presets.isEmpty {
@@ -877,7 +947,9 @@ struct SettingsView: View {
                     step: 0.5,
                     style: .decibels,
                     tint: settings.settings.accent.primary,
-                    accessibilityLabel: "均衡器 \(AudioWorkbenchValues.bandAccessibilityTitles[index])"
+                    accessibilityLabel: String(
+                        localized: "均衡器 \(AudioWorkbenchValues.bandAccessibilityTitles[index])"
+                    )
                 )
             }
 
@@ -951,7 +1023,7 @@ struct SettingsView: View {
     }
 
     private func beginSavePreset() {
-        presetName = "我的预设 \(settings.settings.audioEffectCustomPresets.count + 1)"
+        presetName = String(localized: "我的预设 \(settings.settings.audioEffectCustomPresets.count + 1)")
         DispatchQueue.main.async {
             showSavePresetAlert = true
         }
@@ -980,7 +1052,11 @@ struct SettingsView: View {
                         app.clearImageCache()
                         cacheCleared = true
                     } label: {
-                        Text(cacheCleared ? "已清理" : "清除")
+                        Text(
+                            cacheCleared
+                                ? String(localized: "已清理")
+                                : String(localized: "清除")
+                        )
                             .font(LXFont.caption(12, weight: .semibold))
                             .foregroundStyle(cacheCleared ? LXPalette.success : LXPalette.textPrimary)
                             .padding(.horizontal, 12)
@@ -998,7 +1074,9 @@ struct SettingsView: View {
                     icon: "arrow.down.circle.fill",
                     tint: Color(hex: "#38BDF8"),
                     title: "离线下载",
-                    subtitle: "\(downloads.items.count) 首 · \(downloads.totalBytes.lxByteCount)"
+                    subtitle: String(
+                        localized: "\(downloads.items.count) 首 · \(downloads.totalBytes.lxByteCount)"
+                    )
                 ) {
                     Button {
                         dismiss()
@@ -1208,13 +1286,15 @@ struct SettingsView: View {
                         await updates.checkForUpdate(force: true, interactive: true)
                         switch updates.lastCheckResult {
                         case .upToDate:
-                            versionCheckMessage = "当前已是最新版本"
+                            versionCheckMessage = String(localized: "当前已是最新版本")
                         case .updateAvailable(let update):
-                            versionCheckMessage = "发现新版本 \(update.version)，正在打开更新提示…"
+                            versionCheckMessage = String(
+                                localized: "发现新版本 \(update.version)，正在打开更新提示…"
+                            )
                             try? await Task.sleep(nanoseconds: 650_000_000)
                             dismiss()
                         case .failed(let message):
-                            versionCheckMessage = "检查更新失败：\(message)"
+                            versionCheckMessage = String(localized: "检查更新失败：\(message)")
                         case .none:
                             break
                         }
@@ -1271,7 +1351,7 @@ struct SettingsView: View {
     // MARK: - Helpers
 
     private func sectionTitle(_ title: String) -> some View {
-        Text(title)
+        Text(AppLocalization.string(title))
             .font(LXFont.title(18))
             .foregroundStyle(LXPalette.textPrimary)
             .padding(.leading, 4)
@@ -1337,11 +1417,11 @@ private struct SettingRow<Trailing: View>: View {
             }
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(title)
+                Text(AppLocalization.string(title))
                     .font(LXFont.body(14, weight: .semibold))
                     .foregroundStyle(titleColor)
                 if let subtitle {
-                    Text(subtitle)
+                    Text(AppLocalization.string(subtitle))
                         .font(LXFont.caption(11))
                         .foregroundStyle(LXPalette.textSecondary)
                         .lineLimit(2)
@@ -1384,14 +1464,14 @@ private struct WorkbenchSliderRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Text(title)
+            Text(AppLocalization.string(title))
                 .font(LXFont.caption(11, weight: .semibold))
                 .foregroundStyle(LXPalette.textSecondary)
                 .frame(width: 52, alignment: .leading)
 
             Slider(value: $value, in: range, step: step)
                 .tint(tint)
-                .accessibilityLabel(accessibilityLabel)
+                .accessibilityLabel(Text(AppLocalization.string(accessibilityLabel)))
                 .accessibilityValue(valueText)
 
             Text(valueText)

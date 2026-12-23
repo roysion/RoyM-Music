@@ -14,9 +14,9 @@ enum SleepTimerMode: Equatable, Sendable {
     var title: String {
         switch self {
         case .minutes(let minutes):
-            return "\(minutes) 分钟后停止播放"
+            return String(localized: "\(minutes) 分钟后停止播放")
         case .endOfTrack:
-            return "本曲结束后停止播放"
+            return String(localized: "本曲结束后停止播放")
         }
     }
 
@@ -1283,7 +1283,9 @@ final class PlaybackController: ObservableObject {
                 retryLoadWithoutAudioProcessing(track)
                 return
             }
-            handlePlaybackFailure(item.error?.localizedDescription ?? "音频加载失败，请重试。")
+            handlePlaybackFailure(
+                item.error?.localizedDescription ?? String(localized: "音频加载失败，请重试。")
+            )
         case .unknown:
             break
         @unknown default:
@@ -1299,7 +1301,7 @@ final class PlaybackController: ObservableObject {
         if let error = notification.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error {
             message = error.localizedDescription
         } else {
-            message = "播放中断，请重试。"
+            message = String(localized: "播放中断，请重试。")
         }
         handlePlaybackFailure(message)
     }

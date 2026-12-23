@@ -9,9 +9,9 @@ enum AppearanceMode: String, Codable, CaseIterable, Identifiable, Sendable {
 
     var title: String {
         switch self {
-        case .system: return "跟随系统"
-        case .light: return "浅色"
-        case .dark: return "深色"
+        case .system: return String(localized: "跟随系统")
+        case .light: return String(localized: "浅色")
+        case .dark: return String(localized: "深色")
         }
     }
 }
@@ -28,12 +28,12 @@ enum AccentTheme: String, Codable, CaseIterable, Identifiable, Sendable {
 
     var title: String {
         switch self {
-        case .aurora: return "极光"
-        case .sunset: return "落日"
-        case .violet: return "暮紫"
-        case .ocean: return "深海"
-        case .mint: return "薄荷"
-        case .gold: return "琥珀"
+        case .aurora: return String(localized: "极光")
+        case .sunset: return String(localized: "落日")
+        case .violet: return String(localized: "暮紫")
+        case .ocean: return String(localized: "深海")
+        case .mint: return String(localized: "薄荷")
+        case .gold: return String(localized: "琥珀")
         }
     }
 
@@ -60,6 +60,35 @@ enum AccentTheme: String, Codable, CaseIterable, Identifiable, Sendable {
     }
 }
 
+enum AppLanguage: String, Codable, CaseIterable, Identifiable, Sendable {
+    case system
+    case simplifiedChinese
+    case traditionalChinese
+    case english
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .system: return String(localized: "跟随系统")
+        case .simplifiedChinese: return String(localized: "简体中文")
+        case .traditionalChinese: return String(localized: "繁體中文")
+        case .english: return "English"
+        }
+    }
+
+    /// Value written to the process' AppleLanguages override. `nil` means the
+    /// system preference should win.
+    var languageCode: String? {
+        switch self {
+        case .system: return nil
+        case .simplifiedChinese: return "zh-Hans"
+        case .traditionalChinese: return "zh-Hant"
+        case .english: return "en"
+        }
+    }
+}
+
 enum AudioEffectPreset: String, Codable, CaseIterable, Identifiable, Sendable {
     case off
     case standard
@@ -77,21 +106,22 @@ enum AudioEffectPreset: String, Codable, CaseIterable, Identifiable, Sendable {
 
     var title: String {
         switch self {
-        case .off: return "关闭"
-        case .standard: return "标准"
-        case .pop: return "流行"
-        case .rock: return "摇滚"
-        case .vocal: return "人声"
-        case .bass: return "重低音"
-        case .live: return "现场"
-        case .surround: return "3D 环绕"
-        case .custom: return "自定义"
+        case .off: return String(localized: "AudioEffectPreset.off")
+        case .standard: return String(localized: "标准")
+        case .pop: return String(localized: "流行")
+        case .rock: return String(localized: "摇滚")
+        case .vocal: return String(localized: "人声")
+        case .bass: return String(localized: "重低音")
+        case .live: return String(localized: "现场")
+        case .surround: return String(localized: "3D 环绕")
+        case .custom: return String(localized: "自定义")
         }
     }
 }
 
 struct AppSettings: Codable, Equatable, Sendable {
     var preferredQuality: AudioQuality = .high
+    var language: AppLanguage = .system
     var appearance: AppearanceMode = .system
     var accent: AccentTheme = .aurora
     var showTranslation: Bool = true
@@ -136,6 +166,7 @@ struct AppSettings: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case preferredQuality
+        case language
         case appearance
         case accent
         case showTranslation
@@ -168,6 +199,7 @@ struct AppSettings: Codable, Equatable, Sendable {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         preferredQuality = try container.decodeIfPresent(AudioQuality.self, forKey: .preferredQuality) ?? .high
+        language = try container.decodeIfPresent(AppLanguage.self, forKey: .language) ?? .system
         appearance = try container.decodeIfPresent(AppearanceMode.self, forKey: .appearance) ?? .system
         accent = try container.decodeIfPresent(AccentTheme.self, forKey: .accent) ?? .aurora
         showTranslation = try container.decodeIfPresent(Bool.self, forKey: .showTranslation) ?? true
@@ -244,6 +276,7 @@ struct AppSettings: Codable, Equatable, Sendable {
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(preferredQuality, forKey: .preferredQuality)
+        try container.encode(language, forKey: .language)
         try container.encode(appearance, forKey: .appearance)
         try container.encode(accent, forKey: .accent)
         try container.encode(showTranslation, forKey: .showTranslation)

@@ -21,25 +21,25 @@ enum LXScriptRuntimeError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .contextUnavailable:
-            return "无法创建脚本运行环境"
+            return String(localized: "无法创建脚本运行环境")
         case .evaluationFailed(let message):
-            return "脚本执行失败：\(message)"
+            return String(localized: "脚本执行失败：\(message)")
         case .initializationTimedOut:
-            return "脚本初始化超时"
+            return String(localized: "脚本初始化超时")
         case .initializationFailed(let message):
             return message
         case .notInitialized:
-            return "脚本尚未初始化"
+            return String(localized: "脚本尚未初始化")
         case .invocationTimedOut:
-            return "脚本解析播放地址超时"
+            return String(localized: "脚本解析播放地址超时")
         case .invalidResult:
-            return "脚本没有返回可用的播放地址"
+            return String(localized: "脚本没有返回可用的播放地址")
         case .handlerFailed(let message):
-            return "脚本处理请求失败：\(message)"
+            return String(localized: "脚本处理请求失败：\(message)")
         case .requestFailed(let message):
             return message
         case .disposed:
-            return "脚本已停止"
+            return String(localized: "脚本已停止")
         }
     }
 }
@@ -173,11 +173,11 @@ final class LXScriptRuntime: @unchecked Sendable {
 
     private func setupAndEvaluate() -> String? {
         if context != nil {
-            return "脚本已经初始化"
+            return String(localized: "脚本已经初始化")
         }
         let virtualMachine = JSVirtualMachine()
         guard let context = JSContext(virtualMachine: virtualMachine) else {
-            return "无法创建 JavaScript 运行环境"
+            return String(localized: "无法创建 JavaScript 运行环境")
         }
         self.virtualMachine = virtualMachine
         self.context = context
@@ -207,18 +207,18 @@ final class LXScriptRuntime: @unchecked Sendable {
         context.exception = nil
         _ = context.evaluateScript(LXJSPrelude.source)
         if let exception = context.exception {
-            return exception.toString() ?? "预加载脚本执行失败"
+            return exception.toString() ?? String(localized: "预加载脚本执行失败")
         }
         _ = context.evaluateScript(record.rawScript)
         if let exception = context.exception {
-            return exception.toString() ?? "脚本执行失败"
+            return exception.toString() ?? String(localized: "脚本执行失败")
         }
         return nil
     }
 
     private func recordException(_ exception: JSValue?) {
         guard let exception else { return }
-        let message = exception.toString() ?? "未知 JavaScript 错误"
+        let message = exception.toString() ?? String(localized: "未知 JavaScript 错误")
         stateLock.lock()
         lastJavaScriptException = message
         stateLock.unlock()
@@ -245,7 +245,7 @@ final class LXScriptRuntime: @unchecked Sendable {
               let root = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]),
               let payload = root as? [String: Any] else {
             return .failure(
-                LXScriptRuntimeError.initializationFailed("脚本初始化事件的数据无效")
+                LXScriptRuntimeError.initializationFailed(String(localized: "脚本初始化事件的数据无效"))
             )
         }
         let sourceMap: [String: Any]
@@ -285,7 +285,7 @@ final class LXScriptRuntime: @unchecked Sendable {
         }
         guard !declarations.isEmpty else {
             return .failure(
-                LXScriptRuntimeError.initializationFailed("脚本没有声明受支持的在线平台")
+                LXScriptRuntimeError.initializationFailed(String(localized: "脚本没有声明受支持的在线平台"))
             )
         }
         return .success(declarations)
@@ -340,7 +340,7 @@ final class LXScriptRuntime: @unchecked Sendable {
             }
             guard let function = context.objectForKeyedSubscript("__lxInvokeRequest"),
                   !function.isUndefined else {
-                self.finishPending(id, result: .failure(LXScriptRuntimeError.handlerFailed("脚本运行环境缺少请求处理入口")))
+                self.finishPending(id, result: .failure(LXScriptRuntimeError.handlerFailed(String(localized: "脚本运行环境缺少请求处理入口"))))
                 return
             }
             context.exception = nil
@@ -349,7 +349,7 @@ final class LXScriptRuntime: @unchecked Sendable {
                 self.finishPending(
                     id,
                     result: .failure(
-                        LXScriptRuntimeError.handlerFailed(exception.toString() ?? "未知 JavaScript 错误")
+                        LXScriptRuntimeError.handlerFailed(exception.toString() ?? String(localized: "未知 JavaScript 错误"))
                     )
                 )
             }
@@ -566,7 +566,7 @@ final class LXScriptRuntime: @unchecked Sendable {
         guard let data = optionsJSON.data(using: .utf8),
               let value = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]),
               let options = value as? [String: Any] else {
-            throw LXScriptRuntimeError.requestFailed("请求参数格式无效")
+            throw LXScriptRuntimeError.requestFailed(String(localized: "请求参数格式无效"))
         }
         return options
     }
@@ -575,7 +575,7 @@ final class LXScriptRuntime: @unchecked Sendable {
         guard let url = URL(string: urlString),
               let scheme = url.scheme?.lowercased(),
               scheme == "http" || scheme == "https" else {
-            throw LXScriptRuntimeError.requestFailed("无效的请求地址")
+            throw LXScriptRuntimeError.requestFailed(String(localized: "无效的请求地址"))
         }
         let options = try parseOptions(optionsJSON)
         var request = URLRequest(url: url)
@@ -665,7 +665,7 @@ final class LXScriptRuntime: @unchecked Sendable {
             return
         }
         guard let http = response as? HTTPURLResponse else {
-            deliverRequestFailure(id, "服务器没有返回有效响应")
+            deliverRequestFailure(id, String(localized: "服务器没有返回有效响应"))
             return
         }
         let headers = httpHeaders(http)
@@ -689,7 +689,7 @@ final class LXScriptRuntime: @unchecked Sendable {
         ]
         guard let responseData = try? JSONSerialization.data(withJSONObject: responseObject, options: []),
               let responseJSON = String(data: responseData, encoding: .utf8) else {
-            deliverRequestFailure(id, "无法编码服务器响应")
+            deliverRequestFailure(id, String(localized: "无法编码服务器响应"))
             return
         }
         callJSFunction("__lxDeliverResponse", arguments: [id, NSNull(), responseJSON])

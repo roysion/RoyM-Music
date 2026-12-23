@@ -11,11 +11,11 @@ struct SectionHeader: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(title)
+                Text(AppLocalization.string(title))
                     .font(LXFont.title(21))
                     .foregroundStyle(LXPalette.textPrimary)
                 if let subtitle {
-                    Text(subtitle)
+                    Text(AppLocalization.string(subtitle))
                         .font(LXFont.caption(12))
                         .foregroundStyle(LXPalette.textTertiary)
                 }
@@ -24,7 +24,7 @@ struct SectionHeader: View {
             if let actionTitle, let action {
                 Button(action: action) {
                     HStack(spacing: 3) {
-                        Text(actionTitle)
+                        Text(AppLocalization.string(actionTitle))
                         Image(systemName: "chevron.right")
                             .font(.system(size: 10, weight: .bold))
                     }
@@ -72,7 +72,7 @@ struct CapsuleTag: View {
                 Image(systemName: icon)
                     .font(.system(size: 9, weight: .bold))
             }
-            Text(text)
+            Text(AppLocalization.string(text))
                 .font(LXFont.caption(10, weight: .bold))
                 .lineLimit(1)
         }
@@ -108,7 +108,7 @@ struct PrimaryButton: View {
                     Image(systemName: icon)
                         .font(.system(size: 13, weight: .bold))
                 }
-                Text(title)
+                Text(AppLocalization.string(title))
                     .font(LXFont.body(15, weight: .semibold))
             }
             .foregroundStyle(.white)
@@ -142,7 +142,7 @@ struct SearchBar: View {
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(LXPalette.textTertiary)
 
-            TextField(placeholder, text: $text)
+            TextField(AppLocalization.string(placeholder), text: $text)
                 .font(LXFont.body(16))
                 .foregroundStyle(LXPalette.textPrimary)
                 .focused($isFocused)
@@ -207,7 +207,7 @@ struct PillSegmentedControl<Option: Hashable>: View {
                         selection = option
                     }
                 } label: {
-                    Text(title(option))
+                    Text(AppLocalization.string(title(option)))
                         .font(LXFont.caption(13, weight: .semibold))
                         .foregroundStyle(selection == option ? LXPalette.textPrimary : LXPalette.textSecondary)
                         .lineLimit(1)
@@ -329,11 +329,11 @@ struct EmptyStateView: View {
             .accessibilityHidden(true)
 
             VStack(spacing: 6) {
-                Text(title)
+                Text(AppLocalization.string(title))
                     .font(LXFont.title(20))
                     .foregroundStyle(LXPalette.textPrimary)
                     .multilineTextAlignment(.center)
-                Text(message)
+                Text(AppLocalization.string(message))
                     .font(LXFont.body(14))
                     .foregroundStyle(LXPalette.textSecondary)
                     .multilineTextAlignment(.center)
@@ -360,7 +360,7 @@ struct ToastView: View {
             Image(systemName: toast.icon)
                 .font(.system(size: 15, weight: .bold))
                 .foregroundStyle(settings.settings.accent.primary)
-            Text(toast.message)
+            Text(AppLocalization.string(toast.message))
                 .font(LXFont.body(13, weight: .medium))
                 .foregroundStyle(LXPalette.textPrimary)
                 .lineLimit(3)

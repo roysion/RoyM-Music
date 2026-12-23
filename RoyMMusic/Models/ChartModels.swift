@@ -11,10 +11,10 @@ enum ChartCategory: String, CaseIterable, Identifiable, Hashable, Sendable {
 
     var title: String {
         switch self {
-        case .hot: return "热歌榜"
-        case .fresh: return "新歌榜"
-        case .rising: return "飙升榜"
-        case .classic: return "经典榜"
+        case .hot: return String(localized: "热歌榜")
+        case .fresh: return String(localized: "新歌榜")
+        case .rising: return String(localized: "飙升榜")
+        case .classic: return String(localized: "经典榜")
         }
     }
 
@@ -59,23 +59,23 @@ enum ChartSource: String, CaseIterable, Identifiable, Hashable, Sendable {
 
     var title: String {
         switch self {
-        case .aggregate: return "聚合榜"
-        case .kuwo: return "酷我音乐"
-        case .kugou: return "酷狗音乐"
-        case .qq: return "QQ音乐"
-        case .netease: return "网易云音乐"
-        case .migu: return "咪咕音乐"
+        case .aggregate: return String(localized: "聚合榜")
+        case .kuwo: return String(localized: "酷我音乐")
+        case .kugou: return String(localized: "酷狗音乐")
+        case .qq: return String(localized: "QQ音乐")
+        case .netease: return String(localized: "网易云音乐")
+        case .migu: return String(localized: "咪咕音乐")
         }
     }
 
     var shortTitle: String {
         switch self {
-        case .aggregate: return "聚合榜"
-        case .kuwo: return "酷我"
-        case .kugou: return "酷狗"
-        case .qq: return "QQ音乐"
-        case .netease: return "网易云"
-        case .migu: return "咪咕"
+        case .aggregate: return String(localized: "聚合榜")
+        case .kuwo: return String(localized: "酷我")
+        case .kugou: return String(localized: "酷狗")
+        case .qq: return String(localized: "QQ音乐")
+        case .netease: return String(localized: "网易云")
+        case .migu: return String(localized: "咪咕")
         }
     }
 
@@ -130,37 +130,37 @@ enum ChartSource: String, CaseIterable, Identifiable, Hashable, Sendable {
             return ChartCategory.allCases.map { aggregateBoard($0) }
         case .kuwo:
             return [
-                officialBoard(.hot, id: "16", title: "酷我热歌榜"),
-                officialBoard(.fresh, id: "17", title: "酷我新歌榜"),
-                officialBoard(.rising, id: "93", title: "酷我飙升榜"),
-                officialBoard(.classic, id: "26", title: "经典怀旧榜")
+                officialBoard(.hot, id: "16", title: String(localized: "酷我热歌榜")),
+                officialBoard(.fresh, id: "17", title: String(localized: "酷我新歌榜")),
+                officialBoard(.rising, id: "93", title: String(localized: "酷我飙升榜")),
+                officialBoard(.classic, id: "26", title: String(localized: "经典怀旧榜"))
             ]
         case .kugou:
             return [
                 officialBoard(.hot, id: "8888", title: "TOP500"),
-                officialBoard(.fresh, id: "74534", title: "新歌榜"),
-                officialBoard(.rising, id: "6666", title: "飙升榜"),
+                officialBoard(.fresh, id: "74534", title: String(localized: "新歌榜")),
+                officialBoard(.rising, id: "6666", title: String(localized: "飙升榜")),
                 aggregateBoard(.classic)
             ]
         case .qq:
             return [
-                officialBoard(.hot, id: "26", title: "热歌榜"),
-                officialBoard(.fresh, id: "27", title: "新歌榜"),
-                officialBoard(.rising, id: "62", title: "飙升榜"),
+                officialBoard(.hot, id: "26", title: String(localized: "热歌榜")),
+                officialBoard(.fresh, id: "27", title: String(localized: "新歌榜")),
+                officialBoard(.rising, id: "62", title: String(localized: "飙升榜")),
                 aggregateBoard(.classic)
             ]
         case .netease:
             return [
-                officialBoard(.hot, id: "3778678", title: "热歌榜"),
-                officialBoard(.fresh, id: "3779629", title: "新歌榜"),
-                officialBoard(.rising, id: "19723756", title: "飙升榜"),
+                officialBoard(.hot, id: "3778678", title: String(localized: "热歌榜")),
+                officialBoard(.fresh, id: "3779629", title: String(localized: "新歌榜")),
+                officialBoard(.rising, id: "19723756", title: String(localized: "飙升榜")),
                 aggregateBoard(.classic)
             ]
         case .migu:
             return [
-                officialBoard(.hot, id: "27186466", title: "尖叫热歌榜"),
-                officialBoard(.fresh, id: "27553319", title: "新歌榜"),
-                officialBoard(.rising, id: "83049116", title: "飙升榜"),
+                officialBoard(.hot, id: "27186466", title: String(localized: "尖叫热歌榜")),
+                officialBoard(.fresh, id: "27553319", title: String(localized: "新歌榜")),
+                officialBoard(.rising, id: "83049116", title: String(localized: "飙升榜")),
                 aggregateBoard(.classic)
             ]
         }
@@ -219,7 +219,7 @@ struct ChartBoard: Identifiable, Hashable, Sendable {
     }
 
     var badgeText: String? {
-        if isFallback { return "聚合" }
+        if isFallback { return String(localized: "聚合") }
         return nil
     }
 }

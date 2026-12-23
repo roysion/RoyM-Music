@@ -34,9 +34,9 @@ struct AddSourceView: View {
 
         var title: String {
             switch self {
-            case .paste: return "粘贴 JSON"
-            case .url: return "从链接导入"
-            case .file: return "从文件导入"
+            case .paste: return String(localized: "粘贴 JSON")
+            case .url: return String(localized: "从链接导入")
+            case .file: return String(localized: "从文件导入")
             }
         }
     }
@@ -90,7 +90,11 @@ struct AddSourceView: View {
                 .scrollIndicators(.hidden)
                 .scrollDismissesKeyboard(.interactively)
             }
-            .navigationTitle(editingSource == nil ? "添加 JSON 音源" : "编辑 JSON 音源")
+            .navigationTitle(
+                editingSource == nil
+                    ? String(localized: "添加 JSON 音源")
+                    : String(localized: "编辑 JSON 音源")
+            )
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(.hidden, for: .navigationBar)
             .toolbar {
@@ -235,7 +239,7 @@ struct AddSourceView: View {
             HStack(spacing: 5) {
                 Image(systemName: icon)
                     .font(.system(size: 10, weight: .semibold))
-                Text(title)
+                Text(AppLocalization.string(title))
                     .font(LXFont.caption(11, weight: .semibold))
             }
             .foregroundStyle(LXPalette.textPrimary)
@@ -360,7 +364,7 @@ struct AddSourceView: View {
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(LXPalette.warning)
                 .padding(.top, 1)
-            Text(message)
+            Text(AppLocalization.string(message))
                 .font(LXFont.caption(12))
                 .foregroundStyle(LXPalette.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -408,7 +412,11 @@ struct AddSourceView: View {
             }
 
             FlowLayout(spacing: 6, lineSpacing: 6) {
-                CapsuleTag(text: "\(source.mirrors.count) 条线路", icon: "network", tint: LXPalette.textSecondary)
+                CapsuleTag(
+                    text: String(localized: "\(source.mirrors.count) 条线路"),
+                    icon: "network",
+                    tint: LXPalette.textSecondary
+                )
 
                 ForEach(source.qualities) { quality in
                     CapsuleTag(text: quality.shortLabel, tint: LXPalette.textSecondary)
@@ -439,7 +447,7 @@ struct AddSourceView: View {
 
     private func pasteFromClipboard() {
         guard let text = UIPasteboard.general.string, !text.isBlank else {
-            validationError = "剪贴板里没有可用的文本。"
+            validationError = String(localized: "剪贴板里没有可用的文本。")
             preview = nil
             return
         }
@@ -475,10 +483,14 @@ struct AddSourceView: View {
 
             if let editingSource {
                 guard normalized.id == editingSource.id else {
-                    throw SourceValidationError.invalid("编辑音源时不能修改 id（当前为「\(editingSource.id)」）。")
+                    throw SourceValidationError.invalid(
+                        String(localized: "编辑音源时不能修改 id（当前为「\(editingSource.id)」）。")
+                    )
                 }
             } else if registry.source(withID: normalized.id) != nil {
-                throw SourceValidationError.invalid("音源 id「\(normalized.id)」已存在。请换一个 id，或在音源详情中编辑现有音源。")
+                throw SourceValidationError.invalid(
+                    String(localized: "音源 id「\(normalized.id)」已存在。请换一个 id，或在音源详情中编辑现有音源。")
+                )
             }
 
             preview = normalized
@@ -492,7 +504,9 @@ struct AddSourceView: View {
         }
         if looksLikeLXScript(text) {
             preview = nil
-            validationError = "这是洛雪 JS 音源，不属于 JSON 音源。请关闭当前页面，在「音源」页的「洛雪 JS 音源」卡片中导入。"
+            validationError = String(
+                localized: "这是洛雪 JS 音源，不属于 JSON 音源。请关闭当前页面，在「音源」页的「洛雪 JS 音源」卡片中导入。"
+            )
         }
     }
 
@@ -505,19 +519,23 @@ struct AddSourceView: View {
         case .keyNotFound(let key, let context):
             let parent = path(context)
             if parent.isEmpty {
-                return "缺少必填字段「\(key.stringValue)」。"
+                return String(localized: "缺少必填字段「\(key.stringValue)」。")
             }
-            return "缺少必填字段「\(key.stringValue)」（位于「\(parent)」内）。"
+            return String(localized: "缺少必填字段「\(key.stringValue)」（位于「\(parent)」内）。")
         case .typeMismatch(_, let context):
             let parent = path(context)
-            return parent.isEmpty ? "配置字段类型不正确。" : "字段「\(parent)」的类型不正确。"
+            return parent.isEmpty
+                ? String(localized: "配置字段类型不正确。")
+                : String(localized: "字段「\(parent)」的类型不正确。")
         case .valueNotFound(_, let context):
             let parent = path(context)
-            return parent.isEmpty ? "配置缺少必要的值。" : "字段「\(parent)」缺少值。"
+            return parent.isEmpty
+                ? String(localized: "配置缺少必要的值。")
+                : String(localized: "字段「\(parent)」缺少值。")
         case .dataCorrupted(let context):
-            return "JSON 格式不正确：\(context.debugDescription)"
+            return String(localized: "JSON 格式不正确：\(context.debugDescription)")
         @unknown default:
-            return "配置解析失败，请检查 JSON 格式。"
+            return String(localized: "配置解析失败，请检查 JSON 格式。")
         }
     }
 
@@ -530,13 +548,15 @@ struct AddSourceView: View {
               scheme == "http" || scheme == "https",
               let host = url.host,
               !host.isEmpty else {
-            validationError = "请输入有效的 http/https 配置地址。"
+            validationError = String(localized: "请输入有效的 http/https 配置地址。")
             preview = nil
             return
         }
         if url.pathExtension.lowercased() == "js" {
             preview = nil
-            validationError = "这是 JavaScript 文件，不属于 JSON 音源。请关闭当前页面，在「音源」页的「洛雪 JS 音源」卡片中导入。"
+            validationError = String(
+                localized: "这是 JavaScript 文件，不属于 JSON 音源。请关闭当前页面，在「音源」页的「洛雪 JS 音源」卡片中导入。"
+            )
             return
         }
 
@@ -550,26 +570,38 @@ struct AddSourceView: View {
                 request.setValue("application/json", forHTTPHeaderField: "Accept")
                 let (data, response) = try await URLSession.shared.data(for: request)
                 if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-                    throw SourceValidationError.invalid("配置地址返回 HTTP \(http.statusCode)。")
+                    throw SourceValidationError.invalid(
+                        String(localized: "配置地址返回 HTTP \(http.statusCode)。")
+                    )
                 }
                 guard data.count <= 1_500_000 else {
-                    throw SourceValidationError.invalid("配置文件过大（超过 1.5 MB）。")
+                    throw SourceValidationError.invalid(
+                        String(localized: "配置文件过大（超过 1.5 MB）。")
+                    )
                 }
                 guard let text = String(data: data, encoding: .utf8) else {
-                    throw SourceValidationError.invalid("配置文件不是有效的 UTF-8 文本。")
+                    throw SourceValidationError.invalid(
+                        String(localized: "配置文件不是有效的 UTF-8 文本。")
+                    )
                 }
                 guard !text.lxTrimmed.isEmpty else {
-                    throw SourceValidationError.invalid("配置地址返回了空内容。")
+                    throw SourceValidationError.invalid(
+                        String(localized: "配置地址返回了空内容。")
+                    )
                 }
                 if looksLikeLXScript(text) {
-                    throw SourceValidationError.invalid("这是洛雪 JS 音源，不属于 JSON 音源。请关闭当前页面，在「音源」页的「洛雪 JS 音源」卡片中导入。")
+                    throw SourceValidationError.invalid(
+                        String(localized: "这是洛雪 JS 音源，不属于 JSON 音源。请关闭当前页面，在「音源」页的「洛雪 JS 音源」卡片中导入。")
+                    )
                 }
                 jsonText = text
                 mode = .paste
                 Haptic.success()
             } catch {
                 preview = nil
-                validationError = "获取配置失败：\(error.localizedDescription)"
+                validationError = String(
+                    localized: "获取配置失败：\(error.localizedDescription)"
+                )
             }
         }
     }
@@ -578,7 +610,9 @@ struct AddSourceView: View {
         switch result {
         case .failure(let error):
             if (error as NSError).code == NSUserCancelledError { return }
-            validationError = "无法选择文件：\(error.localizedDescription)"
+            validationError = String(
+                localized: "无法选择文件：\(error.localizedDescription)"
+            )
         case .success(let urls):
             guard let url = urls.first else { return }
             let scoped = url.startAccessingSecurityScopedResource()
@@ -588,20 +622,28 @@ struct AddSourceView: View {
             do {
                 let data = try Data(contentsOf: url)
                 guard data.count <= 1_500_000 else {
-                    throw SourceValidationError.invalid("配置文件过大（超过 1.5 MB）。")
+                    throw SourceValidationError.invalid(
+                        String(localized: "配置文件过大（超过 1.5 MB）。")
+                    )
                 }
                 guard let text = String(data: data, encoding: .utf8) else {
-                    throw SourceValidationError.invalid("配置文件不是有效的 UTF-8 文本。")
+                    throw SourceValidationError.invalid(
+                        String(localized: "配置文件不是有效的 UTF-8 文本。")
+                    )
                 }
                 if looksLikeLXScript(text) {
-                    throw SourceValidationError.invalid("这是洛雪 JS 音源，不属于 JSON 音源。请关闭当前页面，在「音源」页的「洛雪 JS 音源」卡片中导入。")
+                    throw SourceValidationError.invalid(
+                        String(localized: "这是洛雪 JS 音源，不属于 JSON 音源。请关闭当前页面，在「音源」页的「洛雪 JS 音源」卡片中导入。")
+                    )
                 }
                 jsonText = text
                 mode = .paste
                 Haptic.success()
             } catch {
                 preview = nil
-                validationError = "读取配置失败：\(error.localizedDescription)"
+                validationError = String(
+                    localized: "读取配置失败：\(error.localizedDescription)"
+                )
             }
         }
     }
@@ -625,7 +667,9 @@ struct AddSourceView: View {
             let saved = try registry.save(sourceToSave, editingID: editingSource?.id)
             Haptic.success()
             app.showToast(
-                editingSource == nil ? "已添加音源「\(saved.name)」" : "已保存音源「\(saved.name)」",
+                editingSource == nil
+                    ? String(localized: "已添加音源「\(saved.name)」")
+                    : String(localized: "已保存音源「\(saved.name)」"),
                 icon: "antenna.radiowaves.left.and.right"
             )
             dismiss()

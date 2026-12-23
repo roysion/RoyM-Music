@@ -22,7 +22,7 @@ struct TrackPickerView: View {
     private let demo = DemoLibrary.shared
 
     private var playlistName: String {
-        library.playlist(withID: playlistID)?.name ?? "歌单"
+        library.playlist(withID: playlistID)?.name ?? String(localized: "歌单")
     }
 
     var body: some View {
@@ -53,8 +53,10 @@ struct TrackPickerView: View {
                             HStack(alignment: .firstTextBaseline) {
                                 Text(
                                     query.lxTrimmed.isEmpty
-                                        ? (registry.isBuiltinSourceEnabled ? "示例曲目" : "歌曲")
-                                        : "搜索结果"
+                                        ? (registry.isBuiltinSourceEnabled
+                                            ? String(localized: "示例曲目")
+                                            : String(localized: "歌曲"))
+                                        : String(localized: "搜索结果")
                                 )
                                     .font(LXFont.title(18))
                                     .foregroundStyle(LXPalette.textPrimary)
@@ -147,13 +149,17 @@ struct TrackPickerView: View {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 26, weight: .semibold))
                     .foregroundStyle(LXPalette.textTertiary)
-                Text(query.lxTrimmed.isEmpty ? "还没有可添加的歌曲" : "没有找到可添加的歌曲")
+                Text(
+                    query.lxTrimmed.isEmpty
+                        ? String(localized: "还没有可添加的歌曲")
+                        : String(localized: "没有找到可添加的歌曲")
+                )
                     .font(LXFont.title(18))
                     .foregroundStyle(LXPalette.textPrimary)
                 Text(
                     query.lxTrimmed.isEmpty
-                        ? "添加音源后，这里会显示可添加的歌曲。"
-                        : "试试更短的关键词，或在「音源」中检查已启用的音源。"
+                        ? String(localized: "添加音源后，这里会显示可添加的歌曲。")
+                        : String(localized: "试试更短的关键词，或在「音源」中检查已启用的音源。")
                 )
                     .font(LXFont.caption(12))
                     .foregroundStyle(LXPalette.textSecondary)
@@ -197,7 +203,11 @@ struct TrackPickerView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(isAdded ? "已添加 \(track.title)，轻点移除" : "添加 \(track.title)")
+        .accessibilityLabel(
+            isAdded
+                ? String(localized: "已添加 \(track.title)，轻点移除")
+                : String(localized: "添加 \(track.title)")
+        )
     }
 
     private func subtitle(for track: Track) -> String {
@@ -205,11 +215,11 @@ struct TrackPickerView: View {
         case .remote:
             return "\(track.artist) · \(registry.displayName(for: track.sourceID))"
         case .demo:
-            return "\(track.artist) · 示例音源"
+            return String(localized: "\(track.artist) · 示例音源")
         case .local:
-            return "\(track.artist) · 本地音乐"
+            return String(localized: "\(track.artist) · 本地音乐")
         case .downloaded:
-            return "\(track.artist) · 已下载"
+            return String(localized: "\(track.artist) · 已下载")
         }
     }
 

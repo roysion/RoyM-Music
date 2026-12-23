@@ -149,12 +149,16 @@ struct TrackMenuItems: View {
             library.toggleFavorite(track)
             Haptic.light()
             app.showToast(
-                library.isFavorite(track) ? "已收藏《\(track.title)》" : "已取消收藏《\(track.title)》",
+                library.isFavorite(track)
+                    ? String(localized: "已收藏《\(track.title)》")
+                    : String(localized: "已取消收藏《\(track.title)》"),
                 icon: library.isFavorite(track) ? "heart.fill" : "heart"
             )
         } label: {
             Label(
-                library.isFavorite(track) ? "取消收藏" : "收藏",
+                library.isFavorite(track)
+                    ? String(localized: "取消收藏")
+                    : String(localized: "收藏"),
                 systemImage: library.isFavorite(track) ? "heart.slash" : "heart"
             )
         }
@@ -170,7 +174,11 @@ struct TrackMenuItems: View {
                 app.startDownload(track)
             } label: {
                 Label(
-                    downloads.isDownloaded(track) ? "已下载" : (downloads.isDownloading(track) ? "正在下载…" : "下载"),
+                    downloads.isDownloaded(track)
+                        ? String(localized: "已下载")
+                        : (downloads.isDownloading(track)
+                            ? String(localized: "正在下载…")
+                            : String(localized: "下载")),
                     systemImage: downloads.isDownloaded(track) ? "checkmark.circle" : "arrow.down.circle"
                 )
             }
