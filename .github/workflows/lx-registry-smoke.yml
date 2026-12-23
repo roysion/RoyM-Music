@@ -44,6 +44,10 @@ jobs:
             RoyMMusic/Services/LXScriptRuntime.swift \
             RoyMMusic/Services/LXSourceManager.swift \
             RoyMMusic/Services/SourceRegistry.swift \
+            RoyMMusic/Models/ChartModels.swift \
+            RoyMMusic/Services/PlatformCharts.swift \
+            RoyMMusic/Services/ChartStore.swift \
+            RoyMMusic/Services/ChartSnapshot.swift \
             RoyMMusic/Services/HomeFeedStore.swift \
             RoyMMusic/Services/PlaybackStreamValidator.swift \
             Tests/LXRegistrySmoke.swift \

@@ -241,6 +241,7 @@ final class PlaybackController: ObservableObject {
             guard let observed = observedPlayer else { return }
             Task { @MainActor [weak self, weak observed] in
                 guard let self, let observed, self.player === observed else { return }
+                guard !ProcessInfo.processInfo.arguments.contains("-uiTestsFreezePlaybackClockUI") else { return }
                 self.handleTimeUpdate(time.seconds)
             }
         }
