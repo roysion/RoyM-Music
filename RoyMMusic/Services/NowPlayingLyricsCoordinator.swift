@@ -11,6 +11,11 @@ final class NowPlayingLyricsCoordinator {
     private let player: PlaybackController
     private let lyricsService: LyricsService
     private let settings: SettingsStore
+    /// Live Activity updates use ActivityKit/system UI and can keep XCUITest
+    /// from reaching an idle state. UI tests do not cover the Lock Screen
+    /// extension, so skip the ActivityKit pipeline under the existing test
+    /// launch flag.
+    private let isUITest: Bool
 
     private var cancellables: Set<AnyCancellable> = []
     private var loadTask: Task<Void, Never>?
@@ -28,6 +33,7 @@ final class NowPlayingLyricsCoordinator {
         self.player = player
         self.lyricsService = lyricsService
         self.settings = settings
+        self.isUITest = ProcessInfo.processInfo.arguments.contains("-uiTestsDisableAnimations")
 
         player.$currentTrack
             .map { $0?.id }
@@ -155,6 +161,7 @@ final class NowPlayingLyricsCoordinator {
     }
 
     private func handleTrackChange() {
+        guard !isUITest else { return }
         loadTask?.cancel()
         loadTask = nil
         heartbeatTask?.cancel()
@@ -197,6 +204,7 @@ final class NowPlayingLyricsCoordinator {
     /// coalesces it, so it adds no ActivityKit updates beyond the normal
     /// line-change / five-second cadence.
     private func refreshHeartbeat() {
+        guard !isUITest else { return }
         heartbeatTask?.cancel()
         heartbeatTask = nil
         guard settings.settings.lockscreenLyricsEnabled,
@@ -218,7 +226,8 @@ final class NowPlayingLyricsCoordinator {
     }
 
     private func push(force: Bool) {
-        guard settings.settings.lockscreenLyricsEnabled,
+        guard !isUITest,
+              settings.settings.lockscreenLyricsEnabled,
               let track = player.currentTrack,
               track.id == currentTrackID else {
             return
