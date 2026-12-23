@@ -24,6 +24,17 @@ struct LXScriptItem: Identifiable {
     /// Last failed refresh of a source that is still running its previous
     /// configuration. Not persisted; cleared when a later refresh succeeds.
     var lastRefreshFailure: String?
+    /// True while the manual metadata-only update check is in flight. The
+    /// installed record, declarations and runtime are never touched by a check.
+    var isCheckingForUpdates = false
+    /// Result of the most recent completed manual update check. Transient: it
+    /// is cleared after a successful update, replacement or re-check, and is
+    /// deliberately not written to disk so a relaunch never shows a stale
+    /// "update available" result without the user asking for a check.
+    var updateCheck: LXScriptUpdateCheck?
+    /// Failure of the most recent update check, shown with a retry action until
+    /// a later check succeeds or another check starts.
+    var updateCheckFailure: String?
 
     var id: UUID { record.id }
 
@@ -91,6 +102,45 @@ struct LXScriptInitializationResult: Equatable {
     let date: Date
     let succeeded: Bool
     let message: String?
+}
+
+/// How a remote script's declared version compares with the installed one.
+enum LXScriptVersionRelation: Equatable {
+    case newer
+    case same
+    case older
+}
+
+/// Result of a metadata-only check against a remote source. It intentionally
+/// does not hold the downloaded script: checking never changes the installed
+/// record or runtime, and applying still downloads, validates and initializes
+/// the script before swapping it in.
+struct LXScriptUpdateCheck: Equatable {
+    let checkedAt: Date
+    let latestMetadata: LXScriptMetadata
+    let latestScriptByteCount: Int
+    let versionRelation: LXScriptVersionRelation
+    let nameChanged: Bool
+    let scriptChanged: Bool
+
+    /// A differing version is an update candidate. With an equivalent declared
+    /// version, changed raw script bytes (or a renamed script) still offer a
+    /// refresh, so content-only updates are not missed. A remote version that
+    /// compares lower than the installed one is never advertised as available.
+    var isUpdateAvailable: Bool {
+        switch versionRelation {
+        case .newer:
+            return true
+        case .same:
+            return nameChanged || scriptChanged
+        case .older:
+            return false
+        }
+    }
+
+    var latestScriptSizeLabel: String {
+        Int64(latestScriptByteCount).lxByteCount
+    }
 }
 
 /// Everything the importer needs to show a confirmation step before a JS
@@ -191,9 +241,26 @@ enum LXSourceRefreshError: LocalizedError {
         case .missingRemoteURL:
             return String(localized: "该 JS 音源没有可用的远程链接，无法重新获取配置")
         case .alreadyInProgress:
-            return String(localized: "该 JS 音源正在更新或初始化，请稍候")
+            return String(localized: "该 JS 音源正在更新、检查或初始化，请稍候")
         case .duplicateName(let name):
             return String(localized: "已存在同名 JS 音源「\(name)」，无法更新")
+        }
+    }
+}
+
+enum LXSourceUpdateCheckError: LocalizedError {
+    case notFound
+    case missingRemoteURL
+    case alreadyInProgress
+
+    var errorDescription: String? {
+        switch self {
+        case .notFound:
+            return String(localized: "未找到该 JS 音源")
+        case .missingRemoteURL:
+            return String(localized: "该 JS 音源没有可用的远程链接，无法检查更新")
+        case .alreadyInProgress:
+            return String(localized: "该 JS 音源正在更新、检查或初始化，请稍候")
         }
     }
 }
@@ -210,6 +277,9 @@ final class LXSourceManager: ObservableObject {
     /// Identifies the in-flight remote refresh for an item so a deleted or
     /// replaced item cannot be overwritten by a late download.
     private var refreshTokens: [UUID: UUID] = [:]
+    /// Identifies the in-flight metadata-only update check so a late result
+    /// cannot land on a deleted, replaced or already-updated item.
+    private var checkTokens: [UUID: UUID] = [:]
 
     nonisolated static let maxScriptBytes = 2_000_000
 
@@ -263,6 +333,7 @@ final class LXSourceManager: ObservableObject {
         initTasks.removeAll()
         initTokens.removeAll()
         refreshTokens.removeAll()
+        checkTokens.removeAll()
         runtimes.values.forEach { $0.dispose() }
         runtimes.removeAll()
         items.removeAll()
@@ -317,7 +388,9 @@ final class LXSourceManager: ObservableObject {
             throw LXSourceRefreshError.notFound
         }
         guard !items[startIndex].isRefreshing,
-              initTasks[id] == nil else {
+              initTasks[id] == nil,
+              !items[startIndex].isCheckingForUpdates,
+              checkTokens[id] == nil else {
             throw LXSourceRefreshError.alreadyInProgress
         }
         guard let url = items[startIndex].remoteSourceURL else {
@@ -392,6 +465,9 @@ final class LXSourceManager: ObservableObject {
             )
             items[finishIndex].isRefreshing = false
             items[finishIndex].lastRefreshFailure = nil
+            items[finishIndex].isCheckingForUpdates = false
+            items[finishIndex].updateCheck = nil
+            items[finishIndex].updateCheckFailure = nil
             refreshTokens.removeValue(forKey: id)
             persist()
             return record
@@ -431,9 +507,89 @@ final class LXSourceManager: ObservableObject {
         }
     }
 
+    /// Downloads and validates a remote script's metadata without initializing
+    /// it or replacing anything. The result is stored on the item so the UI can
+    /// show the installed versus latest version, offer "update and
+    /// reinitialize", or retry a failed check. A remote version that compares
+    /// older than the installed one is reported as up to date.
+    @discardableResult
+    func checkForRemoteUpdate(for id: UUID) async throws -> LXScriptUpdateCheck {
+        guard let startIndex = items.firstIndex(where: { $0.id == id }) else {
+            throw LXSourceUpdateCheckError.notFound
+        }
+        guard !items[startIndex].isCheckingForUpdates,
+              checkTokens[id] == nil else {
+            throw LXSourceUpdateCheckError.alreadyInProgress
+        }
+        guard !items[startIndex].isRefreshing,
+              initTasks[id] == nil else {
+            throw LXSourceUpdateCheckError.alreadyInProgress
+        }
+        guard let url = items[startIndex].remoteSourceURL else {
+            throw LXSourceUpdateCheckError.missingRemoteURL
+        }
+
+        let token = UUID()
+        checkTokens[id] = token
+        items[startIndex].isCheckingForUpdates = true
+        // A re-check replaces the previous verdict, so drop any stale
+        // "update available" badge while the new request is running.
+        items[startIndex].updateCheck = nil
+        items[startIndex].updateCheckFailure = nil
+
+        do {
+            let text = try await downloadScript(from: url)
+            try Task.checkCancellation()
+            let validated = try Self.validateScript(text)
+
+            guard let currentIndex = items.firstIndex(where: { $0.id == id }),
+                  checkTokens[id] == token else {
+                throw CancellationError()
+            }
+            let current = items[currentIndex].record
+            let check = LXScriptUpdateCheck(
+                checkedAt: Date(),
+                latestMetadata: validated.metadata,
+                latestScriptByteCount: validated.byteCount,
+                versionRelation: Self.versionRelation(
+                    remote: validated.metadata.version,
+                    local: current.metadata.version
+                ),
+                nameChanged: validated.metadata.name != current.metadata.name,
+                scriptChanged: LXCrypto.md5Hex(text) != LXCrypto.md5Hex(current.rawScript)
+            )
+
+            checkTokens.removeValue(forKey: id)
+            items[currentIndex].isCheckingForUpdates = false
+            items[currentIndex].updateCheck = check
+            items[currentIndex].updateCheckFailure = nil
+            return check
+        } catch {
+            let wasCancelled = error is CancellationError || Task.isCancelled
+            // If the item was deleted or replaced, drop the late result.
+            guard let failedIndex = items.firstIndex(where: { $0.id == id }),
+                  checkTokens[id] == token else {
+                throw CancellationError()
+            }
+            checkTokens.removeValue(forKey: id)
+            items[failedIndex].isCheckingForUpdates = false
+            if !wasCancelled {
+                // A failed re-check must not leave a stale "update available"
+                // badge behind; the message is kept for the retry action.
+                items[failedIndex].updateCheck = nil
+                items[failedIndex].updateCheckFailure = error.localizedDescription
+            }
+            if wasCancelled {
+                throw CancellationError()
+            }
+            throw error
+        }
+    }
+
     func delete(_ id: UUID) {
         guard let index = items.firstIndex(where: { $0.id == id }) else { return }
         refreshTokens.removeValue(forKey: id)
+        checkTokens.removeValue(forKey: id)
         discardRuntime(for: id)
         items.remove(at: index)
         persist()
@@ -604,6 +760,7 @@ final class LXSourceManager: ObservableObject {
         if let existingIndex = items.firstIndex(where: { $0.record.metadata.name == metadata.name }) {
             let existingID = items[existingIndex].id
             refreshTokens.removeValue(forKey: existingID)
+            checkTokens.removeValue(forKey: existingID)
             discardRuntime(for: existingID)
             record.id = existingID
             record.enabled = items[existingIndex].record.enabled
@@ -616,6 +773,9 @@ final class LXSourceManager: ObservableObject {
             items[existingIndex].lastInitialization = initialization
             items[existingIndex].isRefreshing = false
             items[existingIndex].lastRefreshFailure = nil
+            items[existingIndex].isCheckingForUpdates = false
+            items[existingIndex].updateCheck = nil
+            items[existingIndex].updateCheckFailure = nil
         } else {
             runtimes[record.id] = runtime
             items.append(
@@ -766,6 +926,45 @@ final class LXSourceManager: ObservableObject {
             hadVersion: analysis.hadVersion,
             byteCount: text.utf8.count
         )
+    }
+
+    /// Compares dotted numeric versions (with an optional leading `v`). Unknown
+    /// version schemes that differ from the installed string are treated as a
+    /// newer candidate so the user can decide using the versions shown in the
+    /// UI; identical strings are always `same`.
+    private static func versionRelation(
+        remote: String,
+        local: String
+    ) -> LXScriptVersionRelation {
+        if remote == local { return .same }
+        guard let remoteParts = versionParts(remote),
+              let localParts = versionParts(local) else {
+            return .newer
+        }
+        let count = max(remoteParts.count, localParts.count)
+        for index in 0..<count {
+            let remotePart = index < remoteParts.count ? remoteParts[index] : 0
+            let localPart = index < localParts.count ? localParts[index] : 0
+            if remotePart < localPart { return .older }
+            if remotePart > localPart { return .newer }
+        }
+        // Numerically equivalent strings such as "1.0" and "1.0.0".
+        return .same
+    }
+
+    private static func versionParts(_ raw: String) -> [Int]? {
+        var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.hasPrefix("v") || text.hasPrefix("V") {
+            text.removeFirst()
+        }
+        guard !text.isEmpty else { return nil }
+        var parts: [Int] = []
+        for component in text.split(separator: ".", omittingEmptySubsequences: false) {
+            let digits = component.prefix { $0.isNumber }
+            guard !digits.isEmpty, let value = Int(digits) else { return nil }
+            parts.append(value)
+        }
+        return parts.isEmpty ? nil : parts
     }
 
     private static func platformSupports(

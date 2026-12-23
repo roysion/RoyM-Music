@@ -204,10 +204,13 @@ struct PillSegmentedControl<Option: Hashable>: View {
 
     @Namespace private var namespace
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    @ObservedObject private var lowPower = LowPowerModeMonitor.shared
 
     private var reduceMotion: Bool {
-        systemReduceMotion
-            || ProcessInfo.processInfo.arguments.contains("-uiTestsDisableAnimations")
+        MotionPolicy.reducesDecorativeMotion(
+            systemReduceMotion: systemReduceMotion,
+            lowPowerMode: lowPower.isEnabled
+        )
     }
 
     var body: some View {
@@ -418,12 +421,15 @@ struct PlayingIndicator: View {
     @EnvironmentObject private var settings: SettingsStore
     @Environment(\.isTabActive) private var isTabActive
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    @ObservedObject private var lowPower = LowPowerModeMonitor.shared
 
     private var shouldAnimate: Bool {
         isPlaying
             && isTabActive
-            && !systemReduceMotion
-            && !ProcessInfo.processInfo.arguments.contains("-uiTestsDisableAnimations")
+            && !MotionPolicy.reducesDecorativeMotion(
+                systemReduceMotion: systemReduceMotion,
+                lowPowerMode: lowPower.isEnabled
+            )
     }
 
     var body: some View {

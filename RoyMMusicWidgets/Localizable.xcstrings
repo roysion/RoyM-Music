@@ -32,6 +32,22 @@
           }
         }
       }
+    },
+    "暂无同步歌词": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No synced lyrics"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暫無同步歌詞"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

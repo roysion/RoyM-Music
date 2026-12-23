@@ -79,7 +79,7 @@ struct SearchView: View {
                 }
             }
             .onChange(of: query) { _, newValue in
-                guard newValue.lxTrimmed != scheduledTerm else { return }
+                guard newValue.lxTrimmed != (scheduledTerm ?? "") else { return }
                 scheduleSearch(newValue, debounce: 0.35)
             }
             .onChange(of: registry.homeSourceSignature) { _, _ in
@@ -136,7 +136,16 @@ struct SearchView: View {
             }
 
             SearchBar(
-                text: $query,
+                // Scheduling the search from the binding setter (instead of
+                // relying only on `onChange(of: query)`) keeps the debounce in
+                // lockstep with every write the text field makes, including
+                // IME / XCUITest input where a value can be visible before the
+                // change notification arrives. `scheduledTerm` deduplicates
+                // against the `onChange` fallback.
+                text: Binding(
+                    get: { query },
+                    set: { updateQuery($0) }
+                ),
                 placeholder: "搜索歌曲、歌手、专辑",
                 autoFocus: app.selectedTab == .search,
                 dismissFocus: keyboardDismissToken,
@@ -746,6 +755,7 @@ struct SearchView: View {
                 Text(title)
                     .font(LXFont.title(20))
                     .foregroundStyle(LXPalette.textPrimary)
+                    .accessibilityIdentifier("search-result-summary")
                 Text(resultsSubtitle)
                     .font(LXFont.caption(11))
                     .foregroundStyle(LXPalette.textTertiary)
@@ -900,6 +910,14 @@ struct SearchView: View {
     }
 
     // MARK: - Search execution
+
+    /// Applies a text-field edit and schedules the debounced search for it.
+    private func updateQuery(_ newValue: String) {
+        guard newValue != query else { return }
+        query = newValue
+        guard newValue.lxTrimmed != scheduledTerm else { return }
+        scheduleSearch(newValue, debounce: 0.35)
+    }
 
     /// Fills the search bar and runs immediately. `scheduledTerm` lets the
     /// debounced `onChange` handler skip the duplicate scheduling pass.
@@ -1289,12 +1307,6 @@ private struct SavedSearchFiltersView: View {
 }
 
 private struct SearchSkeletonView: View {
-    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
-    private var reduceMotion: Bool {
-        systemReduceMotion || ProcessInfo.processInfo.arguments.contains("-uiTestsDisableAnimations")
-    }
-    @State private var pulse = false
-
     var body: some View {
         VStack(spacing: 18) {
             ForEach(0..<6, id: \.self) { index in
@@ -1316,12 +1328,6 @@ private struct SearchSkeletonView: View {
         }
         .padding(16)
         .lxGlass(radius: 26, shadow: false)
-        .opacity(pulse ? 0.55 : 0.95)
-        .onAppear {
-            guard !reduceMotion else { return }
-            withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) {
-                pulse = true
-            }
-        }
+        .lxDecorativePulse()
     }
 }

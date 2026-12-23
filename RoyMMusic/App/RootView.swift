@@ -224,11 +224,14 @@ struct GlassTabBar: View {
     @EnvironmentObject private var app: AppModel
     @EnvironmentObject private var settings: SettingsStore
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    @ObservedObject private var lowPower = LowPowerModeMonitor.shared
     @Namespace private var namespace
 
     private var reduceMotion: Bool {
-        systemReduceMotion
-            || ProcessInfo.processInfo.arguments.contains("-uiTestsDisableAnimations")
+        MotionPolicy.reducesDecorativeMotion(
+            systemReduceMotion: systemReduceMotion,
+            lowPowerMode: lowPower.isEnabled
+        )
     }
 
     var body: some View {

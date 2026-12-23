@@ -6,6 +6,8 @@ import MediaToolbox
 import UIKit
 import os
 
+private let playbackStateFileName = "playback-state.json"
+
 /// Sleep-timer selection surfaced to the UI.
 enum SleepTimerMode: Equatable, Sendable {
     case minutes(Int)
@@ -52,6 +54,81 @@ private struct PrefetchedTrack {
     let resolved: ResolvedPlayback
     let item: AVPlayerItem
     let dspContext: AudioDSPContext?
+}
+
+/// Encodes and writes playback-state JSON off the main actor on one serial
+/// utility queue. Bursty seek/pause/timeline saves are coalesced to the latest
+/// snapshot, and a clear always supersedes an older queued snapshot, so a late
+/// write can never resurrect cleared state.
+private final class PlaybackStateWriter: @unchecked Sendable {
+    private let queue = DispatchQueue(
+        label: "com.roym.music.playback-state-writer",
+        qos: .utility
+    )
+    private let fileName: String
+    private let lock = NSLock()
+    private var pendingSnapshot: PlaybackStateSnapshot?
+    private var pendingClear = false
+    private var isDrainScheduled = false
+
+    init(fileName: String) {
+        self.fileName = fileName
+    }
+
+    func save(_ snapshot: PlaybackStateSnapshot) {
+        lock.lock()
+        pendingSnapshot = snapshot
+        pendingClear = false
+        let shouldSchedule = !isDrainScheduled
+        if shouldSchedule { isDrainScheduled = true }
+        lock.unlock()
+        if shouldSchedule { scheduleDrain() }
+    }
+
+    func clear() {
+        lock.lock()
+        pendingSnapshot = nil
+        pendingClear = true
+        let shouldSchedule = !isDrainScheduled
+        if shouldSchedule { isDrainScheduled = true }
+        lock.unlock()
+        if shouldSchedule { scheduleDrain() }
+    }
+
+    /// Waits until the queue has applied every pending snapshot/clear. Only the
+    /// background/termination path uses this; encoding still runs on the utility
+    /// queue and the main thread merely waits for the final small write.
+    func flush() {
+        queue.sync {}
+    }
+
+    private func scheduleDrain() {
+        queue.async { [self] in
+            drain()
+        }
+    }
+
+    private func drain() {
+        while true {
+            lock.lock()
+            let snapshot = pendingSnapshot
+            let shouldClear = pendingClear
+            pendingSnapshot = nil
+            pendingClear = false
+            if snapshot == nil && !shouldClear {
+                isDrainScheduled = false
+                lock.unlock()
+                return
+            }
+            lock.unlock()
+
+            if let snapshot {
+                DiskStore.save(snapshot, to: fileName)
+            } else {
+                DiskStore.remove(fileName)
+            }
+        }
+    }
 }
 
 @MainActor
@@ -114,6 +191,10 @@ final class PlaybackController: ObservableObject {
     private var playerCancellables: Set<AnyCancellable> = []
     private var preloadCancellables: Set<AnyCancellable> = []
     private var artworkImage: UIImage?
+    /// Reused Now Playing artwork wrapper; recreated only when the cover image
+    /// changes instead of on every timeline-driven metadata refresh.
+    private var nowPlayingArtwork: MPMediaItemArtwork?
+    private var nowPlayingArtworkImage: UIImage?
     private var lastNowPlayingUpdate = Date.distantPast
     private let nowPlayingUpdateInterval: TimeInterval = 2
     private var wasPlayingBeforeInterruption = false
@@ -157,7 +238,9 @@ final class PlaybackController: ObservableObject {
     private var crossfadeSeconds: TimeInterval = 0
 
     // Session persistence, resume-on-play and per-song source/quality policy.
-    private static let playbackStateFileName = "playback-state.json"
+    private let playbackStateWriter = PlaybackStateWriter(
+        fileName: playbackStateFileName
+    )
     private let preferences = PlaybackPreferenceStore()
     private let registry: SourceRegistry?
     private var pendingResumePosition: TimeInterval?
@@ -298,14 +381,17 @@ final class PlaybackController: ObservableObject {
             }
             .store(in: &playerCancellables)
 
-        // Best-effort persistence when the app leaves the foreground. The
-        // periodic save during playback covers termination without background time.
+        // Persist when the app leaves the foreground. The final write still runs
+        // on the writer queue; the main thread only waits so suspension cannot
+        // drop the last snapshot.
         for name in [UIApplication.didEnterBackgroundNotification, UIApplication.willTerminateNotification] {
             NotificationCenter.default.publisher(for: name)
                 .receive(on: DispatchQueue.main)
                 .sink { [weak self] _ in
                     Task { @MainActor [weak self] in
-                        self?.persistPlaybackState()
+                        guard let self else { return }
+                        self.persistPlaybackState()
+                        self.playbackStateWriter.flush()
                     }
                 }
                 .store(in: &playerCancellables)
@@ -902,6 +988,9 @@ final class PlaybackController: ObservableObject {
 
     // MARK: - Session persistence
 
+    /// Snapshot construction is cheap value copies on the main actor; JSON
+    /// encoding and the atomic file write happen on `playbackStateWriter`'s
+    /// serial utility queue so large queues never hitch the UI.
     private func persistPlaybackState() {
         guard let track = currentTrack,
               let index = currentIndex,
@@ -919,18 +1008,18 @@ final class PlaybackController: ObservableObject {
             duration: clock.duration > 0 ? clock.duration : track.duration,
             savedAt: Date()
         )
-        DiskStore.save(snapshot, to: Self.playbackStateFileName)
+        playbackStateWriter.save(snapshot)
     }
 
     private func clearPersistedPlaybackState() {
-        DiskStore.remove(Self.playbackStateFileName)
+        playbackStateWriter.clear()
     }
 
     /// Restores the last session as a paused, ready-to-resume state. Nothing is
     /// resolved, downloaded or played here; pressing play starts from
     /// `clock.currentTime`. Locally vanished files are dropped gracefully.
     private func restorePlaybackState() {
-        guard let snapshot = DiskStore.load(PlaybackStateSnapshot.self, from: Self.playbackStateFileName) else {
+        guard let snapshot = DiskStore.load(PlaybackStateSnapshot.self, from: playbackStateFileName) else {
             return
         }
         let normalizedQueue = snapshot.queue.map { preferences.applyingSourcePreference(to: $0) }
@@ -1487,6 +1576,8 @@ final class PlaybackController: ObservableObject {
     private func updateNowPlayingInfo() {
         lastNowPlayingUpdate = Date()
         guard let track = currentTrack else {
+            nowPlayingArtwork = nil
+            nowPlayingArtworkImage = nil
             MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
             MPNowPlayingInfoCenter.default().playbackState = .stopped
             return
@@ -1508,9 +1599,18 @@ final class PlaybackController: ObservableObject {
             info[MPMediaItemPropertyPlaybackDuration] = total
         }
         if let artworkImage {
-            info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: artworkImage.size) { _ in
-                artworkImage
+            if nowPlayingArtwork == nil || nowPlayingArtworkImage !== artworkImage {
+                nowPlayingArtwork = MPMediaItemArtwork(boundsSize: artworkImage.size) { _ in
+                    artworkImage
+                }
+                nowPlayingArtworkImage = artworkImage
             }
+            if let nowPlayingArtwork {
+                info[MPMediaItemPropertyArtwork] = nowPlayingArtwork
+            }
+        } else {
+            nowPlayingArtwork = nil
+            nowPlayingArtworkImage = nil
         }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
         MPNowPlayingInfoCenter.default().playbackState = isPlaying ? .playing : .paused

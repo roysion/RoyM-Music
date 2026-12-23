@@ -1,8 +1,8 @@
 import SwiftUI
 import UIKit
 
-/// Installs a standard iOS left-edge pan gesture on the hosting controller so
-/// the full-screen player can be dragged back with a left-to-right swipe.
+/// Installs a standard iOS left-edge pan gesture on the player's full-screen
+/// presentation so it can be dragged back with a left-to-right swipe.
 /// Unlike a simple "recognized" callback, this reports continuous progress so
 /// the SwiftUI player can track the finger and spring back below the threshold.
 /// The gesture is left-edge only and recognizes simultaneously with other
@@ -25,6 +25,7 @@ struct EdgeSwipeBack: UIViewControllerRepresentable {
         controller.onChanged = onChanged
         controller.onEnded = onEnded
         controller.isSwipeEnabled = isEnabled
+        controller.installOrUpdateGesture()
     }
 
     final class EdgeSwipeController: UIViewController {
@@ -36,14 +37,22 @@ struct EdgeSwipeBack: UIViewControllerRepresentable {
 
         private var edgeGesture: UIScreenEdgePanGestureRecognizer?
 
+        override func loadView() {
+            let host = HostingView()
+            host.onMoveToWindow = { [weak self] in
+                self?.windowAvailabilityChanged()
+            }
+            view = host
+        }
+
         override func didMove(toParent parent: UIViewController?) {
             super.didMove(toParent: parent)
-            installGesture(on: parent)
+            installOrUpdateGesture()
         }
 
         override func viewDidAppear(_ animated: Bool) {
             super.viewDidAppear(animated)
-            installGesture(on: parent)
+            installOrUpdateGesture()
         }
 
         override func viewWillDisappear(_ animated: Bool) {
@@ -51,8 +60,55 @@ struct EdgeSwipeBack: UIViewControllerRepresentable {
             removeGesture()
         }
 
-        private func installGesture(on parent: UIViewController?) {
-            guard edgeGesture == nil, let parent else { return }
+        /// The representable's own view is only the player's background, so
+        /// installing on it would never see touches that land on the controls.
+        /// Walk up to the full-screen controller that actually presents the
+        /// player; if SwiftUI has not attached it yet, fall back to the window
+        /// (which always spans the screen) and re-target once attached.
+        private var preferredGestureHost: UIView? {
+            if let presentedHost = presentedAncestor()?.view {
+                return presentedHost
+            }
+            // SwiftUI sometimes hosts representables outside the parent-view
+            // chain. The root controller's first presentation is the player's
+            // own full-screen cover, so using its view still keeps the gesture
+            // below any sheet presented from the player.
+            if let coverHost = view.window?.rootViewController?.presentedViewController?.view {
+                return coverHost
+            }
+            if let window = view.window {
+                return window
+            }
+            return parent?.view
+        }
+
+        /// The highest ancestor that is itself presented is the player's
+        /// full-screen hosting controller. Installing there keeps the gesture
+        /// scoped to this presentation instead of intercepting sheets shown
+        /// above the player.
+        private func presentedAncestor() -> UIViewController? {
+            var candidate = parent
+            var presented: UIViewController?
+            while let controller = candidate {
+                if controller.presentingViewController != nil {
+                    presented = controller
+                }
+                candidate = controller.parent
+            }
+            return presented
+        }
+
+        func installOrUpdateGesture() {
+            guard let host = preferredGestureHost else { return }
+            if let gesture = edgeGesture {
+                if gesture.view === host {
+                    gesture.isEnabled = isSwipeEnabled
+                    return
+                }
+                gesture.view?.removeGestureRecognizer(gesture)
+                edgeGesture = nil
+            }
+
             let gesture = UIScreenEdgePanGestureRecognizer(
                 target: self,
                 action: #selector(handleEdgePan(_:))
@@ -61,7 +117,7 @@ struct EdgeSwipeBack: UIViewControllerRepresentable {
             gesture.cancelsTouchesInView = false
             gesture.delegate = self
             gesture.isEnabled = isSwipeEnabled
-            parent.view.addGestureRecognizer(gesture)
+            host.addGestureRecognizer(gesture)
             edgeGesture = gesture
         }
 
@@ -70,6 +126,14 @@ struct EdgeSwipeBack: UIViewControllerRepresentable {
                 edgeGesture.view?.removeGestureRecognizer(edgeGesture)
             }
             edgeGesture = nil
+        }
+
+        private func windowAvailabilityChanged() {
+            if view.window == nil {
+                removeGesture()
+            } else {
+                installOrUpdateGesture()
+            }
         }
 
         /// Distance at which the swipe is considered committed. Mirrors the
@@ -107,6 +171,17 @@ struct EdgeSwipeBack: UIViewControllerRepresentable {
 
             default:
                 break
+            }
+        }
+
+        /// Reports window transitions even when SwiftUI does not forward
+        /// appearance callbacks to a representable embedded in `.background`.
+        private final class HostingView: UIView {
+            var onMoveToWindow: (() -> Void)?
+
+            override func didMoveToWindow() {
+                super.didMoveToWindow()
+                onMoveToWindow?()
             }
         }
     }

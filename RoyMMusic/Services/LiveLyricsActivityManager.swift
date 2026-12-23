@@ -184,16 +184,25 @@ final class LiveLyricsActivityManager: @unchecked Sendable {
     ///   - trackTitle: Title of the playing track.
     ///   - artist: Artist (or source) of the playing track.
     ///   - currentLine: The lyric line that is playing now. Pass an empty
-    ///     string when the track has no lyrics; the Lock Screen then falls
-    ///     back to the track title.
-    ///   - nextLine: The following lyric line, or an empty string.
+    ///     string during instrumental gaps or when the track has no lyrics;
+    ///     the widget shows a compact glyph or its localized empty state
+    ///     instead of duplicating the title.
+    ///   - nextLine: The following non-empty lyric line, or an empty string.
     ///   - progress: Optional normalized playback progress in `0...1`. Values
     ///     outside that range are clamped. Omit it to hide the progress bar.
+    ///   - duration: Optional track duration in seconds. Together with
+    ///     `progress` it lets the Lock Screen progress bar advance on its own
+    ///     while playing; without it the bar is a static snapshot.
     ///   - isPlaying: Whether audio is currently playing.
     ///   - artwork: Cover source for the playing track. The manager loads a
     ///     small thumbnail off the main actor and publishes it in a follow-up
     ///     update; pass `nil` when the track has no cover or lyrics are being
     ///     disabled so the widget falls back to the RoyM mark.
+    ///   - hasSyncedLyrics: Whether timed lyrics are available. `false` makes
+    ///     the widget render its localized "no synced lyrics" state.
+    ///   - translationLine: Translation of the active line, only when the
+    ///     user's `showTranslation` setting is on. The widget uses it as the
+    ///     secondary row instead of the next-line preview.
     ///
     /// The four-argument form
     /// `update(trackTitle:artist:currentLine:nextLine:)` is the minimal call
@@ -204,8 +213,11 @@ final class LiveLyricsActivityManager: @unchecked Sendable {
         currentLine: String,
         nextLine: String,
         progress: Double? = nil,
+        duration: Double? = nil,
         isPlaying: Bool = true,
-        artwork: LiveLyricsArtworkSource? = nil
+        artwork: LiveLyricsArtworkSource? = nil,
+        hasSyncedLyrics: Bool = false,
+        translationLine: String? = nil
     ) {
         let sourceKey = artwork?.cacheKey
         var loadRequest: (source: LiveLyricsArtworkSource, generation: UInt64)?
@@ -229,7 +241,10 @@ final class LiveLyricsActivityManager: @unchecked Sendable {
             progress: progress.map { min(max($0, 0), 1) },
             isPlaying: isPlaying,
             updatedAt: Date(),
-            artworkData: artworkData
+            artworkData: artworkData,
+            duration: duration.flatMap { $0.isFinite && $0 > 0 ? $0 : nil },
+            hasSyncedLyrics: hasSyncedLyrics,
+            translationLine: translationLine
         )
         state = Self.fittingArtwork(into: state)
         latestState = state

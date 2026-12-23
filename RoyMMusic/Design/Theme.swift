@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import Foundation
+import Combine
 
 extension Color {
     init(hex: String, fallback: UInt32 = 0x8E8E93) {
@@ -261,12 +262,72 @@ private extension UIImage {
     }
 }
 
+/// Central motion policy for decorative animation. Reduce Motion (including
+/// the `-uiTestsDisableAnimations` switch) always wins; Low Power Mode also
+/// suppresses nonessential motion such as carousel auto-advance, skeleton
+/// pulses, press scaling and ambient loop animations. Transitions that explain
+/// navigation or playback state are left to the individual call site.
+enum MotionPolicy {
+    /// Reduce Motion from the system accessibility setting or UI tests.
+    static var reduceMotion: Bool {
+        UIAccessibility.isReduceMotionEnabled || uiTestsDisableAnimations
+    }
+
+    static var isLowPowerModeEnabled: Bool {
+        ProcessInfo.processInfo.isLowPowerModeEnabled
+    }
+
+    /// True when decorative motion should fall back to its static state.
+    static var reducesDecorativeMotion: Bool {
+        reduceMotion || isLowPowerModeEnabled
+    }
+
+    /// Variant for views that already observe `accessibilityReduceMotion` and
+    /// Low Power Mode through the environment/monitor, so they stay reactive.
+    static func reducesDecorativeMotion(
+        systemReduceMotion: Bool,
+        lowPowerMode: Bool
+    ) -> Bool {
+        systemReduceMotion || lowPowerMode || uiTestsDisableAnimations
+    }
+
+    private static var uiTestsDisableAnimations: Bool {
+        ProcessInfo.processInfo.arguments.contains("-uiTestsDisableAnimations")
+    }
+}
+
+/// Publishes Low Power Mode changes to mounted views. `ProcessInfo` itself is
+/// not observable, so this mirrors the notification on the main queue and keeps
+/// the latest value only.
+final class LowPowerModeMonitor: ObservableObject {
+    static let shared = LowPowerModeMonitor()
+
+    @Published private(set) var isEnabled: Bool
+
+    private init() {
+        isEnabled = ProcessInfo.processInfo.isLowPowerModeEnabled
+        NotificationCenter.default.addObserver(
+            forName: .NSProcessInfoPowerStateDidChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.refresh()
+        }
+    }
+
+    private func refresh() {
+        let current = ProcessInfo.processInfo.isLowPowerModeEnabled
+        if current != isEnabled {
+            isEnabled = current
+        }
+    }
+}
+
 struct PressableButtonStyle: ButtonStyle {
     var scale: CGFloat = 0.97
 
     private var reduceMotion: Bool {
-        UIAccessibility.isReduceMotionEnabled
-            || ProcessInfo.processInfo.arguments.contains("-uiTestsDisableAnimations")
+        MotionPolicy.reducesDecorativeMotion
     }
 
     func makeBody(configuration: Configuration) -> some View {
@@ -277,6 +338,64 @@ struct PressableButtonStyle: ButtonStyle {
                 reduceMotion ? nil : .easeOut(duration: 0.16),
                 value: configuration.isPressed
             )
+    }
+}
+
+private struct DecorativePulseModifier: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    @ObservedObject private var lowPower = LowPowerModeMonitor.shared
+    @State private var pulse = false
+
+    let lowOpacity: Double
+    let highOpacity: Double
+    let duration: Double
+
+    private var allowsMotion: Bool {
+        !MotionPolicy.reducesDecorativeMotion(
+            systemReduceMotion: systemReduceMotion,
+            lowPowerMode: lowPower.isEnabled
+        )
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(pulse && allowsMotion ? lowOpacity : highOpacity)
+            .task(id: allowsMotion) {
+                guard allowsMotion else {
+                    pulse = false
+                    return
+                }
+                // A cancellable loop instead of `repeatForever` so toggling Low
+                // Power Mode or Reduce Motion stops the pulse immediately.
+                while !Task.isCancelled {
+                    withAnimation(.easeInOut(duration: duration)) {
+                        pulse.toggle()
+                    }
+                    do {
+                        try await Task.sleep(nanoseconds: UInt64(duration * 1_000_000_000))
+                    } catch {
+                        return
+                    }
+                }
+            }
+    }
+}
+
+extension View {
+    /// Opacity pulse for loading skeletons. Falls back to a static appearance
+    /// under Reduce Motion, Low Power Mode, or `-uiTestsDisableAnimations`.
+    func lxDecorativePulse(
+        lowOpacity: Double = 0.55,
+        highOpacity: Double = 0.95,
+        duration: Double = 0.9
+    ) -> some View {
+        modifier(
+            DecorativePulseModifier(
+                lowOpacity: lowOpacity,
+                highOpacity: highOpacity,
+                duration: duration
+            )
+        )
     }
 }
 

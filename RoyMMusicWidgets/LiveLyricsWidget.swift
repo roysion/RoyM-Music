@@ -18,25 +18,6 @@ enum LiveLyricsPalette {
     )
 }
 
-extension LiveLyricsAttributes.ContentState {
-    /// Current lyric line, falling back to the track title when the track has
-    /// no (synced) lyrics.
-    var primaryLine: String {
-        let line = currentLine.trimmingCharacters(in: .whitespacesAndNewlines)
-        return line.isEmpty ? trackTitle : line
-    }
-
-    /// Next lyric line. For tracks without any lyric (empty `currentLine`) the
-    /// artist doubles as a subtitle; on the last lyric line this is empty and
-    /// the views omit the second row.
-    var upcomingLine: String {
-        let line = nextLine.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !line.isEmpty { return line }
-        let current = currentLine.trimmingCharacters(in: .whitespacesAndNewlines)
-        return current.isEmpty ? artist : ""
-    }
-}
-
 /// Live Activity shown on the Lock Screen and in the Dynamic Island.
 struct LiveLyricsWidget: Widget {
     var body: some WidgetConfiguration {
@@ -63,10 +44,12 @@ struct LiveLyricsWidget: Widget {
                             .font(.system(size: 13, weight: .semibold, design: .rounded))
                             .foregroundStyle(.white)
                             .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                         Text(context.state.artist)
                             .font(.system(size: 11, weight: .medium))
                             .foregroundStyle(.white.opacity(0.55))
                             .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                     }
                 }
                 DynamicIslandExpandedRegion(.bottom) {
@@ -75,11 +58,14 @@ struct LiveLyricsWidget: Widget {
             } compactLeading: {
                 LiveBrandGlyph(size: 15)
             } compactTrailing: {
-                Text(context.state.primaryLine)
+                // Short lyric snapshot (or compact glyph) so the tiny trailing
+                // slot never duplicates the title or stretches the island.
+                Text(LiveLyricsFormatter.compactText(for: context.state))
                     .font(.system(size: 12, weight: .semibold, design: .rounded))
                     .foregroundStyle(.white)
                     .lineLimit(1)
                     .truncationMode(.tail)
+                    .minimumScaleFactor(0.75)
             } minimal: {
                 LiveBrandGlyph(size: 17)
             }
@@ -88,10 +74,15 @@ struct LiveLyricsWidget: Widget {
     }
 }
 
-/// Lock Screen presentation: track header, current + next lyric line and an
-/// optional progress bar.
+/// Lock Screen presentation: track header, current + secondary lyric line,
+/// localized empty state, and a progress bar that advances on its own while
+/// playback is running.
 struct LiveLyricsLockScreenView: View {
     let state: LiveLyricsAttributes.ContentState
+
+    private var presentation: LiveLyricsPresentation {
+        LiveLyricsFormatter.presentation(for: state)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -113,21 +104,65 @@ struct LiveLyricsLockScreenView: View {
                     .foregroundStyle(LiveLyricsPalette.accentStart.opacity(0.9))
             }
 
-            VStack(alignment: .leading, spacing: 3) {
-                Text(state.primaryLine)
+            lyricRows
+            progressBar
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private var lyricRows: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            if presentation.showsNoLyricsMessage {
+                // The header already carries title + artist; never echo them
+                // as the big lyric. A quiet localized line states the reason.
+                Text("暂无同步歌词")
+                    .font(.system(size: 14, weight: .medium, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.55))
+                    .lineLimit(1)
+            } else if let primary = presentation.primary {
+                Text(primary)
                     .font(.system(size: 20, weight: .bold, design: .rounded))
                     .foregroundStyle(.white)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
-                if !state.upcomingLine.isEmpty {
-                    Text(state.upcomingLine)
+                if let secondary = presentation.secondary {
+                    Text(secondary)
                         .font(.system(size: 14, weight: .medium, design: .rounded))
-                        .foregroundStyle(.white.opacity(0.55))
-                        .lineLimit(1)
+                        .foregroundStyle(
+                            .white.opacity(presentation.secondaryIsTranslation ? 0.68 : 0.52)
+                        )
+                        // A translation may need two short lines to stay
+                        // readable; a next-line preview stays on one.
+                        .lineLimit(presentation.secondaryIsTranslation ? 2 : 1)
+                        .minimumScaleFactor(0.8)
                 }
             }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
 
-            if let progress = state.progress {
+    @ViewBuilder
+    private var progressBar: some View {
+        if let progress = state.progress {
+            if let interval = LiveLyricsFormatter.progressInterval(for: state) {
+                // Anchored to `updatedAt` + duration: advances smoothly without
+                // requiring an ActivityKit update every tick.
+                ProgressView(timerInterval: interval, countsDown: false) {
+                    EmptyView()
+                } currentValueLabel: {
+                    EmptyView()
+                }
+                    .progressViewStyle(.linear)
+                    .tint(LiveLyricsPalette.accentStart)
+                    .frame(maxWidth: .infinity)
+                    // Recreate the timer when a new state arrives so its range
+                    // is re-anchored instead of keeping the old start date.
+                    .id(state.updatedAt)
+            } else {
+                // Paused, unknown duration, or completed: static snapshot.
                 GeometryReader { proxy in
                     ZStack(alignment: .leading) {
                         Capsule()
@@ -140,33 +175,68 @@ struct LiveLyricsLockScreenView: View {
                 .frame(height: 3)
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
-/// Expanded Dynamic Island body: current lyric line on top, next line dimmed
-/// underneath.
+/// Expanded Dynamic Island body: current line on top, translation or next line
+/// dimmed underneath, or the localized empty state when no synced lyrics exist.
 struct LiveLyricsExpandedLines: View {
     let state: LiveLyricsAttributes.ContentState
 
+    private var presentation: LiveLyricsPresentation {
+        LiveLyricsFormatter.presentation(for: state)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(state.primaryLine)
-                .font(.system(size: 15, weight: .semibold, design: .rounded))
-                .foregroundStyle(.white)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-            if !state.upcomingLine.isEmpty {
-                Text(state.upcomingLine)
+            if presentation.showsNoLyricsMessage {
+                Text("暂无同步歌词")
                     .font(.system(size: 12, weight: .medium, design: .rounded))
                     .foregroundStyle(.white.opacity(0.55))
                     .lineLimit(1)
+            } else if let primary = presentation.primary {
+                Text(primary)
+                    .font(.system(size: 15, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                if let secondary = presentation.secondary {
+                    Text(secondary)
+                        .font(.system(size: 12, weight: .medium, design: .rounded))
+                        .foregroundStyle(
+                            .white.opacity(presentation.secondaryIsTranslation ? 0.68 : 0.55)
+                        )
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 2)
+    }
+}
+
+/// Decodes artwork once per distinct payload and reuses the result for the
+/// header/badge and for the accessibility decision, so a WidgetKit render does
+/// not allocate a fresh UIImage every time a view property is read.
+final class LiveLyricsArtworkCache: @unchecked Sendable {
+    static let shared = LiveLyricsArtworkCache()
+
+    private let lock = NSLock()
+    private var lastData: Data?
+    private var lastImage: UIImage?
+
+    private init() {}
+
+    func image(for data: Data?) -> UIImage? {
+        guard let data else { return nil }
+        lock.lock()
+        defer { lock.unlock() }
+        if data == lastData { return lastImage }
+        let image = UIImage(data: data)
+        lastData = data
+        lastImage = image
+        return image
     }
 }
 
@@ -180,8 +250,7 @@ struct LiveArtworkMark: View {
     /// accessibility fallback decision; invalid data must not be announced as
     /// artwork when the brand mark is actually on screen.
     private var artworkImage: UIImage? {
-        guard let artworkData else { return nil }
-        return UIImage(data: artworkData)
+        LiveLyricsArtworkCache.shared.image(for: artworkData)
     }
 
     var body: some View {
@@ -214,8 +283,7 @@ struct LiveBrandBadge: View {
     var size: CGFloat = 30
 
     private var artworkImage: UIImage? {
-        guard let artworkData else { return nil }
-        return UIImage(data: artworkData)
+        LiveLyricsArtworkCache.shared.image(for: artworkData)
     }
 
     var body: some View {

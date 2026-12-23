@@ -146,11 +146,21 @@ final class RoyMMusicUITests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 10), "搜索页应显示搜索框")
         field.tap()
         field.typeText("NOVA")
+        XCTAssertEqual(
+            (field.value as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased(),
+            "NOVA",
+            "搜索框应接受输入"
+        )
 
-        let resultSummary = app.staticTexts.matching(
-            NSPredicate(format: "label BEGINSWITH %@", "找到 ")
-        ).firstMatch
+        // The summary only exists once the debounced search produced a result
+        // set, so its identifier is a stable signal even if a future result
+        // count or localization changes.
+        let resultSummary = app.staticTexts["search-result-summary"]
         XCTAssertTrue(resultSummary.waitForExistence(timeout: 15), "应出现内置示例音源的搜索结果")
+        XCTAssertTrue(
+            resultSummary.label.hasPrefix("找到 "),
+            "搜索结果应来自内置示例音源，实际摘要为「\(resultSummary.label)」"
+        )
 
         let keyboard = app.keyboards.firstMatch
         if keyboard.waitForExistence(timeout: 3) {

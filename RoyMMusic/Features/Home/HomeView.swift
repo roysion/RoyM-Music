@@ -10,8 +10,14 @@ struct HomeView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @Environment(\.isTabActive) private var isTabActive
+    @ObservedObject private var lowPower = LowPowerModeMonitor.shared
     private var reduceMotion: Bool {
         systemReduceMotion || ProcessInfo.processInfo.arguments.contains("-uiTestsDisableAnimations")
+    }
+    /// Decorative motion also stops in Low Power Mode; Reduce Motion and the
+    /// UI-test switch already cover the accessibility/test cases.
+    private var reducesDecorativeMotion: Bool {
+        reduceMotion || lowPower.isEnabled
     }
     @State private var showCharts = false
     /// Pushed category page. It carries the 10 shelf seeds so the page can show
@@ -357,12 +363,12 @@ struct HomeView: View {
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
             .frame(height: 356)
-            .task(id: isTabActive ? carouselIndex : -1) {
+            .task(id: carouselTaskID) {
                 // Off-screen tabs stay mounted for state preservation, but
                 // must not keep waking the main thread for carousel advances.
-                guard isTabActive, carouselTracks.count > 1, !reduceMotion else { return }
+                guard isTabActive, carouselTracks.count > 1, !reducesDecorativeMotion else { return }
                 try? await Task.sleep(nanoseconds: 5_500_000_000)
-                guard !Task.isCancelled, isTabActive else { return }
+                guard !Task.isCancelled, isTabActive, !reducesDecorativeMotion else { return }
                 advanceCarousel()
             }
 
@@ -385,6 +391,13 @@ struct HomeView: View {
         let count = carouselTracks.count
         guard count > 0 else { return 0 }
         return min(max(carouselIndex, 0), count - 1)
+    }
+
+    /// Restarts the auto-advance task when the visible page, tab activity, or
+    /// low-power state changes, so toggling Low Power Mode off resumes it.
+    private var carouselTaskID: Int {
+        guard isTabActive else { return -1 }
+        return carouselIndex * 2 + (reducesDecorativeMotion ? 1 : 0)
     }
 
     private func advanceCarousel() {
@@ -411,7 +424,7 @@ struct HomeView: View {
                     )
                     .frame(width: index == activeIndex ? 18 : 6, height: 6)
                     .animation(
-                        reduceMotion ? nil : .easeInOut(duration: 0.25),
+                        reducesDecorativeMotion ? nil : .easeInOut(duration: 0.25),
                         value: activeIndex
                     )
             }
@@ -1967,12 +1980,6 @@ private struct HomeDownloadQuickLink: View {
 }
 
 private struct HomeHeroSkeleton: View {
-    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
-    private var reduceMotion: Bool {
-        systemReduceMotion || ProcessInfo.processInfo.arguments.contains("-uiTestsDisableAnimations")
-    }
-    @State private var pulse = false
-
     var body: some View {
         RoundedRectangle(cornerRadius: 32, style: .continuous)
             .fill(LXPalette.card.opacity(0.52))
@@ -1996,12 +2003,6 @@ private struct HomeHeroSkeleton: View {
                 RoundedRectangle(cornerRadius: 32, style: .continuous)
                     .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.8)
             }
-            .opacity(pulse ? 0.6 : 0.95)
-            .onAppear {
-                guard !reduceMotion else { return }
-                withAnimation(.easeInOut(duration: 1.1).repeatForever(autoreverses: true)) {
-                    pulse = true
-                }
-            }
+            .lxDecorativePulse(lowOpacity: 0.6, highOpacity: 0.95, duration: 1.1)
     }
 }

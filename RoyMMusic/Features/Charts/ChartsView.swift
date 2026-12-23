@@ -633,12 +633,6 @@ private struct ChartRow: View {
 }
 
 private struct ChartSkeletonView: View {
-    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
-    private var reduceMotion: Bool {
-        systemReduceMotion || ProcessInfo.processInfo.arguments.contains("-uiTestsDisableAnimations")
-    }
-    @State private var pulse = false
-
     var body: some View {
         VStack(spacing: 16) {
             ForEach(0..<6, id: \.self) { index in
@@ -663,12 +657,6 @@ private struct ChartSkeletonView: View {
         }
         .padding(16)
         .lxGlass(radius: 26, shadow: false)
-        .opacity(pulse ? 0.55 : 0.95)
-        .onAppear {
-            guard !reduceMotion else { return }
-            withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) {
-                pulse = true
-            }
-        }
+        .lxDecorativePulse()
     }
 }

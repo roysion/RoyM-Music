@@ -154,13 +154,34 @@ private struct LXScriptCard: View {
     }
 
     private var isBusy: Bool {
-        item.isRefreshing || item.state == .initializing
+        item.isRefreshing || item.isCheckingForUpdates || item.state == .initializing
+    }
+
+    private var hasAvailableUpdate: Bool {
+        item.updateCheck?.isUpdateAvailable == true
     }
 
     private var updateActionTitle: String {
         isRemoteSource
             ? String(localized: "更新配置并重新初始化")
             : String(localized: "重新初始化")
+    }
+
+    private var updateMenuTitle: String {
+        if let check = item.updateCheck, check.isUpdateAvailable {
+            return String(localized: "检查更新（发现 v\(check.latestMetadata.version)）")
+        }
+        return String(localized: "检查更新")
+    }
+
+    private var checkUpdatesActionTitle: String {
+        if item.updateCheckFailure != nil {
+            return String(localized: "重试检查更新")
+        }
+        if item.updateCheck != nil {
+            return String(localized: "重新检查")
+        }
+        return String(localized: "检查更新")
     }
 
     private var inlineRetryTitle: String {
@@ -279,6 +300,14 @@ private struct LXScriptCard: View {
                                 tint: LXPalette.textTertiary
                             )
                         }
+                        if hasAvailableUpdate, !item.isRefreshing {
+                            CapsuleTag(
+                                text: String(localized: "有更新"),
+                                icon: "arrow.down.circle.fill",
+                                tint: LXPalette.warning,
+                                filled: true
+                            )
+                        }
                         if isBusy {
                             ProgressView()
                                 .tint(LXPalette.textSecondary)
@@ -341,6 +370,20 @@ private struct LXScriptCard: View {
                         .disabled(isLast)
 
                         Divider()
+
+                        if isRemoteSource {
+                            Button {
+                                runCheckForUpdates()
+                            } label: {
+                                Label(
+                                    updateMenuTitle,
+                                    systemImage: "arrow.triangle.2.circlepath"
+                                )
+                            }
+                            .disabled(isBusy)
+
+                            Divider()
+                        }
 
                         Button {
                             runPrimaryAction()
@@ -411,6 +454,10 @@ private struct LXScriptCard: View {
                 }
             }
 
+            if isRemoteSource {
+                updateCheckSection
+            }
+
             if let sourceURL = item.record.sourceURL, !sourceURL.isEmpty {
                 HStack(alignment: .top, spacing: 5) {
                     Image(systemName: "link")
@@ -473,25 +520,149 @@ private struct LXScriptCard: View {
         .opacity(item.record.enabled ? 1 : 0.72)
     }
 
+    @ViewBuilder
+    private var updateCheckSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .top, spacing: 6) {
+                Image(systemName: updateCheckIcon)
+                    .font(.system(size: 11, weight: .semibold))
+                    .padding(.top, 1)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(updateCheckMessage)
+                        .font(LXFont.caption(11, weight: hasAvailableUpdate ? .semibold : .regular))
+                        .foregroundStyle(updateCheckColor)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let detail = updateCheckDetail {
+                        Text(detail)
+                            .font(LXFont.caption(10))
+                            .foregroundStyle(LXPalette.textTertiary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+
+                Spacer(minLength: 4)
+
+                if item.isCheckingForUpdates {
+                    ProgressView()
+                        .tint(LXPalette.textSecondary)
+                        .scaleEffect(0.6)
+                } else if !isBusy {
+                    Button {
+                        Haptic.light()
+                        runCheckForUpdates()
+                    } label: {
+                        Text(checkUpdatesActionTitle)
+                            .font(LXFont.caption(11, weight: .semibold))
+                            .foregroundStyle(LXPalette.textSecondary)
+                            .padding(.vertical, 4)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            if hasAvailableUpdate, !isBusy {
+                compactActionButton(
+                    title: updateActionTitle,
+                    icon: "arrow.down.circle",
+                    action: runPrimaryAction
+                )
+            }
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    private var updateCheckIcon: String {
+        if item.isRefreshing { return "arrow.down.circle" }
+        if item.isCheckingForUpdates { return "arrow.triangle.2.circlepath" }
+        if hasAvailableUpdate { return "arrow.down.circle.fill" }
+        if item.updateCheckFailure != nil { return "exclamationmark.triangle.fill" }
+        if item.updateCheck != nil { return "checkmark.circle.fill" }
+        return "arrow.triangle.2.circlepath"
+    }
+
+    private var updateCheckMessage: String {
+        if item.isRefreshing {
+            return String(localized: "正在更新配置…")
+        }
+        if item.isCheckingForUpdates {
+            return String(localized: "正在检查更新…")
+        }
+        if let check = item.updateCheck {
+            return updateCheckSummary(check)
+        }
+        if let failure = item.updateCheckFailure {
+            return String(localized: "检查更新失败：\(failure)")
+        }
+        return String(localized: "尚未检查更新")
+    }
+
+    private var updateCheckColor: Color {
+        if item.isRefreshing { return LXPalette.warning }
+        if hasAvailableUpdate { return LXPalette.warning }
+        if item.updateCheckFailure != nil { return LXPalette.danger }
+        return LXPalette.textSecondary
+    }
+
+    private var updateCheckDetail: String? {
+        guard !item.isRefreshing, let check = item.updateCheck else { return nil }
+        let time = check.checkedAt.formatted(date: .omitted, time: .shortened)
+        if check.nameChanged {
+            return String(
+                localized: "远程名称「\(check.latestMetadata.name)」 · 远程大小 \(check.latestScriptSizeLabel) · 检查于 \(time)"
+            )
+        }
+        return String(localized: "远程大小 \(check.latestScriptSizeLabel) · 检查于 \(time)")
+    }
+
+    private func updateCheckSummary(_ check: LXScriptUpdateCheck) -> String {
+        let currentVersion = item.record.metadata.version
+        let latestVersion = check.latestMetadata.version
+        switch check.versionRelation {
+        case .newer:
+            return String(localized: "发现新版本：当前 v\(currentVersion) → 最新 v\(latestVersion)")
+        case .same:
+            if check.scriptChanged {
+                return String(localized: "脚本内容有变化（版本仍为 v\(latestVersion)）")
+            }
+            return String(localized: "已是最新版本 v\(latestVersion)")
+        case .older:
+            return String(localized: "远程版本 v\(latestVersion) 低于当前 v\(currentVersion)，无需更新")
+        }
+    }
+
     private var inlineRetryButton: some View {
+        compactActionButton(
+            title: item.isRefreshing
+                ? String(localized: "正在更新配置…")
+                : inlineRetryTitle,
+            icon: isRemoteSource ? "arrow.down.circle" : "arrow.clockwise",
+            showsProgress: item.isRefreshing,
+            action: runPrimaryAction
+        )
+    }
+
+    private func compactActionButton(
+        title: String,
+        icon: String,
+        showsProgress: Bool = false,
+        action: @escaping () -> Void
+    ) -> some View {
         Button {
             Haptic.light()
-            runPrimaryAction()
+            action()
         } label: {
             HStack(spacing: 5) {
-                if item.isRefreshing {
+                if showsProgress {
                     ProgressView()
                         .tint(LXPalette.textPrimary)
                         .scaleEffect(0.6)
                 } else {
-                    Image(systemName: isRemoteSource ? "arrow.down.circle" : "arrow.clockwise")
+                    Image(systemName: icon)
                         .font(.system(size: 10, weight: .bold))
                 }
-                Text(
-                    item.isRefreshing
-                        ? String(localized: "正在更新配置…")
-                        : inlineRetryTitle
-                )
+                Text(title)
                     .font(LXFont.caption(11, weight: .semibold))
             }
             .foregroundStyle(LXPalette.textPrimary)
@@ -525,6 +696,38 @@ private struct LXScriptCard: View {
                 Haptic.warning()
                 app.showToast(
                     String(localized: "更新配置失败：\(error.localizedDescription)"),
+                    icon: "exclamationmark.triangle"
+                )
+            }
+        }
+    }
+
+    private func runCheckForUpdates() {
+        guard isRemoteSource else { return }
+        Task { @MainActor in
+            do {
+                let check = try await lxSources.checkForRemoteUpdate(for: item.id)
+                if check.isUpdateAvailable {
+                    Haptic.success()
+                    app.showToast(
+                        String(localized: "发现新版本 v\(check.latestMetadata.version)"),
+                        icon: "arrow.down.circle"
+                    )
+                } else {
+                    Haptic.light()
+                    app.showToast(
+                        String(localized: "已是最新版本 v\(item.record.metadata.version)"),
+                        icon: "checkmark.circle"
+                    )
+                }
+            } catch is CancellationError {
+                // The item was deleted or replaced while its check ran.
+            } catch LXSourceUpdateCheckError.alreadyInProgress {
+                // A check or update is already running; ignore a repeated tap.
+            } catch {
+                Haptic.warning()
+                app.showToast(
+                    String(localized: "检查更新失败：\(error.localizedDescription)"),
                     icon: "exclamationmark.triangle"
                 )
             }
