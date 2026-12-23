@@ -13,7 +13,19 @@ struct QueueView: View {
 
     var body: some View {
         ZStack {
-            AuroraBackground()
+            // Static backdrop instead of the animated aurora: the queue sheet is
+            // often open while playback advances, and a live material over
+            // moving blobs is one of the most expensive combinations.
+            LXPalette.background
+                .ignoresSafeArea()
+
+            RadialGradient(
+                colors: [settings.settings.accent.primary.opacity(0.20), .clear],
+                center: .topTrailing,
+                startRadius: 10,
+                endRadius: 360
+            )
+            .ignoresSafeArea()
 
             VStack(spacing: 0) {
                 header
@@ -49,7 +61,7 @@ struct QueueView: View {
                     .padding(.horizontal, 16)
                 } else {
                     ScrollView {
-                        VStack(spacing: 0) {
+                        LazyVStack(spacing: 0) {
                             ForEach(Array(player.queue.enumerated()), id: \.element.id) { index, track in
                                 queueRow(track: track, index: index)
                                 if index < player.queue.count - 1 {
@@ -61,7 +73,15 @@ struct QueueView: View {
                         }
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
-                        .lxGlass(radius: 26)
+                        .background {
+                            RoundedRectangle(cornerRadius: 26, style: .continuous)
+                                .fill(LXPalette.card.opacity(0.92))
+                        }
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 26, style: .continuous)
+                                .strokeBorder(Color.white.opacity(0.16), lineWidth: 0.8)
+                        }
+                        .shadow(color: Color.black.opacity(0.12), radius: 12, x: 0, y: 6)
                         .padding(.horizontal, 16)
                         .padding(.bottom, 24)
                     }
@@ -110,7 +130,7 @@ struct QueueView: View {
                     )
                     .padding(.horizontal, 11)
                     .padding(.vertical, 8)
-                    .background(Capsule().fill(.ultraThinMaterial))
+                    .background(Capsule().fill(LXPalette.card.opacity(0.75)))
                     .overlay(Capsule().strokeBorder(Color.white.opacity(0.15), lineWidth: 0.8))
             }
             .buttonStyle(.plain)
@@ -126,7 +146,7 @@ struct QueueView: View {
                     .foregroundStyle(hasUpcoming ? LXPalette.textSecondary : LXPalette.textTertiary)
                     .padding(.horizontal, 11)
                     .padding(.vertical, 8)
-                    .background(Capsule().fill(.ultraThinMaterial))
+                    .background(Capsule().fill(LXPalette.card.opacity(0.75)))
                     .overlay(Capsule().strokeBorder(Color.white.opacity(0.15), lineWidth: 0.8))
             }
             .buttonStyle(.plain)

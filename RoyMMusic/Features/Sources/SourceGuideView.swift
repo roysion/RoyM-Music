@@ -14,7 +14,7 @@ struct SourceGuideView: View {
                 AuroraBackground()
 
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
+                    LazyVStack(alignment: .leading, spacing: 16) {
                         introCard
                         placeholdersCard
                         routingCard
@@ -65,7 +65,7 @@ struct SourceGuideView: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(16)
-        .lxGlass(radius: 24)
+        .lxCard(radius: 24, shadow: false)
     }
 
     private var placeholdersCard: some View {
@@ -155,7 +155,7 @@ struct SourceGuideView: View {
                         .foregroundStyle(LXPalette.textPrimary)
                         .padding(.horizontal, 11)
                         .padding(.vertical, 7)
-                        .background(Capsule().fill(.ultraThinMaterial))
+                        .background(Capsule().fill(LXPalette.card.opacity(0.72)))
                         .overlay(Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.8))
                 }
                 .buttonStyle(.plain)
@@ -185,7 +185,7 @@ struct SourceGuideView: View {
                 .lineSpacing(3)
         }
         .padding(16)
-        .lxGlass(radius: 24)
+        .lxCard(radius: 24, shadow: false)
     }
 
     private var notesCard: some View {
@@ -256,7 +256,7 @@ struct SourceGuideView: View {
             content()
         }
         .padding(16)
-        .lxGlass(radius: 24)
+        .lxCard(radius: 24, shadow: false)
     }
 
     private func bullet(_ text: String) -> some View {

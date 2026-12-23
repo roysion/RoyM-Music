@@ -202,16 +202,14 @@ final class AppModel: ObservableObject {
     func showToast(_ message: String, icon: String = "checkmark.circle.fill") {
         let item = ToastMessage(message: message, icon: icon)
         toastTask?.cancel()
-        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
-            toast = item
-        }
+        // RootView scopes the toast transition to its overlay, so changing the
+        // published value must not open a full-screen animation transaction.
+        toast = item
         toastTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 2_400_000_000)
             guard !Task.isCancelled else { return }
             guard let self, self.toast?.id == item.id else { return }
-            withAnimation(.easeInOut(duration: 0.25)) {
-                self.toast = nil
-            }
+            self.toast = nil
         }
     }
 }

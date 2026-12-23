@@ -860,7 +860,10 @@ struct NowPlayingView: View {
     // MARK: - Artwork and title
 
     private func artwork(_ track: Track, size: CGFloat) -> some View {
-        ArtworkView(track: track, size: size, cornerRadius: 28)
+        // The card's rounded clip below already cuts off anything the artwork
+        // view's own drop shadow would paint, so render that shadow only when
+        // the card is used unclipped (the drag peek card).
+        ArtworkView(track: track, size: size, cornerRadius: 28, shadow: false)
             .overlay(alignment: .bottom) {
                 if showsLyricsPreview {
                     LyricsPreview(lyrics: parsedLyrics)
@@ -1154,7 +1157,7 @@ struct NowPlayingView: View {
                 Circle()
                     .fill(settings.settings.accent.gradient)
                     .frame(width: 72, height: 72)
-                    .shadow(color: settings.settings.accent.primary.opacity(0.45), radius: 20, x: 0, y: 10)
+                    .shadow(color: settings.settings.accent.primary.opacity(0.36), radius: 12, x: 0, y: 6)
 
                 if player.isLoading {
                     if suppressIndeterminateProgress {
@@ -1486,26 +1489,35 @@ private struct PlayerBackdrop: View, Equatable {
     let accent: AccentTheme
 
     static func == (lhs: PlayerBackdrop, rhs: PlayerBackdrop) -> Bool {
-        lhs.track.id == rhs.track.id
-            && lhs.track.coverURL == rhs.track.coverURL
-            && lhs.track.coverAssetName == rhs.track.coverAssetName
-            && lhs.track.localCoverFile == rhs.track.localCoverFile
+        lhs.track.identityKey == rhs.track.identityKey
             && lhs.accent == rhs.accent
     }
 
     var body: some View {
+        // A full-screen blurred, scaled cover used to be re-blurred for every
+        // player transition and while the app was under memory pressure. The
+        // artwork-derived color wash keeps the mood of the cover at a fraction
+        // of the GPU cost, without any live blur or material.
+        let palette = ArtworkPalette.colors(for: track.identityKey)
         ZStack {
             Color.black
 
-            GeometryReader { proxy in
-                ArtworkImage(track: track)
-                    .frame(width: proxy.size.width, height: proxy.size.height)
-                    .clipped()
-                    .scaleEffect(1.38)
-                    .blur(radius: 48)
-                    .opacity(0.82)
-            }
-            .ignoresSafeArea()
+            LinearGradient(
+                colors: [
+                    palette[0].opacity(0.46),
+                    palette[1].opacity(0.26),
+                    Color.black
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+
+            RadialGradient(
+                colors: [accent.primary.opacity(0.18), .clear],
+                center: .topTrailing,
+                startRadius: 20,
+                endRadius: 380
+            )
 
             LinearGradient(
                 stops: [
@@ -1516,19 +1528,11 @@ private struct PlayerBackdrop: View, Equatable {
                 startPoint: .top,
                 endPoint: .bottom
             )
-
-            RadialGradient(
-                colors: [accent.primary.opacity(0.24), .clear],
-                center: .topTrailing,
-                startRadius: 20,
-                endRadius: 380
-            )
-            .blendMode(.plusLighter)
         }
         .ignoresSafeArea()
         .animation(
-            reduceMotion ? nil : .easeInOut(duration: 0.5),
-            value: track.id
+            reduceMotion ? nil : .easeInOut(duration: 0.4),
+            value: track.identityKey
         )
     }
 }

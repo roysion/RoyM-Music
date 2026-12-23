@@ -15,7 +15,7 @@ struct SourcesView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
+                LazyVStack(alignment: .leading, spacing: 22) {
                     header
                     lxSourcesCard
                     autoRouteCard
@@ -29,7 +29,7 @@ struct SourcesView: View {
                             action: { showAddSource = true }
                         )
                     } else {
-                        VStack(alignment: .leading, spacing: 12) {
+                        LazyVStack(alignment: .leading, spacing: 12) {
                             SectionHeader(
                                 title: "我的音源",
                                 subtitle: registry.sources.count > 1 ? "长按或点击卡片菜单可调整优先级" : nil
@@ -161,7 +161,7 @@ struct SourcesView: View {
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(LXPalette.textPrimary)
                     .frame(width: 40, height: 40)
-                    .background(Circle().fill(.ultraThinMaterial))
+                    .background(Circle().fill(LXPalette.card.opacity(0.72)))
                     .overlay(Circle().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.8))
             }
             .accessibilityLabel("添加或导入音源")
@@ -227,7 +227,7 @@ struct SourcesView: View {
                 .foregroundStyle(LXPalette.textPrimary)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 10)
-                .background(Capsule().fill(.ultraThinMaterial))
+                .background(Capsule().fill(LXPalette.card.opacity(0.72)))
                 .overlay(Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.8))
             }
             .buttonStyle(PressableButtonStyle(scale: 0.97))
@@ -330,7 +330,7 @@ struct SourcesView: View {
                     .foregroundStyle(LXPalette.textPrimary)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
-                    .background(Capsule().fill(.ultraThinMaterial))
+                    .background(Capsule().fill(LXPalette.card.opacity(0.72)))
                     .overlay(Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.8))
                 }
                 .buttonStyle(PressableButtonStyle(scale: 0.96))
@@ -445,7 +445,7 @@ struct SourcesView: View {
             }
         }
         .padding(16)
-        .lxGlass(radius: 28)
+        .lxCard(radius: 28, shadow: false)
         .contextMenu {
             Button {
                 registry.moveSource(id: source.id, by: -1)
@@ -534,7 +534,7 @@ struct SourcesView: View {
                         .foregroundStyle(LXPalette.textPrimary)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
-                        .background(Capsule().fill(.ultraThinMaterial))
+                        .background(Capsule().fill(LXPalette.card.opacity(0.72)))
                         .overlay(Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.8))
                 }
                 .buttonStyle(PressableButtonStyle(scale: 0.96))
@@ -554,11 +554,18 @@ private struct SourceCardMain: View {
     let priority: Int
     let isEnabled: Bool
 
+    private struct HealthSummary {
+        let reachable: Int
+        let total: Int
+        let average: Int?
+        let checked: Bool
+    }
+
     private var tint: Color {
         Color(hex: source.tintHex)
     }
 
-    private var summary: (reachable: Int, total: Int, average: Int?, checked: Bool) {
+    private var summary: HealthSummary {
         var reachable = 0
         var total = 0
         var latencies: [Int] = []
@@ -573,28 +580,30 @@ private struct SourceCardMain: View {
             }
         }
         let average = latencies.isEmpty ? nil : latencies.reduce(0, +) / latencies.count
-        return (reachable, total, average, checked)
+        return HealthSummary(
+            reachable: reachable,
+            total: total,
+            average: average,
+            checked: checked
+        )
     }
 
-    private var healthText: String {
+    private func healthText(_ value: HealthSummary) -> String {
         guard isEnabled else { return String(localized: "已停用") }
-        let value = summary
         if !value.checked { return String(localized: "待测速") }
         if value.reachable == 0 { return String(localized: "线路不可用") }
         return String(localized: "\(value.reachable)/\(value.total) 条线路可用")
     }
 
-    private var healthIcon: String {
+    private func healthIcon(_ value: HealthSummary) -> String {
         guard isEnabled else { return "pause.circle.fill" }
-        let value = summary
         if !value.checked { return "clock" }
         if value.reachable == 0 { return "exclamationmark.triangle.fill" }
         return "checkmark.circle.fill"
     }
 
-    private var healthTint: Color {
+    private func healthTint(_ value: HealthSummary) -> Color {
         guard isEnabled else { return LXPalette.textTertiary }
-        let value = summary
         if !value.checked { return LXPalette.textSecondary }
         if value.reachable == 0 { return LXPalette.danger }
         if value.reachable < value.total { return LXPalette.warning }
@@ -602,6 +611,11 @@ private struct SourceCardMain: View {
     }
 
     var body: some View {
+        let health = summary
+        let healthLabel = healthText(health)
+        let healthSymbol = healthIcon(health)
+        let healthColor = healthTint(health)
+
         HStack(alignment: .top, spacing: 13) {
             SourceIcon(symbol: source.iconSymbol, tint: tint, size: 50)
                 .opacity(isEnabled ? 1 : 0.5)
@@ -631,7 +645,12 @@ private struct SourceCardMain: View {
                     .multilineTextAlignment(.leading)
 
                 HStack(spacing: 6) {
-                    CapsuleTag(text: healthText, icon: healthIcon, tint: healthTint, filled: true)
+                    CapsuleTag(
+                        text: healthLabel,
+                        icon: healthSymbol,
+                        tint: healthColor,
+                        filled: true
+                    )
                     CapsuleTag(
                         text: String(localized: "\(source.mirrors.count) 条线路"),
                         icon: "network",
@@ -639,7 +658,7 @@ private struct SourceCardMain: View {
                     )
                 }
 
-                if let average = summary.average, isEnabled {
+                if let average = health.average, isEnabled {
                     Text("平均延迟 \(average) ms · 共 \(source.qualities.map { $0.shortLabel }.joined(separator: " / "))")
                         .font(LXFont.caption(10))
                         .foregroundStyle(LXPalette.textTertiary)

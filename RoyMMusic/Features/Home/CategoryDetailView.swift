@@ -43,7 +43,7 @@ struct CategoryDetailView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            LazyVStack(alignment: .leading, spacing: 16) {
                 header
 
                 if isLoading {
@@ -165,7 +165,7 @@ struct CategoryDetailView: View {
                 .foregroundStyle(LXPalette.textPrimary)
                 .frame(width: 66, height: 50)
                 .background {
-                    Capsule().fill(.ultraThinMaterial)
+                    Capsule().fill(LXPalette.card.opacity(0.72))
                 }
                 .overlay {
                     Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.8)
@@ -232,7 +232,7 @@ struct CategoryDetailView: View {
             .frame(height: 44)
             .background {
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(.ultraThinMaterial)
+                    .fill(LXPalette.card.opacity(0.72))
             }
             .overlay {
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
@@ -320,7 +320,7 @@ struct CategoryDetailView: View {
     // MARK: - Loading and playback
 
     private func loadQueue() async {
-        guard !didFinishInitialLoad else { return }
+        guard !didFinishInitialLoad, !isLoading else { return }
         isLoading = true
         errorMessage = nil
         defer { isLoading = false }

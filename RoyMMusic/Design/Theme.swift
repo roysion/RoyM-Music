@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import Foundation
 
 extension Color {
     init(hex: String, fallback: UInt32 = 0x8E8E93) {
@@ -38,7 +39,9 @@ extension UIColor {
 }
 
 enum LXPalette {
-    static let background = Color.adaptive(light: 0xF5F2ED, dark: 0x07070C)
+    static let backgroundLight: UInt32 = 0xF5F2ED
+    static let backgroundDark: UInt32 = 0x07070C
+    static let background = Color.adaptive(light: backgroundLight, dark: backgroundDark)
     static let secondaryBackground = Color.adaptive(light: 0xEBE6DF, dark: 0x0E0E15)
     static let card = Color.adaptive(light: 0xFFFFFF, dark: 0x15151E)
     static let cardElevated = Color.adaptive(light: 0xFFFFFF, dark: 0x1C1C29)
@@ -112,87 +115,149 @@ enum LXFont {
 
 struct AuroraBackground: View {
     @EnvironmentObject private var settings: SettingsStore
-    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
-    private var reduceMotion: Bool {
-        systemReduceMotion || ProcessInfo.processInfo.arguments.contains("-uiTestsDisableAnimations")
-    }
-    @State private var drift = false
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         GeometryReader { proxy in
-            let accent = settings.settings.accent
-            let width = proxy.size.width
-            let height = proxy.size.height
+            let backdrop = AuroraBackdropCache.image(
+                for: proxy.size,
+                accent: settings.settings.accent,
+                isDark: colorScheme == .dark
+            )
             ZStack {
                 LXPalette.background
-
-                Circle()
-                    .fill(
-                        RadialGradient(
-                            colors: [
-                                accent.primary.opacity(0.30),
-                                accent.primary.opacity(0.12),
-                                .clear
-                            ],
-                            center: .center,
-                            startRadius: 0,
-                            endRadius: width * 0.50
-                        )
-                    )
-                    .frame(width: width * 1.12, height: width * 1.12)
-                    .offset(
-                        x: drift ? -width * 0.30 : -width * 0.12,
-                        y: drift ? -height * 0.28 : -height * 0.20
-                    )
-
-                Circle()
-                    .fill(
-                        RadialGradient(
-                            colors: [
-                                accent.secondary.opacity(0.26),
-                                accent.secondary.opacity(0.10),
-                                .clear
-                            ],
-                            center: .center,
-                            startRadius: 0,
-                            endRadius: width * 0.45
-                        )
-                    )
-                    .frame(width: width * 1.02, height: width * 1.02)
-                    .offset(
-                        x: drift ? width * 0.30 : width * 0.18,
-                        y: drift ? -height * 0.06 : -height * 0.16
-                    )
-
-                Circle()
-                    .fill(
-                        RadialGradient(
-                            colors: [
-                                Color(hex: "#38BDF8").opacity(0.16),
-                                Color(hex: "#38BDF8").opacity(0.06),
-                                .clear
-                            ],
-                            center: .center,
-                            startRadius: 0,
-                            endRadius: width * 0.40
-                        )
-                    )
-                    .frame(width: width * 0.96, height: width * 0.96)
-                    .offset(
-                        x: drift ? width * 0.20 : -width * 0.22,
-                        y: drift ? height * 0.30 : height * 0.42
-                    )
-            }
-            .ignoresSafeArea()
-            .onAppear {
-                guard !reduceMotion else { return }
-                withAnimation(.easeInOut(duration: 16).repeatForever(autoreverses: true)) {
-                    drift = true
+                if let backdrop {
+                    Image(uiImage: backdrop)
+                        .resizable()
+                        .interpolation(.medium)
+                        .scaledToFill()
                 }
             }
+            .frame(width: proxy.size.width, height: proxy.size.height)
+            .clipped()
         }
         .ignoresSafeArea()
         .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Renders the aurora once per size/accent/appearance and reuses the bitmap.
+/// The previous implementation animated three full-screen radial gradients
+/// forever, forcing every mounted background (the root plus sheets) to redraw
+/// at 60 fps. A static bitmap costs nothing while scrolling or updating tabs.
+private enum AuroraBackdropCache {
+    private static let cache: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.countLimit = 4
+        cache.totalCostLimit = 32 * 1024 * 1024
+        return cache
+    }()
+
+    static func image(for size: CGSize, accent: AccentTheme, isDark: Bool) -> UIImage? {
+        guard size.width > 1, size.height > 1 else { return nil }
+        // Soft gradients do not need point-accurate bitmaps. A coarse grid keeps
+        // the cache small even while a sheet animates its bounds.
+        let width = max(8, (size.width / 8).rounded() * 8)
+        let height = max(8, (size.height / 8).rounded() * 8)
+        let key = "\(Int(width))x\(Int(height))-\(isDark ? 1 : 0)-\(accent.startHex)-\(accent.endHex)" as NSString
+        if let cached = cache.object(forKey: key) { return cached }
+        guard let image = render(
+            width: width,
+            height: height,
+            accent: accent,
+            isDark: isDark
+        ) else {
+            return nil
+        }
+        cache.setObject(image, forKey: key, cost: image.auroraPixelCost)
+        return image
+    }
+
+    private static func render(
+        width: CGFloat,
+        height: CGFloat,
+        accent: AccentTheme,
+        isDark: Bool
+    ) -> UIImage? {
+        let size = CGSize(width: width, height: height)
+        let format = UIGraphicsImageRendererFormat()
+        format.opaque = true
+        // Keep a crisp-enough bitmap (up to 2x, ~1536 px on the long edge)
+        // without allocating a full 3x full-screen image for every sheet.
+        format.scale = min(2, 1536 / max(width, height))
+        let renderer = UIGraphicsImageRenderer(size: size, format: format)
+        return renderer.image { context in
+            let cgContext = context.cgContext
+            let base = UIColor(
+                hex: isDark ? LXPalette.backgroundDark : LXPalette.backgroundLight
+            )
+            cgContext.setFillColor(base.cgColor)
+            cgContext.fill(CGRect(origin: .zero, size: size))
+
+            drawGlow(
+                in: cgContext,
+                center: CGPoint(x: width * 0.38, y: height * 0.30),
+                radius: width * 0.50,
+                color: UIColor(Color(hex: accent.startHex)),
+                peakOpacity: 0.30,
+                midOpacity: 0.12
+            )
+            drawGlow(
+                in: cgContext,
+                center: CGPoint(x: width * 0.68, y: height * 0.34),
+                radius: width * 0.45,
+                color: UIColor(Color(hex: accent.endHex)),
+                peakOpacity: 0.26,
+                midOpacity: 0.10
+            )
+            drawGlow(
+                in: cgContext,
+                center: CGPoint(x: width * 0.28, y: height * 0.92),
+                radius: width * 0.40,
+                color: UIColor(hex: 0x38BDF8),
+                peakOpacity: 0.16,
+                midOpacity: 0.06
+            )
+        }
+    }
+
+    private static func drawGlow(
+        in context: CGContext,
+        center: CGPoint,
+        radius: CGFloat,
+        color: UIColor,
+        peakOpacity: CGFloat,
+        midOpacity: CGFloat
+    ) {
+        let colors = [
+            color.withAlphaComponent(peakOpacity).cgColor,
+            color.withAlphaComponent(midOpacity).cgColor,
+            color.withAlphaComponent(0).cgColor
+        ] as CFArray
+        let locations: [CGFloat] = [0, 0.5, 1]
+        guard let gradient = CGGradient(
+            colorsSpace: CGColorSpaceCreateDeviceRGB(),
+            colors: colors,
+            locations: locations
+        ) else { return }
+        context.drawRadialGradient(
+            gradient,
+            startCenter: center,
+            startRadius: 0,
+            endCenter: center,
+            endRadius: radius,
+            options: []
+        )
+    }
+}
+
+private extension UIImage {
+    var auroraPixelCost: Int {
+        if let cgImage {
+            return cgImage.bytesPerRow * cgImage.height
+        }
+        return Int(size.width * scale * size.height * scale * 4)
     }
 }
 
@@ -216,24 +281,34 @@ struct PressableButtonStyle: ButtonStyle {
 }
 
 enum Haptic {
+    private static let lightGenerator = UIImpactFeedbackGenerator(style: .light)
+    private static let mediumGenerator = UIImpactFeedbackGenerator(style: .medium)
+    private static let selectionGenerator = UISelectionFeedbackGenerator()
+    private static let notificationGenerator = UINotificationFeedbackGenerator()
+
     static func light() {
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        lightGenerator.prepare()
+        lightGenerator.impactOccurred()
     }
 
     static func medium() {
-        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        mediumGenerator.prepare()
+        mediumGenerator.impactOccurred()
     }
 
     static func selection() {
-        UISelectionFeedbackGenerator().selectionChanged()
+        selectionGenerator.prepare()
+        selectionGenerator.selectionChanged()
     }
 
     static func success() {
-        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        notificationGenerator.prepare()
+        notificationGenerator.notificationOccurred(.success)
     }
 
     static func warning() {
-        UINotificationFeedbackGenerator().notificationOccurred(.warning)
+        notificationGenerator.prepare()
+        notificationGenerator.notificationOccurred(.warning)
     }
 }
 
@@ -243,21 +318,26 @@ extension View {
         self
             .background {
                 RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .fill(.ultraThinMaterial)
-                    .overlay {
-                        RoundedRectangle(cornerRadius: radius, style: .continuous)
-                            .fill(LXPalette.card.opacity(0.28))
-                    }
+                    .fill(
+                        LinearGradient(
+                            colors: [
+                                LXPalette.cardElevated.opacity(0.86),
+                                LXPalette.card.opacity(0.72)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
             }
             .overlay {
                 RoundedRectangle(cornerRadius: radius, style: .continuous)
                     .strokeBorder(Color.white.opacity(0.16), lineWidth: 0.8)
             }
             .shadow(
-                color: Color.black.opacity(shadow ? 0.10 : 0),
-                radius: shadow ? 22 : 0,
+                color: Color.black.opacity(shadow ? 0.08 : 0),
+                radius: shadow ? 16 : 0,
                 x: 0,
-                y: shadow ? 12 : 0
+                y: shadow ? 8 : 0
             )
     }
 
@@ -272,10 +352,10 @@ extension View {
                     .strokeBorder(LXPalette.stroke, lineWidth: 0.8)
             }
             .shadow(
-                color: Color.black.opacity(shadow ? 0.08 : 0),
-                radius: shadow ? 18 : 0,
+                color: Color.black.opacity(shadow ? 0.07 : 0),
+                radius: shadow ? 14 : 0,
                 x: 0,
-                y: shadow ? 10 : 0
+                y: shadow ? 8 : 0
             )
     }
 }

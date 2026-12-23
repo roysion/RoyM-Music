@@ -52,7 +52,7 @@ struct LXIconButton: View {
                 .font(.system(size: size * 0.4, weight: .semibold))
                 .foregroundStyle(tint)
                 .frame(width: size, height: size)
-                .background(Circle().fill(.ultraThinMaterial))
+                .background(Circle().fill(LXPalette.card.opacity(0.78)))
                 .overlay(Circle().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.8))
         }
         .buttonStyle(PressableButtonStyle())
@@ -167,10 +167,16 @@ struct SearchBar: View {
         .frame(height: 50)
         .background {
             Capsule()
-                .fill(.ultraThinMaterial)
-                .overlay {
-                    Capsule().fill(LXPalette.card.opacity(0.34))
-                }
+                .fill(
+                    LinearGradient(
+                        colors: [
+                            LXPalette.cardElevated.opacity(0.86),
+                            LXPalette.card.opacity(0.72)
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
         }
         .overlay {
             Capsule().strokeBorder(Color.white.opacity(0.18), lineWidth: 0.8)
@@ -197,15 +203,21 @@ struct PillSegmentedControl<Option: Hashable>: View {
     let title: (Option) -> String
 
     @Namespace private var namespace
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+
+    private var reduceMotion: Bool {
+        systemReduceMotion
+            || ProcessInfo.processInfo.arguments.contains("-uiTestsDisableAnimations")
+    }
 
     var body: some View {
         HStack(spacing: 2) {
             ForEach(options, id: \.self) { option in
                 Button {
                     Haptic.selection()
-                    withAnimation(.spring(response: 0.35, dampingFraction: 0.82)) {
-                        selection = option
-                    }
+                    // Only the capsule should move; keep the content switch
+                    // free of a full-tree animation transaction.
+                    selection = option
                 } label: {
                     Text(AppLocalization.string(title(option)))
                         .font(LXFont.caption(13, weight: .semibold))
@@ -228,12 +240,16 @@ struct PillSegmentedControl<Option: Hashable>: View {
         .padding(4)
         .background {
             RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(.ultraThinMaterial)
+                .fill(LXPalette.secondaryBackground.opacity(0.86))
         }
         .overlay {
             RoundedRectangle(cornerRadius: 18, style: .continuous)
                 .strokeBorder(Color.white.opacity(0.12), lineWidth: 0.8)
         }
+        .animation(
+            reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.82),
+            value: selection
+        )
     }
 }
 
@@ -295,12 +311,21 @@ struct EmptyStateView: View {
         VStack(spacing: 14) {
             ZStack {
                 Circle()
-                    .fill(settings.settings.accent.gradient)
-                    .opacity(0.22)
-                    .frame(width: 96, height: 96)
-                    .blur(radius: 14)
+                    .fill(
+                        RadialGradient(
+                            colors: [
+                                settings.settings.accent.primary.opacity(0.32),
+                                settings.settings.accent.secondary.opacity(0.10),
+                                .clear
+                            ],
+                            center: .center,
+                            startRadius: 0,
+                            endRadius: 55
+                        )
+                    )
+                    .frame(width: 110, height: 110)
                 Circle()
-                    .fill(.ultraThinMaterial)
+                    .fill(LXPalette.card.opacity(0.70))
                     .frame(width: 84, height: 84)
                 Circle()
                     .strokeBorder(settings.settings.accent.primary.opacity(0.28), lineWidth: 1)
@@ -369,7 +394,16 @@ struct ToastView: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
         .background {
-            Capsule().fill(.ultraThinMaterial)
+            Capsule().fill(
+                LinearGradient(
+                    colors: [
+                        LXPalette.cardElevated.opacity(0.90),
+                        LXPalette.card.opacity(0.78)
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            )
         }
         .overlay {
             Capsule().strokeBorder(Color.white.opacity(0.2), lineWidth: 0.8)
@@ -382,25 +416,47 @@ struct ToastView: View {
 struct PlayingIndicator: View {
     let isPlaying: Bool
     @EnvironmentObject private var settings: SettingsStore
+    @Environment(\.isTabActive) private var isTabActive
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
 
     private var shouldAnimate: Bool {
-        isPlaying && !ProcessInfo.processInfo.arguments.contains("-uiTestsDisableAnimations")
+        isPlaying
+            && isTabActive
+            && !systemReduceMotion
+            && !ProcessInfo.processInfo.arguments.contains("-uiTestsDisableAnimations")
     }
 
     var body: some View {
+        let gradient = Gradient(colors: settings.settings.accent.colors)
         TimelineView(.animation(minimumInterval: 0.16, paused: !shouldAnimate)) { context in
             let time = context.date.timeIntervalSinceReferenceDate
-            HStack(alignment: .bottom, spacing: 2.5) {
-                ForEach(0..<3, id: \.self) { index in
-                    let phase = shouldAnimate
-                        ? (sin(time * 4.2 + Double(index) * 1.35) + 1) / 2
-                        : 0.25
-                    Capsule()
-                        .fill(settings.settings.accent.gradient)
-                        .frame(width: 3, height: CGFloat(4 + phase * 10))
+            Canvas { canvas, size in
+                for index in 0..<3 {
+                    let phase: Double
+                    if shouldAnimate {
+                        phase = (sin(time * 4.2 + Double(index) * 1.35) + 1) / 2
+                    } else {
+                        phase = 0.25
+                    }
+                    let barHeight = 4 + CGFloat(phase) * 10
+                    let rect = CGRect(
+                        x: 1 + CGFloat(index) * 5.5,
+                        y: size.height - barHeight,
+                        width: 3,
+                        height: barHeight
+                    )
+                    let shading = GraphicsContext.Shading.linearGradient(
+                        gradient,
+                        startPoint: CGPoint(x: rect.minX, y: rect.minY),
+                        endPoint: CGPoint(x: rect.maxX, y: rect.maxY)
+                    )
+                    canvas.fill(
+                        Path(roundedRect: rect, cornerRadius: 1.5),
+                        with: shading
+                    )
                 }
             }
-            .frame(width: 16, height: 16, alignment: .bottom)
+            .frame(width: 16, height: 16)
         }
         .frame(width: 16, height: 16)
         .accessibilityHidden(true)

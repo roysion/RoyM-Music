@@ -19,16 +19,25 @@ struct StorageManagementView: View {
     @State private var showCleanupConfirm = false
     @State private var lastCleanup: StorageCleanupSummary?
     @State private var showAllEntries = false
+    @State private var snapshotCache = StorageSnapshotCache()
 
     private let largestFileLimit = 8
 
     var body: some View {
+        let snapshot = snapshotCache.resolve(
+            items: downloads.items,
+            localTracks: library.localTracks
+        )
+        return content(snapshot)
+    }
+
+    private func content(_ snapshot: StorageSnapshot) -> some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                summaryCard
-                largestFilesCard
+            LazyVStack(alignment: .leading, spacing: 18) {
+                summaryCard(snapshot)
+                largestFilesCard(snapshot)
                 cleanupCard
-                clearAllCard
+                clearAllCard(snapshot)
 
                 Text("失效文件清理只会删除下载与本地音乐目录中不再被任何记录引用的音频 / 封面文件，以及没有对应下载任务的续传数据。正在播放、已收藏、已加入歌单或出现在播放历史中的文件会被保留；重复歌曲的备份文件位于 Documents/RoyMMusic/DuplicateBackup，不在清理范围内。")
                     .font(LXFont.caption(11))
@@ -102,82 +111,6 @@ struct StorageManagementView: View {
 
     // MARK: - Totals
 
-    private var downloadBytes: Int64 {
-        downloads.items.reduce(Int64(0)) { total, item in
-            total + StorageMaintenance.fileSize(at: downloads.fileURL(for: item))
-        }
-    }
-
-    private var localBytes: Int64 {
-        library.localTracks.reduce(Int64(0)) { total, track in
-            guard let resource = track.resource, !resource.isEmpty else { return total }
-            return total + StorageMaintenance.fileSize(
-                at: DiskStore.localMusicDirectory.appendingPathComponent(resource)
-            )
-        }
-    }
-
-    private var totalBytes: Int64 { downloadBytes + localBytes }
-
-    private var missingDownloadCount: Int {
-        downloads.items.filter { item in
-            !FileManager.default.fileExists(atPath: downloads.fileURL(for: item).path)
-        }.count
-    }
-
-    private var missingLocalCount: Int {
-        library.localTracks.filter { track in
-            guard let resource = track.resource, !resource.isEmpty else { return true }
-            return !FileManager.default.fileExists(
-                atPath: DiskStore.localMusicDirectory.appendingPathComponent(resource).path
-            )
-        }.count
-    }
-
-    private var entries: [StorageEntry] {
-        var list: [StorageEntry] = []
-        list.reserveCapacity(downloads.items.count + library.localTracks.count)
-
-        for item in downloads.items {
-            let url = downloads.fileURL(for: item)
-            list.append(
-                StorageEntry(
-                    id: "download::\(item.id)",
-                    track: item.track,
-                    source: .download(item),
-                    fileURL: url,
-                    size: StorageMaintenance.fileSize(at: url)
-                )
-            )
-        }
-        for track in library.localTracks {
-            let url = track.resource.map {
-                DiskStore.localMusicDirectory.appendingPathComponent($0)
-            } ?? DiskStore.localMusicDirectory
-            list.append(
-                StorageEntry(
-                    id: "local::\(track.id)",
-                    track: track,
-                    source: .local(track),
-                    fileURL: url,
-                    size: StorageMaintenance.fileSize(at: url)
-                )
-            )
-        }
-        return list.sorted { left, right in
-            if left.size != right.size { return left.size > right.size }
-            return left.track.title.lxFolded < right.track.title.lxFolded
-        }
-    }
-
-    private var largestEntries: [StorageEntry] {
-        Array(entries.prefix(largestFileLimit))
-    }
-
-    private var visibleEntries: [StorageEntry] {
-        showAllEntries ? entries : largestEntries
-    }
-
     private var cleanupPreview: StorageCleanupSummary {
         let referenced = library.allReferencedFileNames
         return downloads.cleanupPreview(referencedFileNames: referenced)
@@ -186,7 +119,7 @@ struct StorageManagementView: View {
 
     // MARK: - Sections
 
-    private var summaryCard: some View {
+    private func summaryCard(_ snapshot: StorageSnapshot) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 12) {
                 SourceIcon(symbol: "internaldrive.fill", tint: settings.settings.accent.primary, size: 44)
@@ -194,7 +127,7 @@ struct StorageManagementView: View {
                     Text("已用存储")
                         .font(LXFont.caption(12))
                         .foregroundStyle(LXPalette.textSecondary)
-                    Text(totalBytes.lxByteCount)
+                    Text((snapshot.downloadBytes + snapshot.localBytes).lxByteCount)
                         .font(LXFont.title(24))
                         .foregroundStyle(LXPalette.textPrimary)
                         .monospacedDigit()
@@ -208,12 +141,12 @@ struct StorageManagementView: View {
                 statColumn(
                     title: "离线下载",
                     value: String(localized: "\(downloads.items.count) 首"),
-                    detail: downloadBytes.lxByteCount
+                    detail: snapshot.downloadBytes.lxByteCount
                 )
                 statColumn(
                     title: "本地音乐",
                     value: String(localized: "\(library.localTracks.count) 首"),
-                    detail: localBytes.lxByteCount
+                    detail: snapshot.localBytes.lxByteCount
                 )
                 statColumn(
                     title: "待处理任务",
@@ -222,13 +155,13 @@ struct StorageManagementView: View {
                 )
             }
 
-            if missingDownloadCount > 0 || missingLocalCount > 0 {
+            if snapshot.missingDownloadCount > 0 || snapshot.missingLocalCount > 0 {
                 Divider().overlay(LXPalette.divider)
                 HStack(alignment: .top, spacing: 8) {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(LXPalette.warning)
-                    Text("有 \(missingDownloadCount) 首下载、\(missingLocalCount) 首本地歌曲的音频文件缺失。可以删除对应记录，或重新下载 / 导入。")
+                    Text("有 \(snapshot.missingDownloadCount) 首下载、\(snapshot.missingLocalCount) 首本地歌曲的音频文件缺失。可以删除对应记录，或重新下载 / 导入。")
                         .font(LXFont.caption(11))
                         .foregroundStyle(LXPalette.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -258,8 +191,11 @@ struct StorageManagementView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var largestFilesCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
+    private func largestFilesCard(_ snapshot: StorageSnapshot) -> some View {
+        let entries = snapshot.entries
+        let largestEntries = Array(entries.prefix(largestFileLimit))
+        let visibleEntries = showAllEntries ? entries : largestEntries
+        return LazyVStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("最大文件")
@@ -284,7 +220,7 @@ struct StorageManagementView: View {
                     .foregroundStyle(LXPalette.textSecondary)
                     .padding(.vertical, 8)
             } else {
-                VStack(spacing: 0) {
+                LazyVStack(spacing: 0) {
                     ForEach(Array(visibleEntries.enumerated()), id: \.element.id) { index, entry in
                         entryRow(entry)
                         if index < visibleEntries.count - 1 {
@@ -414,7 +350,7 @@ struct StorageManagementView: View {
                 .foregroundStyle(LXPalette.textPrimary)
                 .frame(maxWidth: .infinity)
                 .frame(height: 44)
-                .background(Capsule().fill(.ultraThinMaterial))
+                .background(Capsule().fill(LXPalette.card.opacity(0.72)))
                 .overlay(Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.8))
                 .opacity(preview.isEmpty ? 0.5 : 1)
             }
@@ -445,7 +381,7 @@ struct StorageManagementView: View {
         .lxGlass(radius: 24)
     }
 
-    private var clearAllCard: some View {
+    private func clearAllCard(_ snapshot: StorageSnapshot) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("清空")
                 .font(LXFont.title(18))
@@ -457,7 +393,7 @@ struct StorageManagementView: View {
 
             destructiveButton(
                 title: String(
-                    localized: "清空全部下载（\(downloads.items.count) 首，\(downloadBytes.lxByteCount)）"
+                    localized: "清空全部下载（\(downloads.items.count) 首，\(snapshot.downloadBytes.lxByteCount)）"
                 ),
                 icon: "arrow.down.circle",
                 disabled: downloads.items.isEmpty && downloads.transfers.isEmpty
@@ -467,7 +403,7 @@ struct StorageManagementView: View {
 
             destructiveButton(
                 title: String(
-                    localized: "清空全部本地音乐（\(library.localTracks.count) 首，\(localBytes.lxByteCount)）"
+                    localized: "清空全部本地音乐（\(library.localTracks.count) 首，\(snapshot.localBytes.lxByteCount)）"
                 ),
                 icon: "folder",
                 disabled: library.localTracks.isEmpty
@@ -586,6 +522,107 @@ struct StorageManagementView: View {
                 icon: "sparkles"
             )
         }
+    }
+}
+
+private struct StorageSnapshot {
+    let entries: [StorageEntry]
+    let downloadBytes: Int64
+    let localBytes: Int64
+    let missingDownloadCount: Int
+    let missingLocalCount: Int
+}
+
+private struct StorageSnapshotKey: Equatable {
+    let downloadItems: [String]
+    let localTracks: [String]
+}
+
+/// Memoizes the file-system scan behind the storage page. `DownloadManager`
+/// publishes transfer progress many times per second; without this cache every
+/// progress tick would rebuild and sort every entry and stat every file again.
+private final class StorageSnapshotCache {
+    private var key: StorageSnapshotKey?
+    private var cached = StorageSnapshot(
+        entries: [],
+        downloadBytes: 0,
+        localBytes: 0,
+        missingDownloadCount: 0,
+        missingLocalCount: 0
+    )
+
+    func resolve(items: [DownloadedTrack], localTracks: [Track]) -> StorageSnapshot {
+        let newKey = StorageSnapshotKey(
+            downloadItems: items.map {
+                "\($0.id)|\($0.fileName)|\($0.fileSize)|\($0.track.title)|\($0.track.artist)|\($0.track.album)"
+            },
+            localTracks: localTracks.map {
+                "\($0.id)|\($0.resource ?? "")|\($0.title)|\($0.artist)|\($0.album)"
+            }
+        )
+        if key == newKey { return cached }
+
+        var entries: [StorageEntry] = []
+        entries.reserveCapacity(items.count + localTracks.count)
+        var downloadBytes: Int64 = 0
+        var localBytes: Int64 = 0
+        var missingDownloadCount = 0
+        var missingLocalCount = 0
+
+        for item in items {
+            let url = DiskStore.downloadsDirectory.appendingPathComponent(item.fileName)
+            let size = StorageMaintenance.fileSize(at: url)
+            downloadBytes += size
+            if !FileManager.default.fileExists(atPath: url.path) {
+                missingDownloadCount += 1
+            }
+            entries.append(
+                StorageEntry(
+                    id: "download::\(item.id)",
+                    track: item.track,
+                    source: .download(item),
+                    fileURL: url,
+                    size: size
+                )
+            )
+        }
+
+        for track in localTracks {
+            let url = track.resource.map {
+                DiskStore.localMusicDirectory.appendingPathComponent($0)
+            } ?? DiskStore.localMusicDirectory
+            let size = StorageMaintenance.fileSize(at: url)
+            localBytes += size
+            if track.resource?.isEmpty != false
+                || !FileManager.default.fileExists(atPath: url.path) {
+                missingLocalCount += 1
+            }
+            entries.append(
+                StorageEntry(
+                    id: "local::\(track.id)",
+                    track: track,
+                    source: .local(track),
+                    fileURL: url,
+                    size: size
+                )
+            )
+        }
+
+        entries.sort { left, right in
+            if left.size != right.size { return left.size > right.size }
+            return left.track.title.lxFolded < right.track.title.lxFolded
+        }
+
+        let snapshot = StorageSnapshot(
+            entries: entries,
+            downloadBytes: downloadBytes,
+            localBytes: localBytes,
+            missingDownloadCount: missingDownloadCount,
+            missingLocalCount: missingLocalCount
+        )
+        key = newKey
+        cached = snapshot
+        return snapshot
     }
 }
 

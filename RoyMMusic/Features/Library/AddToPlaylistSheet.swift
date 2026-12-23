@@ -11,12 +11,17 @@ struct AddToPlaylistSheet: View {
     @State private var newPlaylistName = ""
 
     var body: some View {
-        NavigationStack {
+        let containingPlaylistIDs = Set(
+            library.playlists.filter { playlist in
+                playlist.tracks.contains { $0.identityKey == track.identityKey }
+            }.map(\.id)
+        )
+        return NavigationStack {
             ZStack {
                 AuroraBackground()
 
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 18) {
+                    LazyVStack(alignment: .leading, spacing: 18) {
                         trackSummary
 
                         if library.playlists.isEmpty {
@@ -25,9 +30,12 @@ struct AddToPlaylistSheet: View {
                                 .foregroundStyle(LXPalette.textSecondary)
                                 .padding(.horizontal, 4)
                         } else {
-                            VStack(spacing: 0) {
+                            LazyVStack(spacing: 0) {
                                 ForEach(Array(library.playlists.enumerated()), id: \.element.id) { index, playlist in
-                                    playlistRow(playlist)
+                                    playlistRow(
+                                        playlist,
+                                        contains: containingPlaylistIDs.contains(playlist.id)
+                                    )
                                     if index < library.playlists.count - 1 {
                                         Divider()
                                             .overlay(LXPalette.divider)
@@ -85,9 +93,8 @@ struct AddToPlaylistSheet: View {
         .lxGlass(radius: 24)
     }
 
-    private func playlistRow(_ playlist: Playlist) -> some View {
-        let contains = library.playlistContains(track, playlistID: playlist.id)
-        return Button {
+    private func playlistRow(_ playlist: Playlist, contains: Bool) -> some View {
+        Button {
             guard !contains else { return }
             Haptic.medium()
             library.add(track, toPlaylist: playlist.id)
@@ -160,7 +167,7 @@ struct AddToPlaylistSheet: View {
         .frame(height: 52)
         .background {
             Capsule()
-                .fill(.ultraThinMaterial)
+                .fill(LXPalette.card.opacity(0.72))
                 .overlay(Capsule().fill(LXPalette.card.opacity(0.30)))
         }
         .overlay(Capsule().strokeBorder(Color.white.opacity(0.18), lineWidth: 0.8))

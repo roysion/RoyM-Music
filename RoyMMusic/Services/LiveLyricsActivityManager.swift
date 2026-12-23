@@ -72,7 +72,7 @@ private actor LiveLyricsArtworkLoader {
     private func loadImage(for source: LiveLyricsArtworkSource) async -> UIImage? {
         if let localCoverFile = source.localCoverFile {
             let url = DiskStore.downloadsDirectory.appendingPathComponent(localCoverFile)
-            if let image = UIImage(contentsOfFile: url.path) {
+            if let image = await ImageCache.shared.localImage(for: url) {
                 return image
             }
         }

@@ -12,7 +12,7 @@ struct LXSourcesView: View {
             AuroraBackground()
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
+                LazyVStack(alignment: .leading, spacing: 18) {
                     introCard
 
                     if lxSources.items.isEmpty {
@@ -137,6 +137,7 @@ struct LXSourcesView: View {
 private struct LXScriptCard: View {
     @EnvironmentObject private var settings: SettingsStore
     @EnvironmentObject private var lxSources: LXSourceManager
+    @EnvironmentObject private var app: AppModel
 
     let item: LXScriptItem
     let priority: Int
@@ -148,7 +149,36 @@ private struct LXScriptCard: View {
         item.supportedPlatformSupports
     }
 
+    private var isRemoteSource: Bool {
+        item.isRemoteSource
+    }
+
+    private var isBusy: Bool {
+        item.isRefreshing || item.state == .initializing
+    }
+
+    private var updateActionTitle: String {
+        isRemoteSource
+            ? String(localized: "更新配置并重新初始化")
+            : String(localized: "重新初始化")
+    }
+
+    private var inlineRetryTitle: String {
+        isRemoteSource
+            ? String(localized: "重新获取远程配置")
+            : String(localized: "重新初始化")
+    }
+
+    private var sourceTypeLabel: String {
+        isRemoteSource
+            ? String(localized: "远程配置")
+            : String(localized: "本地脚本")
+    }
+
     private var platformsHint: String {
+        if item.isRefreshing {
+            return String(localized: "正在更新配置…")
+        }
         if case .failed = item.state {
             return String(localized: "初始化失败，未能读取支持的平台")
         }
@@ -179,6 +209,9 @@ private struct LXScriptCard: View {
     }
 
     private var status: (label: String, icon: String, tint: Color) {
+        if item.isRefreshing {
+            return (String(localized: "正在更新配置…"), "arrow.down.circle", LXPalette.warning)
+        }
         if case .failed = item.state {
             return (String(localized: "初始化失败"), "exclamationmark.triangle.fill", LXPalette.danger)
         }
@@ -239,7 +272,14 @@ private struct LXScriptCard: View {
                             tint: status.tint,
                             filled: true
                         )
-                        if item.state == .initializing {
+                        if !item.isRefreshing {
+                            CapsuleTag(
+                                text: sourceTypeLabel,
+                                icon: isRemoteSource ? "link" : "doc.text",
+                                tint: LXPalette.textTertiary
+                            )
+                        }
+                        if isBusy {
                             ProgressView()
                                 .tint(LXPalette.textSecondary)
                                 .scaleEffect(0.65)
@@ -303,11 +343,16 @@ private struct LXScriptCard: View {
                         Divider()
 
                         Button {
-                            lxSources.retryInitialization(for: item.id)
+                            runPrimaryAction()
                         } label: {
-                            Label("重新初始化", systemImage: "arrow.clockwise")
+                            Label(
+                                updateActionTitle,
+                                systemImage: isRemoteSource
+                                    ? "arrow.down.circle"
+                                    : "arrow.clockwise"
+                            )
                         }
-                        .disabled(item.state == .initializing)
+                        .disabled(isBusy)
 
                         Divider()
 
@@ -401,28 +446,88 @@ private struct LXScriptCard: View {
                     .fixedSize(horizontal: false, vertical: true)
 
                 if item.record.enabled {
-                    Button {
-                        Haptic.light()
-                        lxSources.retryInitialization(for: item.id)
-                    } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: "arrow.clockwise")
-                                .font(.system(size: 10, weight: .bold))
-                            Text("重新初始化")
-                                .font(LXFont.caption(11, weight: .semibold))
-                        }
-                        .foregroundStyle(LXPalette.textPrimary)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 7)
-                        .background(Capsule().fill(.ultraThinMaterial))
-                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.15), lineWidth: 0.8))
-                    }
-                    .buttonStyle(PressableButtonStyle(scale: 0.96))
+                    inlineRetryButton
+                }
+            }
+
+            if let refreshFailure = item.lastRefreshFailure {
+                Text(String(localized: "更新配置失败：\(refreshFailure)"))
+                    .font(LXFont.caption(11))
+                    .foregroundStyle(LXPalette.danger)
+                    .lineLimit(4)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                if item.record.enabled {
+                    inlineRetryButton
                 }
             }
         }
         .padding(16)
-        .lxGlass(radius: 26)
+        // Repeated cards use a cheap translucent fill instead of a live
+        // material + shadow, which keeps long lists and scrolling responsive.
+        .lxCard(
+            radius: 26,
+            color: LXPalette.card.opacity(0.94),
+            shadow: false
+        )
         .opacity(item.record.enabled ? 1 : 0.72)
+    }
+
+    private var inlineRetryButton: some View {
+        Button {
+            Haptic.light()
+            runPrimaryAction()
+        } label: {
+            HStack(spacing: 5) {
+                if item.isRefreshing {
+                    ProgressView()
+                        .tint(LXPalette.textPrimary)
+                        .scaleEffect(0.6)
+                } else {
+                    Image(systemName: isRemoteSource ? "arrow.down.circle" : "arrow.clockwise")
+                        .font(.system(size: 10, weight: .bold))
+                }
+                Text(
+                    item.isRefreshing
+                        ? String(localized: "正在更新配置…")
+                        : inlineRetryTitle
+                )
+                    .font(LXFont.caption(11, weight: .semibold))
+            }
+            .foregroundStyle(LXPalette.textPrimary)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(Capsule().fill(LXPalette.cardElevated.opacity(0.9)))
+            .overlay(Capsule().strokeBorder(Color.white.opacity(0.15), lineWidth: 0.8))
+        }
+        .buttonStyle(PressableButtonStyle(scale: 0.96))
+        .disabled(isBusy)
+    }
+
+    private func runPrimaryAction() {
+        if !isRemoteSource {
+            lxSources.retryInitialization(for: item.id)
+            return
+        }
+        Task { @MainActor in
+            do {
+                let record = try await lxSources.refreshFromRemote(for: item.id)
+                Haptic.success()
+                app.showToast(
+                    String(
+                        localized: "已更新 JS 音源「\(record.metadata.name)」v\(record.metadata.version)"
+                    ),
+                    icon: "arrow.down.circle"
+                )
+            } catch is CancellationError {
+                // The item was deleted or replaced while its update ran.
+            } catch {
+                Haptic.warning()
+                app.showToast(
+                    String(localized: "更新配置失败：\(error.localizedDescription)"),
+                    icon: "exclamationmark.triangle"
+                )
+            }
+        }
     }
 }

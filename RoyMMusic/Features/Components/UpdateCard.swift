@@ -111,7 +111,7 @@ struct UpdateCard: View {
                     .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(LXPalette.textSecondary)
                     .frame(width: 40, height: 40)
-                    .background(Circle().fill(.ultraThinMaterial))
+                    .background(Circle().fill(LXPalette.card.opacity(0.72)))
                     .overlay {
                         Circle().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.8)
                     }

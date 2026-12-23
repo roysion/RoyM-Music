@@ -157,7 +157,7 @@ enum ShareCardPresenter {
         // Downloaded covers live next to the audio in the downloads directory.
         if let localCover = track.localCoverFile, !localCover.isEmpty {
             let url = DiskStore.downloadsDirectory.appendingPathComponent(localCover)
-            if let image = UIImage(contentsOfFile: url.path) {
+            if let image = await ImageCache.shared.localImage(for: url) {
                 return image
             }
         }

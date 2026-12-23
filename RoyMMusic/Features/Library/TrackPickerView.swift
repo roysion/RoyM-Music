@@ -26,7 +26,10 @@ struct TrackPickerView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        let addedKeys = Set(
+            library.playlist(withID: playlistID)?.tracks.map(\.identityKey) ?? []
+        )
+        return NavigationStack {
             ZStack {
                 AuroraBackground()
 
@@ -49,7 +52,7 @@ struct TrackPickerView: View {
                     .padding(.bottom, 12)
 
                     ScrollView {
-                        VStack(alignment: .leading, spacing: 12) {
+                        LazyVStack(alignment: .leading, spacing: 12) {
                             HStack(alignment: .firstTextBaseline) {
                                 Text(
                                     query.lxTrimmed.isEmpty
@@ -76,9 +79,9 @@ struct TrackPickerView: View {
                             if results.isEmpty {
                                 emptyResults
                             } else {
-                                VStack(spacing: 0) {
+                                LazyVStack(spacing: 0) {
                                     ForEach(Array(results.enumerated()), id: \.element.id) { index, track in
-                                        pickerRow(track)
+                                        pickerRow(track, isAdded: addedKeys.contains(track.identityKey))
                                         if index < results.count - 1 {
                                             Divider()
                                                 .overlay(LXPalette.divider)
@@ -172,9 +175,8 @@ struct TrackPickerView: View {
         .lxGlass(radius: 26, shadow: false)
     }
 
-    private func pickerRow(_ track: Track) -> some View {
-        let isAdded = library.playlistContains(track, playlistID: playlistID)
-        return Button {
+    private func pickerRow(_ track: Track, isAdded: Bool) -> some View {
+        Button {
             Haptic.light()
             library.toggle(track, inPlaylist: playlistID)
         } label: {

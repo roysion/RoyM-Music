@@ -139,6 +139,10 @@ struct KaraokeText: View {
         min(max(progress, 0), 1)
     }
 
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    private static let uiTestsDisableAnimations =
+        ProcessInfo.processInfo.arguments.contains("-uiTestsDisableAnimations")
+
     var body: some View {
         Text(text)
             .font(font)
@@ -147,23 +151,237 @@ struct KaraokeText: View {
             .minimumScaleFactor(minimumScaleFactor)
             .lineSpacing(textLineSpacing)
             .overlay(alignment: .topLeading) {
-                GeometryReader { proxy in
-                    Text(text)
-                        .font(font)
-                        .foregroundStyle(fillColor)
-                        .lineLimit(lineLimit)
-                        .minimumScaleFactor(minimumScaleFactor)
-                        .lineSpacing(textLineSpacing)
-                        .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
-                        .mask(alignment: .leading) {
-                            Rectangle()
-                                .frame(width: proxy.size.width * clampedProgress)
-                        }
-                }
+                // The mask fills the fill-text bounds; scaling it instead of
+                // driving a per-tick GeometryReader avoids a layout pass on
+                // every playback clock update.
+                Text(text)
+                    .font(font)
+                    .foregroundStyle(fillColor)
+                    .lineLimit(lineLimit)
+                    .minimumScaleFactor(minimumScaleFactor)
+                    .lineSpacing(textLineSpacing)
+                    .mask(alignment: .leading) {
+                        Rectangle()
+                            .scaleEffect(
+                                x: CGFloat(clampedProgress),
+                                y: 1,
+                                anchor: .leading
+                            )
+                    }
             }
             // Playback time is published roughly four times per second; a
             // linear tween of the same length keeps the fill visually smooth.
-            .animation(.linear(duration: 0.25), value: clampedProgress)
+            // Reduced-motion and UI-test builds skip the tween.
+            .animation(
+                systemReduceMotion || Self.uiTestsDisableAnimations
+                    ? nil
+                    : .linear(duration: 0.25),
+                value: clampedProgress
+            )
+    }
+}
+
+// MARK: - Clock-isolated lyric leaves
+
+/// Owns the playback clock subscription for a lyrics surface and publishes the
+/// active line through a binding. The surrounding list therefore refreshes
+/// once per line change instead of on every 0.25s clock tick.
+private struct LyricsClockDriver: View {
+    @EnvironmentObject private var clock: PlaybackClock
+    @EnvironmentObject private var settings: SettingsStore
+    let lyrics: ParsedLyrics
+    @Binding var activeIndex: Int?
+
+    var body: some View {
+        Color.clear
+            .frame(width: 0, height: 0)
+            .onReceive(clock.$currentTime) { time in
+                updateActiveIndex(at: time)
+            }
+            .onChange(of: settings.settings.lyricsOffset) { _, _ in
+                updateActiveIndex(at: clock.currentTime)
+            }
+            .onChange(of: lyrics) { _, _ in
+                updateActiveIndex(at: clock.currentTime)
+            }
+            .onAppear {
+                updateActiveIndex(at: clock.currentTime)
+            }
+    }
+
+    private func updateActiveIndex(at time: TimeInterval) {
+        let index = LyricsTimeline.activeIndex(
+            in: lyrics,
+            at: time,
+            offset: settings.settings.lyricsOffset
+        )
+        if index != activeIndex {
+            activeIndex = index
+        }
+    }
+}
+
+/// Karaoke-filled line that follows the clock by itself. Only the active line
+/// in the full pane or cover preview owns one, so clock ticks never rebuild the
+/// surrounding list.
+private struct ClockDrivenKaraokeLine: View {
+    @EnvironmentObject private var clock: PlaybackClock
+    @EnvironmentObject private var settings: SettingsStore
+
+    let lyrics: ParsedLyrics
+    let lineIndex: Int
+    let text: String
+    let font: Font
+    let baseColor: Color
+    let fillColor: Color
+    var lineLimit: Int? = nil
+    var minimumScaleFactor: CGFloat = 1
+    var textLineSpacing: CGFloat = 0
+
+    var body: some View {
+        KaraokeText(
+            text: text,
+            font: font,
+            baseColor: baseColor,
+            fillColor: fillColor,
+            progress: LyricsTimeline.lineProgress(
+                in: lyrics,
+                index: lineIndex,
+                at: clock.currentTime,
+                duration: clock.duration,
+                offset: settings.settings.lyricsOffset
+            ),
+            lineLimit: lineLimit,
+            minimumScaleFactor: minimumScaleFactor,
+            textLineSpacing: textLineSpacing
+        )
+    }
+}
+
+/// Word-colored active line used by the compact cover preview. It observes the
+/// clock itself so the preview container updates only when the active line
+/// changes.
+private struct ClockHighlightedWordsText: View {
+    @EnvironmentObject private var clock: PlaybackClock
+    @EnvironmentObject private var settings: SettingsStore
+    let line: LyricsLine
+    let lineIndex: Int
+    let lyrics: ParsedLyrics
+
+    var body: some View {
+        highlightedText
+    }
+
+    private var highlightedText: Text {
+        let words = line.words ?? []
+        guard !words.isEmpty else {
+            return Text(line.text).foregroundStyle(Color.white.opacity(0.42))
+        }
+        let lineEnd = LyricsTimeline.lineEndTime(
+            in: lyrics,
+            index: lineIndex,
+            duration: clock.duration
+        )
+        let time = LyricsTimeline.adjustedTime(
+            clock.currentTime,
+            offset: settings.settings.lyricsOffset
+        )
+        var result = Text("")
+        for (wordIndex, word) in words.enumerated() {
+            let end = LyricsTimeline.wordEndTime(
+                in: line,
+                wordIndex: wordIndex,
+                lineEnd: lineEnd
+            )
+            let color: Color
+            if time >= end {
+                color = .white
+            } else if time >= word.start {
+                color = settings.settings.accent.primary
+            } else {
+                color = Color.white.opacity(0.36)
+            }
+            result = result + Text(word.text).foregroundStyle(color)
+        }
+        return result
+    }
+}
+
+/// Word-timed active line for the full pane. The layout itself reads no clock;
+/// each word leaf owns the clock subscription, so only the active line (and not
+/// the rest of the lyrics list) follows playback time.
+private struct ClockDrivenWordLine: View {
+    let line: LyricsLine
+    let lineIndex: Int
+    let lyrics: ParsedLyrics
+    let font: Font
+
+    var body: some View {
+        let words = line.words ?? []
+        LyricWordFlowLayout(lineSpacing: 4, wordSpacing: 0) {
+            ForEach(words.indices, id: \.self) { wordIndex in
+                ClockDrivenWord(
+                    word: words[wordIndex],
+                    wordIndex: wordIndex,
+                    line: line,
+                    lineIndex: lineIndex,
+                    lyrics: lyrics,
+                    font: font
+                )
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private struct ClockDrivenWord: View {
+    @EnvironmentObject private var clock: PlaybackClock
+    @EnvironmentObject private var settings: SettingsStore
+    let word: LyricWord
+    let wordIndex: Int
+    let line: LyricsLine
+    let lineIndex: Int
+    let lyrics: ParsedLyrics
+    let font: Font
+
+    var body: some View {
+        let lineEnd = LyricsTimeline.lineEndTime(
+            in: lyrics,
+            index: lineIndex,
+            duration: clock.duration
+        )
+        let end = LyricsTimeline.wordEndTime(
+            in: line,
+            wordIndex: wordIndex,
+            lineEnd: lineEnd
+        )
+        let progress = wordProgress(start: word.start, end: end)
+        if progress >= 1 {
+            Text(word.text)
+                .font(font)
+                .foregroundStyle(Color.white)
+        } else if progress <= 0 {
+            Text(word.text)
+                .font(font)
+                .foregroundStyle(Color.white.opacity(0.36))
+        } else {
+            KaraokeText(
+                text: word.text,
+                font: font,
+                baseColor: Color.white.opacity(0.36),
+                fillColor: .white,
+                progress: progress
+            )
+        }
+    }
+
+    private func wordProgress(start: TimeInterval, end: TimeInterval) -> Double {
+        let time = LyricsTimeline.adjustedTime(
+            clock.currentTime,
+            offset: settings.settings.lyricsOffset
+        )
+        guard end > start else { return time >= start ? 1 : 0 }
+        return min(max((time - start) / (end - start), 0), 1)
     }
 }
 
@@ -258,14 +476,9 @@ struct LyricsPreview: View {
     let lyrics: ParsedLyrics?
 
     @EnvironmentObject private var settings: SettingsStore
-    @EnvironmentObject private var clock: PlaybackClock
-
-    private var currentTime: TimeInterval { clock.currentTime }
-    private var duration: TimeInterval { clock.duration }
-    private var offset: TimeInterval { settings.settings.lyricsOffset }
-    private var lyricTime: TimeInterval {
-        LyricsTimeline.adjustedTime(currentTime, offset: offset)
-    }
+    /// Updated by `LyricsClockDriver` only when the active line changes, so the
+    /// preview itself never re-renders at the playback clock rate.
+    @State private var activeIndex: Int?
 
     /// The stored setting is user-editable, so only an explicit 3 enables the
     /// taller window; everything else keeps the original two-line layout.
@@ -284,12 +497,16 @@ struct LyricsPreview: View {
     var body: some View {
         if let lyrics, !lyrics.isEmpty {
             previewContent(lyrics)
+                .background(
+                    LyricsClockDriver(lyrics: lyrics, activeIndex: $activeIndex)
+                )
         }
     }
 
     private func previewIndex(in lyrics: ParsedLyrics) -> Int {
-        guard lyrics.isSynced else { return 0 }
-        return LyricsTimeline.activeIndex(in: lyrics, at: currentTime, offset: offset) ?? 0
+        guard lyrics.isSynced, let index = activeIndex,
+              lyrics.lines.indices.contains(index) else { return 0 }
+        return index
     }
 
     private func previewContent(_ lyrics: ParsedLyrics) -> some View {
@@ -387,25 +604,20 @@ struct LyricsPreview: View {
     ) -> some View {
         let font = activeFont
         if lyrics.isSynced, line.hasWordTiming {
-            highlightedWordsText(line, index: index, lyrics: lyrics)
+            ClockHighlightedWordsText(line: line, lineIndex: index, lyrics: lyrics)
                 .font(font)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
                 .frame(maxWidth: .infinity, alignment: alignment)
                 .shadow(color: Color.black.opacity(0.45), radius: 4, x: 0, y: 1)
         } else if lyrics.isSynced {
-            KaraokeText(
+            ClockDrivenKaraokeLine(
+                lyrics: lyrics,
+                lineIndex: index,
                 text: line.text,
                 font: font,
                 baseColor: Color.white.opacity(0.42),
                 fillColor: .white,
-                progress: LyricsTimeline.lineProgress(
-                    in: lyrics,
-                    index: index,
-                    at: currentTime,
-                    duration: duration,
-                    offset: offset
-                ),
                 lineLimit: 1,
                 minimumScaleFactor: 0.7
             )
@@ -421,28 +633,6 @@ struct LyricsPreview: View {
                 .shadow(color: Color.black.opacity(0.45), radius: 4, x: 0, y: 1)
         }
     }
-
-    private func highlightedWordsText(_ line: LyricsLine, index: Int, lyrics: ParsedLyrics) -> Text {
-        let words = line.words ?? []
-        guard !words.isEmpty else {
-            return Text(line.text).foregroundStyle(Color.white.opacity(0.42))
-        }
-        let lineEnd = LyricsTimeline.lineEndTime(in: lyrics, index: index, duration: duration)
-        var result = Text("")
-        for (wordIndex, word) in words.enumerated() {
-            let end = LyricsTimeline.wordEndTime(in: line, wordIndex: wordIndex, lineEnd: lineEnd)
-            let color: Color
-            if lyricTime >= end {
-                color = .white
-            } else if lyricTime >= word.start {
-                color = settings.settings.accent.primary
-            } else {
-                color = Color.white.opacity(0.36)
-            }
-            result = result + Text(word.text).foregroundStyle(color)
-        }
-        return result
-    }
 }
 
 // MARK: - Full lyrics pane
@@ -455,17 +645,16 @@ struct LyricsPane: View {
     let onReturn: (() -> Void)?
 
     @EnvironmentObject private var settings: SettingsStore
-    @EnvironmentObject private var clock: PlaybackClock
     /// Auto-centering pauses briefly after the user drags the lyrics so a
     /// manual browse is not snapped back on the next line change.
     @State private var userScrollPauseUntil = Date.distantPast
-
-    private var currentTime: TimeInterval { clock.currentTime }
-    private var duration: TimeInterval { clock.duration }
-    private var offset: TimeInterval { settings.settings.lyricsOffset }
-    private var lyricTime: TimeInterval {
-        LyricsTimeline.adjustedTime(currentTime, offset: offset)
-    }
+    /// Updated by `LyricsClockDriver` only when the active line changes. The
+    /// list therefore does not depend on `PlaybackClock` and refreshes once per
+    /// line instead of four times a second.
+    @State private var activeIndex: Int?
+    /// The first active line is positioned without an animation; later line
+    /// changes follow it smoothly.
+    @State private var hasPositionedActiveLine = false
 
     init(
         lyrics: ParsedLyrics?,
@@ -479,11 +668,6 @@ struct LyricsPane: View {
         self.showTranslation = showTranslation
         self.onSeek = onSeek
         self.onReturn = onReturn
-    }
-
-    private var activeIndex: Int? {
-        guard let lyrics else { return nil }
-        return LyricsTimeline.activeIndex(in: lyrics, at: currentTime, offset: offset)
     }
 
     var body: some View {
@@ -545,7 +729,9 @@ struct LyricsPane: View {
     }
 
     private func lyricsView(_ lyrics: ParsedLyrics) -> some View {
-        let active = activeIndex
+        let active = activeIndex.flatMap {
+            lyrics.lines.indices.contains($0) ? $0 : nil
+        }
         return GeometryReader { outer in
             ZStack {
                 // A mask also clips hit testing, so the faded top/bottom of the
@@ -559,7 +745,7 @@ struct LyricsPane: View {
 
                 ScrollViewReader { proxy in
                     ScrollView(.vertical, showsIndicators: false) {
-                        VStack(alignment: .leading, spacing: 24) {
+                        LazyVStack(alignment: .leading, spacing: 24) {
                             ForEach(lyrics.lines.indices, id: \.self) { index in
                                 lyricLine(
                                     lyrics.lines[index],
@@ -606,13 +792,10 @@ struct LyricsPane: View {
                                 userScrollPauseUntil = Date().addingTimeInterval(3.5)
                             }
                     )
-                    .onAppear {
-                        DispatchQueue.main.async {
-                            scrollToActive(lyrics, proxy: proxy, animated: false)
-                        }
-                    }
                     .onChange(of: activeIndex) { _, _ in
-                        scrollToActive(lyrics, proxy: proxy, animated: true)
+                        let animated = hasPositionedActiveLine
+                        hasPositionedActiveLine = true
+                        scrollToActive(lyrics, proxy: proxy, animated: animated)
                     }
                     .onChange(of: lyrics) { _, _ in
                         DispatchQueue.main.async {
@@ -624,6 +807,9 @@ struct LyricsPane: View {
                             scrollToActive(lyrics, proxy: proxy, animated: false)
                         }
                     }
+                    .background(
+                        LyricsClockDriver(lyrics: lyrics, activeIndex: $activeIndex)
+                    )
                 }
             }
         }
@@ -738,20 +924,20 @@ struct LyricsPane: View {
     ) -> some View {
         let font = isActive ? LXFont.title(25, weight: .bold) : LXFont.title(21, weight: .semibold)
         if isActive, isSynced, line.hasWordTiming {
-            wordLine(line, index: index, lyrics: lyrics, font: font)
+            ClockDrivenWordLine(
+                line: line,
+                lineIndex: index,
+                lyrics: lyrics,
+                font: font
+            )
         } else if isActive, isSynced {
-            KaraokeText(
+            ClockDrivenKaraokeLine(
+                lyrics: lyrics,
+                lineIndex: index,
                 text: line.text,
                 font: font,
                 baseColor: Color.white.opacity(0.42),
                 fillColor: .white,
-                progress: LyricsTimeline.lineProgress(
-                    in: lyrics,
-                    index: index,
-                    at: currentTime,
-                    duration: duration,
-                    offset: offset
-                ),
                 textLineSpacing: 4
             )
             .fixedSize(horizontal: false, vertical: true)
@@ -766,61 +952,13 @@ struct LyricsPane: View {
         }
     }
 
-    private func wordLine(_ line: LyricsLine, index: Int, lyrics: ParsedLyrics, font: Font) -> some View {
-        let words = line.words ?? []
-        let lineEnd = LyricsTimeline.lineEndTime(in: lyrics, index: index, duration: duration)
-        return LyricWordFlowLayout(lineSpacing: 4, wordSpacing: 0) {
-            ForEach(words.indices, id: \.self) { wordIndex in
-                wordView(
-                    words[wordIndex],
-                    wordIndex: wordIndex,
-                    line: line,
-                    lineEnd: lineEnd,
-                    font: font
-                )
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    @ViewBuilder
-    private func wordView(
-        _ word: LyricWord,
-        wordIndex: Int,
-        line: LyricsLine,
-        lineEnd: TimeInterval,
-        font: Font
-    ) -> some View {
-        let end = LyricsTimeline.wordEndTime(in: line, wordIndex: wordIndex, lineEnd: lineEnd)
-        let progress = wordProgress(start: word.start, end: end)
-        if progress >= 1 {
-            Text(word.text)
-                .font(font)
-                .foregroundStyle(Color.white)
-        } else if progress <= 0 {
-            Text(word.text)
-                .font(font)
-                .foregroundStyle(Color.white.opacity(0.36))
-        } else {
-            KaraokeText(
-                text: word.text,
-                font: font,
-                baseColor: Color.white.opacity(0.36),
-                fillColor: .white,
-                progress: progress
-            )
-        }
-    }
-
-    private func wordProgress(start: TimeInterval, end: TimeInterval) -> Double {
-        guard end > start else { return lyricTime >= start ? 1 : 0 }
-        return min(max((lyricTime - start) / (end - start), 0), 1)
-    }
-
     /// Seeks to the playback position where the tapped line becomes active
     /// under the current lyric offset (positive offset = lyrics earlier).
     private func seekTime(for line: LyricsLine) -> TimeInterval {
-        LyricsTimeline.seekTime(forLyricTime: line.time, offset: offset)
+        LyricsTimeline.seekTime(
+            forLyricTime: line.time,
+            offset: settings.settings.lyricsOffset
+        )
     }
 
     private func accessibilityText(for line: LyricsLine) -> String {
@@ -836,7 +974,9 @@ struct LyricsPane: View {
 
     private func scrollToActive(_ lyrics: ParsedLyrics, proxy: ScrollViewProxy, animated: Bool) {
         if animated, Date() < userScrollPauseUntil { return }
-        let target = activeIndex.map { lyrics.lines[$0].id } ?? lyrics.lines.first?.id
+        let target = activeIndex.flatMap {
+            lyrics.lines.indices.contains($0) ? lyrics.lines[$0].id : nil
+        } ?? lyrics.lines.first?.id
         guard let target else { return }
         if animated {
             withAnimation(.spring(response: 0.55, dampingFraction: 0.88)) {

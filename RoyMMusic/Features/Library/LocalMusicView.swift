@@ -12,7 +12,7 @@ struct LocalMusicView: View {
     var body: some View {
         ZStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
+                LazyVStack(alignment: .leading, spacing: 18) {
                     infoCard
 
                     if library.localTracks.isEmpty {
@@ -29,7 +29,7 @@ struct LocalMusicView: View {
                             .foregroundStyle(LXPalette.textPrimary)
                             .padding(.horizontal, 4)
 
-                        VStack(spacing: 0) {
+                        LazyVStack(spacing: 0) {
                             ForEach(Array(library.localTracks.enumerated()), id: \.element.id) { index, track in
                                 HStack(spacing: 2) {
                                     TrackRow(
@@ -92,7 +92,7 @@ struct LocalMusicView: View {
                 .padding(.vertical, 22)
                 .background {
                     RoundedRectangle(cornerRadius: 24, style: .continuous)
-                        .fill(.ultraThinMaterial)
+                        .fill(LXPalette.card.opacity(0.72))
                         .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Color.black.opacity(0.35)))
                 }
                 .overlay {

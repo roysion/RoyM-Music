@@ -115,6 +115,7 @@ final class PlaybackController: ObservableObject {
     private var preloadCancellables: Set<AnyCancellable> = []
     private var artworkImage: UIImage?
     private var lastNowPlayingUpdate = Date.distantPast
+    private let nowPlayingUpdateInterval: TimeInterval = 2
     private var wasPlayingBeforeInterruption = false
     private let sleepTimerFadeDuration: TimeInterval = 5
     private let minimumCrossfadeDuration: TimeInterval = 0.5
@@ -150,6 +151,10 @@ final class PlaybackController: ObservableObject {
     private var previousPrefetchToken = UUID()
     private var previousPrefetchTargetID: String?
     private var lastAudioSettings: AppSettings?
+    /// Cached crossfade settings so the 4Hz timeline callback does not copy the
+    /// whole `AppSettings` value or branch into crossfade work when disabled.
+    private var crossfadeEnabled = false
+    private var crossfadeSeconds: TimeInterval = 0
 
     // Session persistence, resume-on-play and per-song source/quality policy.
     private static let playbackStateFileName = "playback-state.json"
@@ -170,6 +175,9 @@ final class PlaybackController: ObservableObject {
     private var sleepTimerToken = UUID()
     private var sleepTimerFadesOut = true
 
+    private static let uiTestsFreezePlaybackClock =
+        ProcessInfo.processInfo.arguments.contains("-uiTestsFreezePlaybackClockUI")
+
     init(
         resolver: MediaResolver,
         library: LibraryStore,
@@ -180,6 +188,8 @@ final class PlaybackController: ObservableObject {
         self.library = library
         self.settings = settings
         self.registry = registry
+        crossfadeEnabled = settings.settings.crossfadeEnabled
+        crossfadeSeconds = settings.settings.crossfadeSeconds
         configureAudioSession()
         configureRemoteCommands()
         observePlayer()
@@ -238,10 +248,13 @@ final class PlaybackController: ObservableObject {
             forInterval: CMTime(seconds: 0.25, preferredTimescale: 600),
             queue: .main
         ) { [weak self, weak observedPlayer] time in
-            guard let observed = observedPlayer else { return }
-            Task { @MainActor [weak self, weak observed] in
-                guard let self, let observed, self.player === observed else { return }
-                guard !ProcessInfo.processInfo.arguments.contains("-uiTestsFreezePlaybackClockUI") else { return }
+            // The observer already delivers on the main queue, so run the
+            // update synchronously instead of allocating a main-actor Task on
+            // every 0.25s tick (including ticks from the inactive player).
+            MainActor.assumeIsolated {
+                guard let self, let observed = observedPlayer,
+                      self.player === observed else { return }
+                guard !Self.uiTestsFreezePlaybackClock else { return }
                 self.handleTimeUpdate(time.seconds)
             }
         }
@@ -250,10 +263,16 @@ final class PlaybackController: ObservableObject {
         observedPlayer.publisher(for: \.timeControlStatus)
             .receive(on: DispatchQueue.main)
             .sink { [weak self, weak observedPlayer] status in
-                guard let observed = observedPlayer else { return }
-                Task { @MainActor [weak self, weak observed] in
-                    guard let self, let observed, self.player === observed else { return }
-                    self.isBuffering = status == .waitingToPlayAtSpecifiedRate
+                MainActor.assumeIsolated {
+                    guard let self, let observed = observedPlayer,
+                          self.player === observed else { return }
+                    let buffering = status == .waitingToPlayAtSpecifiedRate
+                    // AVPlayer can re-report the same status; only publish real
+                    // changes so the player header and mini player do not
+                    // invalidate for a no-op.
+                    if self.isBuffering != buffering {
+                        self.isBuffering = buffering
+                    }
                 }
             }
             .store(in: &playerCancellables)
@@ -303,6 +322,8 @@ final class PlaybackController: ObservableObject {
             || previous?.audioWorkbenchBypassed != newSettings.audioWorkbenchBypassed
             || previous?.normalizationEnabled != newSettings.normalizationEnabled
         lastAudioSettings = newSettings
+        crossfadeEnabled = newSettings.crossfadeEnabled
+        crossfadeSeconds = newSettings.crossfadeSeconds
 
         currentDSPContext?.update(settings: newSettings)
         preloadedTrack?.dspContext?.update(settings: newSettings)
@@ -1382,19 +1403,28 @@ final class PlaybackController: ObservableObject {
         if duration <= 0 {
             let loaded = player.currentItem?.duration.seconds ?? .nan
             if loaded.isFinite, loaded > 0 {
-                clock.duration = loaded
+                if clock.duration != loaded {
+                    clock.duration = loaded
+                }
             }
         }
         guard seconds.isFinite else { return }
         let upper = duration > 0 ? duration : max(0, seconds)
-        clock.currentTime = min(max(0, seconds), upper)
+        let clampedTime = min(max(0, seconds), upper)
+        // Skip no-op writes: `@Published` invalidates observers even when the
+        // value is unchanged.
+        if clock.currentTime != clampedTime {
+            clock.currentTime = clampedTime
+        }
 
-        prepareNextTrackForCrossfadeIfNeeded()
-        maybeStartOverlapCrossfade()
+        if crossfadeEnabled {
+            prepareNextTrackForCrossfadeIfNeeded()
+            maybeStartOverlapCrossfade()
+        }
         maybeStartEndOfTrackSleepFade()
 
         let now = Date()
-        if now.timeIntervalSince(lastNowPlayingUpdate) >= 1 {
+        if now.timeIntervalSince(lastNowPlayingUpdate) >= nowPlayingUpdateInterval {
             updateNowPlayingInfo()
         }
         if now.timeIntervalSince(lastPlaybackStateSave) >= playbackStateSaveInterval {
@@ -1412,9 +1442,22 @@ final class PlaybackController: ObservableObject {
         }
         if let localCoverFile = track.localCoverFile {
             let localURL = DiskStore.downloadsDirectory.appendingPathComponent(localCoverFile)
-            if let image = UIImage(contentsOfFile: localURL.path) {
+            if let image = ImageCache.shared.cachedLocalImage(for: localURL) {
                 artworkImage = image
                 updateNowPlayingInfo()
+                return
+            }
+            if FileManager.default.fileExists(atPath: localURL.path) {
+                let token = loadToken
+                Task { @MainActor [weak self] in
+                    let image = await ImageCache.shared.localImage(for: localURL)
+                    guard let self, self.loadToken == token,
+                          self.currentTrack?.identityKey == track.identityKey else { return }
+                    if let image {
+                        self.artworkImage = image
+                        self.updateNowPlayingInfo()
+                    }
+                }
                 return
             }
         }
@@ -1561,7 +1604,7 @@ final class PlaybackController: ObservableObject {
     /// Crossfade length clamped to the configured range and to half the current
     /// track, so short tracks never start a fade at t = 0.
     private func effectiveCrossfadeDuration() -> TimeInterval {
-        let requested = settings.settings.crossfadeSeconds
+        let requested = crossfadeSeconds
         guard requested > 0, duration > 0 else { return 0 }
         let clamped = max(minimumCrossfadeDuration, min(requested, maximumCrossfadeDuration))
         let capped = min(clamped, duration * 0.5)
@@ -1578,7 +1621,7 @@ final class PlaybackController: ObservableObject {
     /// True when the preloaded item and queue slot still match the current
     /// playback context and crossfade is still enabled.
     private func canActivatePreload(index: Int, track: Track) -> Bool {
-        guard settings.settings.crossfadeEnabled else { return false }
+        guard crossfadeEnabled else { return false }
         guard isPlaying, !isLoading, !isCrossfading else { return false }
         guard activeFadePurpose == nil, sleepTimerMode != .endOfTrack else { return false }
         guard let currentIndex, queue.indices.contains(index) else { return false }
@@ -1860,7 +1903,7 @@ final class PlaybackController: ObservableObject {
     /// Resolves and loads the next queue item into `standbyPlayer`, so the
     /// overlapping crossfade can begin without waiting for network/asset setup.
     private func prepareNextTrackForCrossfadeIfNeeded() {
-        guard settings.settings.crossfadeEnabled else { return }
+        guard crossfadeEnabled else { return }
         guard isPlaying, !isLoading, !isCrossfading else { return }
         guard activeFadePurpose == nil, sleepTimerMode != .endOfTrack else { return }
         guard let index = currentIndex, duration > 0 else { return }
@@ -1997,7 +2040,7 @@ final class PlaybackController: ObservableObject {
     /// Starts the overlap once the current track is inside the crossfade window
     /// and the preloaded incoming item is ready.
     private func maybeStartOverlapCrossfade() {
-        guard settings.settings.crossfadeEnabled else { return }
+        guard crossfadeEnabled else { return }
         guard isPlaying, !isLoading, !isCrossfading else { return }
         guard activeFadePurpose == nil, sleepTimerMode != .endOfTrack else { return }
         guard duration > 0, currentTime < duration, let index = currentIndex else { return }

@@ -16,7 +16,6 @@ import Foundation
 /// the aggregate result and persisted hot-chart snapshot.
 struct ChartsView: View {
     @EnvironmentObject private var settings: SettingsStore
-    @EnvironmentObject private var player: PlaybackController
     @EnvironmentObject private var registry: SourceRegistry
 
     // Shared with the home feed: aggregate results, in-flight work, and the
@@ -36,7 +35,7 @@ struct ChartsView: View {
             AuroraBackground()
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
+                LazyVStack(alignment: .leading, spacing: 18) {
                     header
                     sourcePicker
                     categoryPicker
@@ -185,7 +184,7 @@ struct ChartsView: View {
             if selected {
                 Capsule().fill(settings.settings.accent.gradient)
             } else {
-                Capsule().fill(.ultraThinMaterial)
+                Capsule().fill(LXPalette.card.opacity(0.72))
             }
         }
         .overlay {
@@ -300,21 +299,7 @@ struct ChartsView: View {
 
             if !store.isLoading, isSelectionSettled, let first = displayedEntries.first {
                 HStack(spacing: 10) {
-                    Button {
-                        playAll()
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: "play.fill")
-                                .font(.system(size: 11, weight: .bold))
-                            Text("播放全部")
-                                .font(LXFont.caption(12, weight: .semibold))
-                        }
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 14)
-                        .frame(height: 36)
-                        .background(Capsule().fill(settings.settings.accent.gradient))
-                    }
-                    .buttonStyle(PressableButtonStyle(scale: 0.97))
+                    ChartPlayAllButton(entries: displayedEntries)
 
                     Text("从第 1 首《\(first.track.title)》开始播放")
                         .font(LXFont.caption(11))
@@ -459,10 +444,9 @@ struct ChartsView: View {
     }
 
     private var chartList: some View {
-        let context = displayedEntries.map(\.track)
-        return VStack(spacing: 0) {
+        LazyVStack(spacing: 0) {
             ForEach(Array(displayedEntries.enumerated()), id: \.element.id) { index, entry in
-                ChartRow(entry: entry, context: context)
+                ChartRow(entry: entry, entries: displayedEntries)
                 if index < displayedEntries.count - 1 {
                     Divider()
                         .overlay(LXPalette.divider)
@@ -524,10 +508,34 @@ struct ChartsView: View {
         )
     }
 
-    private func playAll() {
-        guard let first = displayedEntries.first else { return }
-        Haptic.medium()
-        player.play(first.track, in: displayedEntries.map(\.track))
+}
+
+/// Playback actions observe `PlaybackController` here so the whole charts page
+/// does not re-render when the player state changes.
+private struct ChartPlayAllButton: View {
+    @EnvironmentObject private var settings: SettingsStore
+    @EnvironmentObject private var player: PlaybackController
+
+    let entries: [ChartEntry]
+
+    var body: some View {
+        Button {
+            guard let first = entries.first else { return }
+            Haptic.medium()
+            player.play(first.track, in: entries.map(\.track))
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "play.fill")
+                    .font(.system(size: 11, weight: .bold))
+                Text("播放全部")
+                    .font(LXFont.caption(12, weight: .semibold))
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 14)
+            .frame(height: 36)
+            .background(Capsule().fill(settings.settings.accent.gradient))
+        }
+        .buttonStyle(PressableButtonStyle(scale: 0.97))
     }
 }
 
@@ -536,7 +544,10 @@ private struct ChartRow: View {
     @EnvironmentObject private var player: PlaybackController
 
     let entry: ChartEntry
-    let context: [Track]
+    /// The full board is only needed when playback starts, so rows keep the
+    /// entries and map them to tracks on tap instead of rebuilding the array on
+    /// every list render.
+    let entries: [ChartEntry]
 
     private var isActive: Bool {
         player.currentTrack?.identityKey == entry.track.identityKey
@@ -553,7 +564,10 @@ private struct ChartRow: View {
     var body: some View {
         Button {
             Haptic.light()
-            player.play(entry.track, in: context.isEmpty ? [entry.track] : context)
+            player.play(
+                entry.track,
+                in: entries.isEmpty ? [entry.track] : entries.map(\.track)
+            )
         } label: {
             HStack(spacing: 10) {
                 Text("\(entry.rank)")

@@ -6,10 +6,10 @@ struct HomeView: View {
     @EnvironmentObject private var player: PlaybackController
     @EnvironmentObject private var registry: SourceRegistry
     @EnvironmentObject private var library: LibraryStore
-    @EnvironmentObject private var downloads: DownloadManager
     @EnvironmentObject private var homeFeed: HomeFeedStore
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    @Environment(\.isTabActive) private var isTabActive
     private var reduceMotion: Bool {
         systemReduceMotion || ProcessInfo.processInfo.arguments.contains("-uiTestsDisableAnimations")
     }
@@ -25,9 +25,10 @@ struct HomeView: View {
     @State private var recommendationExcludedKey: String?
 
     var body: some View {
-        NavigationStack {
+        let recommendation = makeRecommendationSnapshot()
+        return NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
+                LazyVStack(alignment: .leading, spacing: 22) {
                     header
                         .padding(.horizontal, 20)
                     searchButton
@@ -49,10 +50,10 @@ struct HomeView: View {
                         .padding(.horizontal, 20)
 
                     ForEach(homeFeed.sections) { section in
-                        feedSection(section)
+                        feedSection(section, recommendation: recommendation)
                     }
 
-                    if let taste = personalShelfSection {
+                    if let taste = personalShelfSection(recommendation) {
                         shelfSection(taste, queue: taste.tracks)
                     }
 
@@ -61,7 +62,17 @@ struct HomeView: View {
                     }
 
                     if homeFeed.isLoadingCategories || !homeFeed.categoryShelves.isEmpty {
-                        categoryRecommendationSection
+                        categoryRecommendationHeader
+                    }
+
+                    if homeFeed.isLoadingCategories {
+                        categoryLoadingBanner
+                    }
+
+                    // Category shelves are direct children of this LazyVStack so
+                    // an off-screen shelf (and its 10 cards) is not built up front.
+                    ForEach(homeFeed.categoryShelves) { section in
+                        categoryShelfSection(section)
                     }
 
                     quickActions
@@ -161,11 +172,18 @@ struct HomeView: View {
     private var ambientBackground: some View {
         if let hero = homeFeed.hero {
             GeometryReader { proxy in
-                ArtworkImage(track: hero)
+                // A cached, light-weight palette gradient replaces the former
+                // full-width 72pt Gaussian blur of the hero artwork. The blur
+                // was composited behind the entire scrolling feed; this keeps
+                // the same ambient color wash without a large offscreen pass.
+                LinearGradient(
+                    colors: ArtworkPalette.colors(for: hero.identityKey),
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
                     .frame(width: proxy.size.width, height: 520)
                     .clipped()
-                    .blur(radius: 72)
-                    .opacity(colorScheme == .light ? 0.14 : 0.30)
+                    .opacity(colorScheme == .light ? 0.18 : 0.32)
                     .mask {
                         LinearGradient(
                             stops: [
@@ -227,7 +245,7 @@ struct HomeView: View {
             }
             .padding(.horizontal, 10)
             .frame(height: 36)
-            .background(Capsule().fill(.ultraThinMaterial))
+            .background(Capsule().fill(LXPalette.card.opacity(0.72)))
             .overlay(Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.8))
         }
         .buttonStyle(.plain)
@@ -290,7 +308,7 @@ struct HomeView: View {
             .frame(height: 50)
             .background {
                 Capsule()
-                    .fill(.ultraThinMaterial)
+                    .fill(LXPalette.card.opacity(0.72))
                     .overlay {
                         Capsule().fill(LXPalette.card.opacity(0.34))
                     }
@@ -339,10 +357,12 @@ struct HomeView: View {
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
             .frame(height: 356)
-            .task(id: carouselIndex) {
-                guard carouselTracks.count > 1, !reduceMotion else { return }
+            .task(id: isTabActive ? carouselIndex : -1) {
+                // Off-screen tabs stay mounted for state preservation, but
+                // must not keep waking the main thread for carousel advances.
+                guard isTabActive, carouselTracks.count > 1, !reduceMotion else { return }
                 try? await Task.sleep(nanoseconds: 5_500_000_000)
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, isTabActive else { return }
                 advanceCarousel()
             }
 
@@ -603,7 +623,7 @@ struct HomeView: View {
                 if filled {
                     Capsule().fill(settings.settings.accent.gradient)
                 } else {
-                    Capsule().fill(.ultraThinMaterial)
+                    Capsule().fill(LXPalette.card.opacity(0.72))
                 }
             }
             .overlay {
@@ -657,13 +677,16 @@ struct HomeView: View {
     // MARK: - Dynamic sections
 
     @ViewBuilder
-    private func feedSection(_ section: HomeFeedSection) -> some View {
+    private func feedSection(
+        _ section: HomeFeedSection,
+        recommendation: HomeRecommendationSnapshot
+    ) -> some View {
         switch section.style {
         case .feed:
-            recommendationModule(section)
+            recommendationModule(section, recommendation: recommendation)
         case .shelf:
             if section.id == "home-demo" {
-                recommendationModule(section)
+                recommendationModule(section, recommendation: recommendation)
             } else {
                 shelfSection(section, queue: homeFeed.playbackTracks)
             }
@@ -692,7 +715,7 @@ struct HomeView: View {
                 .padding(.horizontal, 20)
 
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .top, spacing: 14) {
+                LazyHStack(alignment: .top, spacing: 14) {
                     ForEach(section.tracks) { track in
                         Button {
                             if let categoryID {
@@ -723,6 +746,7 @@ struct HomeView: View {
                 .padding(.horizontal, 20)
                 .padding(.vertical, 4)
             }
+            .clipped()
 
             if isPreparingQueue {
                 HStack(spacing: 7) {
@@ -766,9 +790,11 @@ struct HomeView: View {
 
     /// A shelf based on local listening history / favorites. It is rendered
     /// outside `homeFeed.sections` so it never changes the daily queue.
-    private var personalShelfSection: HomeFeedSection? {
+    private func personalShelfSection(
+        _ recommendation: HomeRecommendationSnapshot
+    ) -> HomeFeedSection? {
         guard !library.history.isEmpty || !library.favorites.isEmpty else { return nil }
-        let tracks = personalShelfTracks
+        let tracks = personalShelfTracks(recommendation)
         guard !tracks.isEmpty else { return nil }
         return HomeFeedSection(
             id: "home-personal",
@@ -789,15 +815,19 @@ struct HomeView: View {
         return String(localized: "根据你的收藏口味")
     }
 
-    private var personalShelfTracks: [Track] {
-        let profile = HomeTasteProfile(history: library.history, favorites: library.favorites)
+    private func personalShelfTracks(
+        _ recommendation: HomeRecommendationSnapshot
+    ) -> [Track] {
+        // The shelf ranks affinity without the chart boost so a chart-only
+        // match cannot fill the personal shelf; the For You pool keeps its
+        // chart boost from the shared snapshot.
+        let profile = recommendation.personalProfile
         guard !profile.isEmpty else { return [] }
         // Do not repeat the hero, carousel, For You batch, or the song that is
         // currently playing. If that leaves nothing, fall back to the raw local
         // taste list so the shelf never silently disappears.
         let playingKey = player.currentTrack?.identityKey
-        var hiddenKeys = Set(carouselTracks.map(\.identityKey))
-        hiddenKeys.formUnion(recommendationBatch.map(\.identityKey))
+        var hiddenKeys = recommendation.spotlightKeys
         if let playingKey { hiddenKeys.insert(playingKey) }
 
         var seen = hiddenKeys
@@ -808,8 +838,8 @@ struct HomeView: View {
         }
 
         // Feed songs that match the listener's artists or exact tracks first.
-        // `recommendationPool` is already ordered by affinity.
-        for track in recommendationPool where profile.affinity(for: track) > 0 {
+        // `recommendation.pool` is already ordered by affinity.
+        for track in recommendation.pool where profile.affinity(for: track) > 0 {
             append(track)
             if result.count >= 10 { break }
         }
@@ -829,41 +859,39 @@ struct HomeView: View {
         return result
     }
 
-    private var categoryRecommendationSection: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            SectionHeader(
-                title: "分类推荐",
-                subtitle: "按分类自动发现更多好歌"
-            )
-            .padding(.horizontal, 20)
+    private var categoryRecommendationHeader: some View {
+        SectionHeader(
+            title: "分类推荐",
+            subtitle: "按分类自动发现更多好歌"
+        )
+        .padding(.horizontal, 20)
+    }
 
-            if homeFeed.isLoadingCategories {
-                HStack(spacing: 8) {
-                    if ProcessInfo.processInfo.arguments.contains("-uiTestsDisableAnimations") {
-                        Image(systemName: "sparkles")
-                            .font(.system(size: 12, weight: .semibold))
-                    } else {
-                        ProgressView()
-                            .controlSize(.small)
-                    }
-                    Text("正在加载更多分类推荐…")
-                        .font(LXFont.caption(12))
-                        .foregroundStyle(LXPalette.textSecondary)
-                }
-                .padding(.horizontal, 20)
-                .accessibilityElement(children: .combine)
+    private var categoryLoadingBanner: some View {
+        HStack(spacing: 8) {
+            if ProcessInfo.processInfo.arguments.contains("-uiTestsDisableAnimations") {
+                Image(systemName: "sparkles")
+                    .font(.system(size: 12, weight: .semibold))
+            } else {
+                ProgressView()
+                    .controlSize(.small)
             }
-
-            ForEach(homeFeed.categoryShelves) { section in
-                shelfSection(
-                    section,
-                    queue: section.tracks,
-                    categoryID: section.categoryID,
-                    headerActionTitle: "查看全部",
-                    headerAction: { openCategory(section) }
-                )
-            }
+            Text("正在加载更多分类推荐…")
+                .font(LXFont.caption(12))
+                .foregroundStyle(LXPalette.textSecondary)
         }
+        .padding(.horizontal, 20)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func categoryShelfSection(_ section: HomeFeedSection) -> some View {
+        shelfSection(
+            section,
+            queue: section.tracks,
+            categoryID: section.categoryID,
+            headerActionTitle: "查看全部",
+            headerAction: { openCategory(section) }
+        )
     }
 
     // MARK: - Continue listening
@@ -1027,76 +1055,83 @@ struct HomeView: View {
 
     private static let recommendationBatchSize = 5
 
-    /// The For You pool is the daily queue minus the daily hero and the five
-    /// Today's Picks carousel tracks, so the same song cannot appear in both
-    /// places at once. Matches from listening history, favorites, and the
-    /// shared hot chart are ranked first; the rest keeps the store's daily order.
-    private var recommendationPool: [Track] {
-        let carouselKeys = Set(carouselTracks.map(\.identityKey))
-        let base = homeFeed.playbackTracks.filter { !carouselKeys.contains($0.identityKey) }
-        return HomeRecommendationRanking.ordered(
-            base,
-            history: library.history,
-            favorites: library.favorites,
-            chartRanks: homeFeed.chartRankByKey
+    /// Derives everything the For You module needs once per body evaluation:
+    /// the affinity-ordered pool, the visible batch and its rotation key, the
+    /// reason for each visible card, and the identities already shown
+    /// elsewhere on the home page. Several pool / batch / profile passes used
+    /// to run again for every card and for the personal shelf in one render.
+    private func makeRecommendationSnapshot() -> HomeRecommendationSnapshot {
+        let history = library.history
+        let favorites = library.favorites
+        let chartRanks = homeFeed.chartRankByKey
+        let profile = HomeTasteProfile(
+            history: history,
+            favorites: favorites,
+            chartRanks: chartRanks
         )
-    }
-
-    private var recommendationBatch: [Track] {
-        HomeRecommendationPlanner.batch(
-            in: recommendationPool,
+        let personalProfile = HomeTasteProfile(history: history, favorites: favorites)
+        let carouselKeys = Set(carouselTracks.map(\.identityKey))
+        let base = homeFeed.playbackTracks.filter {
+            !carouselKeys.contains($0.identityKey)
+        }
+        let pool = HomeRecommendationRanking.ordered(base, profile: profile)
+        let batch = HomeRecommendationPlanner.batch(
+            in: pool,
             startingAt: recommendationOffset,
             batchSize: Self.recommendationBatchSize,
             excluding: recommendationExcludedKey
         )
-    }
-
-    private var canRotateRecommendations: Bool {
-        let pool = recommendationPool
-        let currentKeys = Set(recommendationBatch.map(\.identityKey))
-        return HomeRecommendationPlanner.nextStart(
+        let batchKeys = Set(batch.map(\.identityKey))
+        let canRotate = HomeRecommendationPlanner.nextStart(
             in: pool,
             after: recommendationOffset,
             batchSize: Self.recommendationBatchSize,
-            currentKeys: currentKeys,
+            currentKeys: batchKeys,
             excluding: player.currentTrack?.identityKey
         ) != nil
-    }
-
-    private var recommendationBatchKey: String {
-        recommendationBatch.map(\.identityKey).joined(separator: "|")
+        let reasonsByKey = recommendationReasons(for: batch, profile: profile)
+        return HomeRecommendationSnapshot(
+            pool: pool,
+            batch: batch,
+            batchKey: batch.map(\.identityKey).joined(separator: "|"),
+            canRotate: canRotate,
+            personalProfile: personalProfile,
+            reasonsByKey: reasonsByKey,
+            spotlightKeys: carouselKeys.union(batchKeys)
+        )
     }
 
     /// Personal taste first, then the reason recorded by the store for the
     /// hot/new pools, then a reason inferred from the section the song came
     /// from. The final fallback must never be empty or misleading.
-    private func recommendationReason(for track: Track, profile: HomeTasteProfile) -> String {
-        let fallback = homeFeed.recommendationReasons[track.identityKey]
-            ?? inferredFallbackReason(for: track)
-        return profile.reason(for: track, fallback: fallback)
-    }
-
-    private func inferredFallbackReason(for track: Track) -> String {
-        for section in homeFeed.sections
-        where section.tracks.contains(where: { $0.identityKey == track.identityKey }) {
+    private func recommendationReasons(
+        for batch: [Track],
+        profile: HomeTasteProfile
+    ) -> [String: String] {
+        guard !batch.isEmpty else { return [:] }
+        var fallbackByKey = homeFeed.recommendationReasons
+        for section in homeFeed.sections {
+            let reason: String
             switch section.id {
-            case "home-feed": return "今日热门"
-            case "home-new": return "新发现"
+            case "home-feed": reason = "今日热门"
+            case "home-new": reason = "新发现"
             default: continue
             }
+            for track in section.tracks where fallbackByKey[track.identityKey] == nil {
+                fallbackByKey[track.identityKey] = reason
+            }
         }
-        return "为你精选"
+        var reasons: [String: String] = [:]
+        for track in batch {
+            let fallback = fallbackByKey[track.identityKey] ?? "为你精选"
+            reasons[track.identityKey] = profile.reason(for: track, fallback: fallback)
+        }
+        return reasons
     }
 
-    private func rotateRecommendations() {
-        let pool = recommendationPool
-        let oldBatch = HomeRecommendationPlanner.batch(
-            in: pool,
-            startingAt: recommendationOffset,
-            batchSize: Self.recommendationBatchSize,
-            excluding: recommendationExcludedKey
-        )
-        let oldKeys = Set(oldBatch.map(\.identityKey))
+    private func rotateRecommendations(_ recommendation: HomeRecommendationSnapshot) {
+        let pool = recommendation.pool
+        let oldKeys = Set(recommendation.batch.map(\.identityKey))
         let playingKey = player.currentTrack?.identityKey
         guard let nextStart = HomeRecommendationPlanner.nextStart(
             in: pool,
@@ -1136,15 +1171,13 @@ struct HomeView: View {
     }
 
     @ViewBuilder
-    private func recommendationModule(_ section: HomeFeedSection) -> some View {
-        let batch = recommendationBatch
-        let profile = HomeTasteProfile(
-            history: library.history,
-            favorites: library.favorites,
-            chartRanks: homeFeed.chartRankByKey
-        )
+    private func recommendationModule(
+        _ section: HomeFeedSection,
+        recommendation: HomeRecommendationSnapshot
+    ) -> some View {
+        let batch = recommendation.batch
         VStack(alignment: .leading, spacing: 12) {
-            recommendationHeader(section)
+            recommendationHeader(section, recommendation: recommendation)
                 .padding(.horizontal, 20)
 
             if !batch.isEmpty {
@@ -1152,7 +1185,7 @@ struct HomeView: View {
                     if let featured = batch.first {
                         recommendationFeatureCard(
                             featured,
-                            reason: recommendationReason(for: featured, profile: profile)
+                            reason: recommendation.reason(for: featured)
                         )
                     }
 
@@ -1168,14 +1201,14 @@ struct HomeView: View {
                             ForEach(compact) { track in
                                 recommendationCard(
                                     track,
-                                    reason: recommendationReason(for: track, profile: profile)
+                                    reason: recommendation.reason(for: track)
                                 )
                             }
                         }
                     }
                 }
                 .padding(.horizontal, 20)
-                .id(recommendationBatchKey)
+                .id(recommendation.batchKey)
                 .transition(.opacity)
             } else {
                 Text("今日热门已展示在上方轮播中，下拉刷新获取更多推荐")
@@ -1187,7 +1220,10 @@ struct HomeView: View {
         }
     }
 
-    private func recommendationHeader(_ section: HomeFeedSection) -> some View {
+    private func recommendationHeader(
+        _ section: HomeFeedSection,
+        recommendation: HomeRecommendationSnapshot
+    ) -> some View {
         HStack(alignment: .top, spacing: 10) {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
@@ -1210,9 +1246,9 @@ struct HomeView: View {
 
             Spacer(minLength: 8)
 
-            if canRotateRecommendations {
+            if recommendation.canRotate {
                 Button {
-                    rotateRecommendations()
+                    rotateRecommendations(recommendation)
                 } label: {
                     HStack(spacing: 4) {
                         Image(systemName: "arrow.triangle.2.circlepath")
@@ -1376,7 +1412,7 @@ struct HomeView: View {
             }
             .background {
                 RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .fill(.ultraThinMaterial)
+                    .fill(LXPalette.card.opacity(0.72))
                     .overlay {
                         RoundedRectangle(cornerRadius: 20, style: .continuous)
                             .fill(LXPalette.card.opacity(0.30))
@@ -1486,12 +1522,7 @@ struct HomeView: View {
                 app.openLibrary(.recent)
             }
 
-            quickLink(
-                title: "下载",
-                count: downloads.items.count,
-                icon: "arrow.down.circle.fill",
-                tint: Color(hex: "#38BDF8")
-            ) {
+            HomeDownloadQuickLink {
                 app.openLibrary(.downloads)
             }
         }
@@ -1504,44 +1535,13 @@ struct HomeView: View {
         tint: Color,
         action: @escaping () -> Void
     ) -> some View {
-        Button {
-            Haptic.light()
-            action()
-        } label: {
-            HStack(spacing: 8) {
-                Image(systemName: icon)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(tint)
-                    .frame(width: 30, height: 30)
-                    .background(Circle().fill(tint.opacity(0.14)))
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(AppLocalization.string(title))
-                        .font(LXFont.caption(11, weight: .semibold))
-                        .foregroundStyle(LXPalette.textPrimary)
-                        .lineLimit(1)
-                    Text("\(count) 首")
-                        .font(LXFont.caption(10))
-                        .foregroundStyle(LXPalette.textTertiary)
-                        .monospacedDigit()
-                        .lineLimit(1)
-                }
-
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 10)
-            .frame(height: 58)
-            .frame(maxWidth: .infinity)
-            .background {
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(.ultraThinMaterial)
-            }
-            .overlay {
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.16), lineWidth: 0.8)
-            }
-        }
-        .buttonStyle(PressableButtonStyle(scale: 0.97))
+        HomeQuickLinkButton(
+            title: title,
+            count: count,
+            icon: icon,
+            tint: tint,
+            action: action
+        )
     }
 
     // MARK: - Recent shelf
@@ -1556,7 +1556,7 @@ struct HomeView: View {
             .padding(.horizontal, 20)
 
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .top, spacing: 14) {
+                LazyHStack(alignment: .top, spacing: 14) {
                     ForEach(recentShelfTracks) { track in
                         Button {
                             Haptic.light()
@@ -1570,6 +1570,7 @@ struct HomeView: View {
                 .padding(.horizontal, 20)
                 .padding(.vertical, 4)
             }
+            .clipped()
         }
     }
 
@@ -1716,6 +1717,25 @@ private struct RecommendationReasonTag: View {
     }
 }
 
+/// One render's worth of For You / personal-shelf inputs. Built once in
+/// `HomeView.body` so the pool, batch, reasons and "already shown" key set are
+/// not recomputed by each card, the header button and the personal shelf.
+private struct HomeRecommendationSnapshot {
+    let pool: [Track]
+    let batch: [Track]
+    let batchKey: String
+    let canRotate: Bool
+    /// Taste profile for the personal shelf, without the chart-only boost.
+    let personalProfile: HomeTasteProfile
+    let reasonsByKey: [String: String]
+    /// Identities already shown in the carousel or the current For You batch.
+    let spotlightKeys: Set<String>
+
+    func reason(for track: Track) -> String {
+        reasonsByKey[track.identityKey] ?? "为你精选"
+    }
+}
+
 /// Local taste signals derived from listening history, favorites, and the
 /// shared hot chart. Only identity keys, chart ranks, and normalized artist
 /// names are kept, so scoring stays cheap and deterministic for every render.
@@ -1788,15 +1808,8 @@ private struct HomeTasteProfile {
 private enum HomeRecommendationRanking {
     static func ordered(
         _ tracks: [Track],
-        history: [Track],
-        favorites: [Track],
-        chartRanks: [String: Int] = [:]
+        profile: HomeTasteProfile
     ) -> [Track] {
-        let profile = HomeTasteProfile(
-            history: history,
-            favorites: favorites,
-            chartRanks: chartRanks
-        )
         guard !profile.isEmpty else { return tracks }
         return tracks.enumerated().sorted { lhs, rhs in
             let left = profile.affinity(for: lhs.element)
@@ -1882,6 +1895,74 @@ private enum HomeRecommendationPlanner {
             }
         }
         return nil
+    }
+}
+
+/// Shared quick-link chip. Kept as its own view so the download chip can be
+/// the only place that observes `DownloadManager` and its transfer progress.
+private struct HomeQuickLinkButton: View {
+    let title: String
+    let count: Int
+    let icon: String
+    let tint: Color
+    let action: () -> Void
+
+    var body: some View {
+        Button {
+            Haptic.light()
+            action()
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: icon)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(tint)
+                    .frame(width: 30, height: 30)
+                    .background(Circle().fill(tint.opacity(0.14)))
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(AppLocalization.string(title))
+                        .font(LXFont.caption(11, weight: .semibold))
+                        .foregroundStyle(LXPalette.textPrimary)
+                        .lineLimit(1)
+                    Text("\(count) 首")
+                        .font(LXFont.caption(10))
+                        .foregroundStyle(LXPalette.textTertiary)
+                        .monospacedDigit()
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 58)
+            .frame(maxWidth: .infinity)
+            .background {
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .fill(LXPalette.card.opacity(0.72))
+            }
+            .overlay {
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.16), lineWidth: 0.8)
+            }
+        }
+        .buttonStyle(PressableButtonStyle(scale: 0.97))
+    }
+}
+
+/// Observes only the download count so transfer progress ticks no longer
+/// invalidate the whole Home screen. This leaf re-renders on its own.
+private struct HomeDownloadQuickLink: View {
+    @EnvironmentObject private var downloads: DownloadManager
+    let action: () -> Void
+
+    var body: some View {
+        HomeQuickLinkButton(
+            title: "下载",
+            count: downloads.items.count,
+            icon: "arrow.down.circle.fill",
+            tint: Color(hex: "#38BDF8"),
+            action: action
+        )
     }
 }
 

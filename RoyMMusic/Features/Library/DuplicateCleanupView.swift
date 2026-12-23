@@ -23,7 +23,7 @@ struct DuplicateCleanupView: View {
                 AuroraBackground()
 
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
+                    LazyVStack(alignment: .leading, spacing: 16) {
                         introCard
 
                         if let report {
@@ -48,7 +48,7 @@ struct DuplicateCleanupView: View {
                                     .foregroundStyle(LXPalette.textTertiary)
                             }
 
-                            VStack(spacing: 0) {
+                            LazyVStack(spacing: 0) {
                                 ForEach(Array(groups.enumerated()), id: \.element.id) { index, group in
                                     groupRow(group)
                                     if index < groups.count - 1 {

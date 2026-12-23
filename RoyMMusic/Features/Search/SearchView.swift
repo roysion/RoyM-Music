@@ -19,6 +19,12 @@ struct SearchView: View {
     @State private var failures: [SourceFailure] = []
     @State private var isSearching = false
     @State private var didSearch = false
+    /// Bumped whenever `results` is replaced, so the filtering/grouping cache
+    /// below only rebuilds when the result set actually changes. Typing in the
+    /// search field changes only `query`, which must not re-filter or re-group
+    /// every already-fetched result on each keystroke.
+    @State private var resultsVersion = 0
+    @State private var resultCache = SearchResultDerivationCache()
     @State private var elapsed: TimeInterval = 0
     @State private var searchedSourceCount = 0
     @State private var searchTask: Task<Void, Never>?
@@ -78,6 +84,9 @@ struct SearchView: View {
             }
             .onChange(of: registry.homeSourceSignature) { _, _ in
                 guard !query.lxTrimmed.isEmpty else { return }
+                // Source display names feed the source grouping; drop the
+                // derived cache while the refreshed search is scheduled.
+                resultsVersion &+= 1
                 scheduleSearch(query, debounce: 0.25)
             }
             .alert("保存当前筛选", isPresented: $showSaveFilter) {
@@ -155,7 +164,7 @@ struct SearchView: View {
     }
 
     private var discoveryContent: some View {
-        VStack(alignment: .leading, spacing: 24) {
+        LazyVStack(alignment: .leading, spacing: 24) {
             if !search.recentQueries.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack {
@@ -187,7 +196,7 @@ struct SearchView: View {
                                 .foregroundStyle(LXPalette.textSecondary)
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 8)
-                                .background(Capsule().fill(.ultraThinMaterial))
+                                .background(Capsule().fill(LXPalette.card.opacity(0.72)))
                                 .overlay(Capsule().strokeBorder(Color.white.opacity(0.15), lineWidth: 0.8))
                             }
                             .buttonStyle(PressableButtonStyle(scale: 0.96))
@@ -235,7 +244,7 @@ struct SearchView: View {
                                 .foregroundStyle(LXPalette.textSecondary)
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 8)
-                                .background(Capsule().fill(.ultraThinMaterial))
+                                .background(Capsule().fill(LXPalette.card.opacity(0.72)))
                                 .overlay(Capsule().strokeBorder(Color.white.opacity(0.15), lineWidth: 0.8))
                             }
                             .buttonStyle(PressableButtonStyle(scale: 0.96))
@@ -272,7 +281,7 @@ struct SearchView: View {
                                 .foregroundStyle(LXPalette.textPrimary)
                                 .padding(.horizontal, 14)
                                 .padding(.vertical, 9)
-                                .background(Capsule().fill(.ultraThinMaterial))
+                                .background(Capsule().fill(LXPalette.card.opacity(0.72)))
                                 .overlay(Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.8))
                         }
                         .buttonStyle(PressableButtonStyle(scale: 0.96))
@@ -392,7 +401,7 @@ struct SearchView: View {
 
     private var resultsContent: some View {
         let visible = filteredResults
-        return VStack(alignment: .leading, spacing: 16) {
+        return LazyVStack(alignment: .leading, spacing: 16) {
             resultsSummary
 
             if !results.isEmpty {
@@ -418,7 +427,7 @@ struct SearchView: View {
                     .frame(maxWidth: .infinity, alignment: .center)
                     .padding(.top, 2)
             } else {
-                VStack(spacing: 0) {
+                LazyVStack(spacing: 0) {
                     ForEach(Array(visible.enumerated()), id: \.element.id) { index, track in
                         TrackRow(track: track, context: visible)
                         if index < visible.count - 1 {
@@ -444,92 +453,29 @@ struct SearchView: View {
     }
 
     private var filteredResults: [Track] {
-        filter.isActive ? results.filter { filter.matches($0) } : results
+        derivation.filtered
     }
 
     private var groupedResults: [SearchResultGroup] {
-        guard grouping != .none else { return [] }
-        let visible = filteredResults
-        var order: [String] = []
-        var buckets: [String: [Track]] = [:]
-
-        for track in visible {
-            let key: String
-            switch grouping {
-            case .none:
-                return []
-            case .artist:
-                let artist = track.artist.lxTrimmed
-                key = "artist::" + (artist.isEmpty ? "未知歌手" : artist.lxFolded)
-            case .album:
-                key = "album::" + track.displayAlbum.lxFolded
-            case .source:
-                key = "source::" + sourceGroupTitle(for: track).lxFolded
-            }
-            if buckets[key] == nil {
-                order.append(key)
-                buckets[key] = []
-            }
-            buckets[key]?.append(track)
-        }
-
-        return order.compactMap { key in
-            guard let tracks = buckets[key], let first = tracks.first else { return nil }
-            switch grouping {
-            case .none:
-                return nil
-            case .artist:
-                let title = first.artist.lxTrimmed.isEmpty
-                    ? String(localized: "未知歌手")
-                    : first.artist.lxTrimmed
-                return SearchResultGroup(
-                    id: key,
-                    title: title,
-                    subtitle: String(localized: "\(tracks.count) 首歌曲"),
-                    tracks: tracks
-                )
-            case .album:
-                let artist = first.artist.lxTrimmed.isEmpty
-                    ? String(localized: "未知歌手")
-                    : first.artist.lxTrimmed
-                return SearchResultGroup(
-                    id: key,
-                    title: first.displayAlbum,
-                    subtitle: String(localized: "\(artist) · \(tracks.count) 首歌曲"),
-                    tracks: tracks
-                )
-            case .source:
-                return SearchResultGroup(
-                    id: key,
-                    title: sourceGroupTitle(for: first),
-                    subtitle: String(localized: "\(tracks.count) 首歌曲"),
-                    tracks: tracks
-                )
-            }
-        }
+        derivation.groups
     }
 
-    private func sourceGroupTitle(for track: Track) -> String {
-        switch track.kind {
-        case .demo:
-            return String(localized: "内置示例音源")
-        case .local:
-            return String(localized: "本地音乐")
-        case .downloaded:
-            return String(localized: "已下载")
-        case .remote:
-            if let sourceID = track.sourceID, !sourceID.isEmpty {
-                return registry.displayName(for: sourceID)
-            }
-            if let sourceID = track.searchableSourceIDs.first {
-                return registry.displayName(for: sourceID)
-            }
-            return String(localized: "未知音源")
-        }
+    /// Filtering, grouping and the source menu options are all derived from the
+    /// same inputs. Resolve them through a cache keyed by the result version and
+    /// the active filter/grouping so unrelated view updates (typing, toasts,
+    /// playback state, saved-filter changes) reuse the previous arrays.
+    private var derivation: SearchResultDerivation {
+        resultCache.resolve(
+            version: resultsVersion,
+            results: results,
+            filter: filter,
+            grouping: grouping,
+            sourceName: { registry.displayName(for: $0) }
+        )
     }
 
     private var groupedResultList: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        LazyVStack(alignment: .leading, spacing: 14) {
             ForEach(groupedResults) { group in
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(alignment: .center, spacing: 8) {
@@ -553,7 +499,7 @@ struct SearchView: View {
                                 .font(.system(size: 11, weight: .bold))
                                 .foregroundStyle(settings.settings.accent.primary)
                                 .frame(width: 32, height: 32)
-                                .background(Circle().fill(.ultraThinMaterial))
+                                .background(Circle().fill(LXPalette.card.opacity(0.72)))
                                 .overlay(Circle().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.8))
                         }
                         .buttonStyle(.plain)
@@ -561,7 +507,7 @@ struct SearchView: View {
                     }
                     .padding(.horizontal, 6)
 
-                    VStack(spacing: 0) {
+                    LazyVStack(spacing: 0) {
                         ForEach(Array(group.tracks.enumerated()), id: \.element.id) { index, track in
                             TrackRow(track: track, context: group.tracks)
                             if index < group.tracks.count - 1 {
@@ -580,14 +526,7 @@ struct SearchView: View {
     }
 
     private var availableSourceIDs: [String] {
-        var seen = Set<String>()
-        var ids: [String] = []
-        for track in results {
-            for sourceID in track.searchableSourceIDs where seen.insert(sourceID).inserted {
-                ids.append(sourceID)
-            }
-        }
-        return ids
+        derivation.sourceIDs
     }
 
     /// Filters are applied locally to the result set already in memory; changing
@@ -709,7 +648,7 @@ struct SearchView: View {
                         .foregroundStyle(LXPalette.textSecondary)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
-                        .background(Capsule().fill(.ultraThinMaterial))
+                        .background(Capsule().fill(LXPalette.card.opacity(0.72)))
                         .overlay(Capsule().strokeBorder(Color.white.opacity(0.15), lineWidth: 0.8))
                     }
                     .buttonStyle(PressableButtonStyle(scale: 0.96))
@@ -733,7 +672,7 @@ struct SearchView: View {
                         .foregroundStyle(LXPalette.textSecondary)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
-                        .background(Capsule().fill(.ultraThinMaterial))
+                        .background(Capsule().fill(LXPalette.card.opacity(0.72)))
                         .overlay(Capsule().strokeBorder(Color.white.opacity(0.15), lineWidth: 0.8))
                     }
                     .buttonStyle(PressableButtonStyle(scale: 0.96))
@@ -761,7 +700,7 @@ struct SearchView: View {
         .padding(.vertical, 8)
         .background {
             Capsule()
-                .fill(.ultraThinMaterial)
+                .fill(LXPalette.card.opacity(0.72))
                 .overlay {
                     Capsule().fill(
                         active
@@ -825,7 +764,7 @@ struct SearchView: View {
                         .foregroundStyle(LXPalette.textPrimary)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
-                        .background(Capsule().fill(.ultraThinMaterial))
+                        .background(Capsule().fill(LXPalette.card.opacity(0.72)))
                         .overlay(Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.8))
                 }
                 .buttonStyle(.plain)
@@ -869,7 +808,7 @@ struct SearchView: View {
             .buttonStyle(.plain)
 
             if isFailuresExpanded {
-                VStack(alignment: .leading, spacing: 9) {
+                LazyVStack(alignment: .leading, spacing: 9) {
                     ForEach(failures) { failure in
                         VStack(alignment: .leading, spacing: 2) {
                             Text(failure.sourceName)
@@ -983,6 +922,7 @@ struct SearchView: View {
             isSearching = false
             didSearch = false
             results = []
+            resultsVersion &+= 1
             failures = []
             elapsed = 0
             searchedSourceCount = 0
@@ -1008,6 +948,7 @@ struct SearchView: View {
 
             guard !Task.isCancelled, searchToken == token, query.lxTrimmed == trimmed else { return }
             results = outcome.tracks
+            resultsVersion &+= 1
             failures = outcome.failures
             elapsed = outcome.elapsed
             searchedSourceCount = outcome.onlineSourceCount
@@ -1058,6 +999,161 @@ private struct SearchResultGroup: Identifiable {
     let tracks: [Track]
 }
 
+private struct SearchResultDerivation {
+    let filtered: [Track]
+    let groups: [SearchResultGroup]
+    let sourceIDs: [String]
+}
+
+private struct SearchResultCacheKey: Equatable {
+    let version: Int
+    let filter: SearchFilter
+    let grouping: SearchGrouping
+}
+
+/// Memoizes the pure filter/group/source derivation. The cache is intentionally
+/// not an `ObservableObject`: resolving it only mutates view-local memo state
+/// and never publishes an update of its own.
+private final class SearchResultDerivationCache {
+    private var key: SearchResultCacheKey?
+    private var cached = SearchResultDerivation(filtered: [], groups: [], sourceIDs: [])
+
+    func resolve(
+        version: Int,
+        results: [Track],
+        filter: SearchFilter,
+        grouping: SearchGrouping,
+        sourceName: (String) -> String
+    ) -> SearchResultDerivation {
+        let newKey = SearchResultCacheKey(
+            version: version,
+            filter: filter,
+            grouping: grouping
+        )
+        if key == newKey { return cached }
+
+        let value = Self.derive(
+            results: results,
+            filter: filter,
+            grouping: grouping,
+            sourceName: sourceName
+        )
+        key = newKey
+        cached = value
+        return value
+    }
+
+    private static func derive(
+        results: [Track],
+        filter: SearchFilter,
+        grouping: SearchGrouping,
+        sourceName: (String) -> String
+    ) -> SearchResultDerivation {
+        let filtered = filter.isActive ? results.filter { filter.matches($0) } : results
+
+        var sourceIDs: [String] = []
+        var seen = Set<String>()
+        for track in results {
+            for sourceID in track.searchableSourceIDs where seen.insert(sourceID).inserted {
+                sourceIDs.append(sourceID)
+            }
+        }
+
+        guard grouping != .none else {
+            return SearchResultDerivation(
+                filtered: filtered,
+                groups: [],
+                sourceIDs: sourceIDs
+            )
+        }
+
+        var order: [String] = []
+        var buckets: [String: [Track]] = [:]
+        for track in filtered {
+            let key: String
+            switch grouping {
+            case .none:
+                continue
+            case .artist:
+                let artist = track.artist.lxTrimmed
+                key = "artist::" + (artist.isEmpty ? "未知歌手" : artist.lxFolded)
+            case .album:
+                key = "album::" + track.displayAlbum.lxFolded
+            case .source:
+                key = "source::" + sourceGroupTitle(for: track, sourceName: sourceName).lxFolded
+            }
+            if buckets[key] == nil {
+                order.append(key)
+                buckets[key] = []
+            }
+            buckets[key]?.append(track)
+        }
+
+        let groups: [SearchResultGroup] = order.compactMap { key in
+            guard let tracks = buckets[key], let first = tracks.first else { return nil }
+            switch grouping {
+            case .none:
+                return nil
+            case .artist:
+                let title = first.artist.lxTrimmed.isEmpty
+                    ? String(localized: "未知歌手")
+                    : first.artist.lxTrimmed
+                return SearchResultGroup(
+                    id: key,
+                    title: title,
+                    subtitle: String(localized: "\(tracks.count) 首歌曲"),
+                    tracks: tracks
+                )
+            case .album:
+                let artist = first.artist.lxTrimmed.isEmpty
+                    ? String(localized: "未知歌手")
+                    : first.artist.lxTrimmed
+                return SearchResultGroup(
+                    id: key,
+                    title: first.displayAlbum,
+                    subtitle: String(localized: "\(artist) · \(tracks.count) 首歌曲"),
+                    tracks: tracks
+                )
+            case .source:
+                return SearchResultGroup(
+                    id: key,
+                    title: sourceGroupTitle(for: first, sourceName: sourceName),
+                    subtitle: String(localized: "\(tracks.count) 首歌曲"),
+                    tracks: tracks
+                )
+            }
+        }
+
+        return SearchResultDerivation(
+            filtered: filtered,
+            groups: groups,
+            sourceIDs: sourceIDs
+        )
+    }
+
+    private static func sourceGroupTitle(
+        for track: Track,
+        sourceName: (String) -> String
+    ) -> String {
+        switch track.kind {
+        case .demo:
+            return String(localized: "内置示例音源")
+        case .local:
+            return String(localized: "本地音乐")
+        case .downloaded:
+            return String(localized: "已下载")
+        case .remote:
+            if let sourceID = track.sourceID, !sourceID.isEmpty {
+                return sourceName(sourceID)
+            }
+            if let sourceID = track.searchableSourceIDs.first {
+                return sourceName(sourceID)
+            }
+            return String(localized: "未知音源")
+        }
+    }
+}
+
 private struct SavedSearchFiltersView: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var search: SearchService
@@ -1086,7 +1182,7 @@ private struct SavedSearchFiltersView: View {
                         .padding(.top, 60)
                         .padding(.horizontal, 20)
                     } else {
-                        VStack(alignment: .leading, spacing: 12) {
+                        LazyVStack(alignment: .leading, spacing: 12) {
                             ForEach(search.savedFilters) { saved in
                                 savedRow(saved)
                             }

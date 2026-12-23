@@ -22088,6 +22088,182 @@
           }
         }
       }
+    },
+    "更新配置并重新初始化": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update Configuration and Reinitialize"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更新配置並重新初始化"
+          }
+        }
+      }
+    },
+    "重新获取远程配置": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refetch Remote Configuration"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新取得遠端配置"
+          }
+        }
+      }
+    },
+    "正在更新配置…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Updating configuration…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在更新配置…"
+          }
+        }
+      }
+    },
+    "更新配置失败：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to update configuration: %@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更新配置失敗：%@"
+          }
+        }
+      }
+    },
+    "已更新 JS 音源「%@」v%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Updated JS source “%@” v%@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已更新 JS 音源「%@」v%@"
+          }
+        }
+      }
+    },
+    "未找到该 JS 音源": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "JS source not found"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "找不到該 JS 音源"
+          }
+        }
+      }
+    },
+    "该 JS 音源没有可用的远程链接，无法重新获取配置": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This JS source has no usable remote URL, so its configuration cannot be fetched again."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "該 JS 音源沒有可用的遠端連結，無法重新取得配置"
+          }
+        }
+      }
+    },
+    "该 JS 音源正在更新或初始化，请稍候": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This JS source is being updated or initialized. Please wait."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "該 JS 音源正在更新或初始化，請稍候"
+          }
+        }
+      }
+    },
+    "已存在同名 JS 音源「%@」，无法更新": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A JS source named “%@” already exists, so this one cannot be updated."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已存在同名 JS 音源「%@」，無法更新"
+          }
+        }
+      }
+    },
+    "远程配置": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remote configuration"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "遠端配置"
+          }
+        }
+      }
+    },
+    "本地脚本": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local script"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本地指令碼"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

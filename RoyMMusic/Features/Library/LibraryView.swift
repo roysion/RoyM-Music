@@ -4,20 +4,13 @@ import UniformTypeIdentifiers
 
 struct LibraryView: View {
     @EnvironmentObject private var app: AppModel
-    @EnvironmentObject private var settings: SettingsStore
-    @EnvironmentObject private var player: PlaybackController
-    @EnvironmentObject private var registry: SourceRegistry
     @EnvironmentObject private var library: LibraryStore
-    @EnvironmentObject private var downloads: DownloadManager
 
     @State private var showNewPlaylist = false
     @State private var newPlaylistName = ""
     @State private var pendingDeletion: Playlist?
     @State private var showClearHistory = false
-    @State private var showClearDownloads = false
     @State private var showImporter = false
-    @State private var isImportingFiles = false
-    @State private var transferReport: PlaylistTransferReport?
     @State private var showWeeklyReport = false
     @State private var showBatchDownload = false
     @State private var showDuplicateCleanup = false
@@ -109,29 +102,6 @@ struct LibraryView: View {
             } message: {
                 Text("只会清空「最近播放」列表，不影响收藏与歌单。")
             }
-            .confirmationDialog(
-                "清空全部下载？",
-                isPresented: $showClearDownloads,
-                titleVisibility: .visible
-            ) {
-                Button("清空", role: .destructive) {
-                    downloads.clearAllDownloads()
-                    app.showToast(String(localized: "已清空全部下载"), icon: "trash")
-                }
-                Button("取消", role: .cancel) {}
-            } message: {
-                Text("将删除所有离线音频文件、停止进行中的下载并清除续传数据；歌单和收藏不受影响。")
-            }
-            .fileImporter(
-                isPresented: $showImporter,
-                allowedContentTypes: importableTypes,
-                allowsMultipleSelection: true
-            ) { result in
-                handleImportSelection(result)
-            }
-            .sheet(item: $transferReport) { report in
-                TransferReportView(report: report)
-            }
             .sheet(isPresented: $showWeeklyReport) {
                 NavigationStack {
                     ZStack {
@@ -147,9 +117,7 @@ struct LibraryView: View {
                 DuplicateCleanupView()
             }
             .overlay {
-                if isImportingFiles {
-                    importingOverlay
-                }
+                LibraryImportCoordinator(isPresented: $showImporter)
             }
         }
     }
@@ -162,7 +130,7 @@ struct LibraryView: View {
                 Text("音乐库")
                     .font(LXFont.display(30))
                     .foregroundStyle(LXPalette.textPrimary)
-                Text(headerSubtitle)
+                LibraryHeaderSubtitle(tab: app.libraryTab)
                     .font(LXFont.caption(12))
                     .foregroundStyle(LXPalette.textSecondary)
                     .lineLimit(1)
@@ -212,43 +180,12 @@ struct LibraryView: View {
         }
     }
 
-    private var headerSubtitle: String {
-        switch app.libraryTab {
-        case .playlists:
-            return String(
-                localized: "\(library.playlists.count) 个歌单 · \(library.localTracks.count) 首本地音乐"
-            )
-        case .favorites:
-            return String(localized: "\(library.favorites.count) 首喜欢的歌曲")
-        case .recent:
-            return String(localized: "\(library.history.count) 条播放记录")
-        case .downloads:
-            var summary = String(
-                localized: "\(downloads.items.count) 首 · \(downloads.totalBytes.lxByteCount)"
-            )
-            if !downloads.transfers.isEmpty {
-                summary += String(localized: " · \(downloads.transfers.count) 个任务")
-            }
-            return summary
-        }
-    }
-
-    private var totalStorageBytes: Int64 {
-        let localBytes = library.localTracks.reduce(Int64(0)) { total, track in
-            guard let resource = track.resource, !resource.isEmpty else { return total }
-            return total + StorageMaintenance.fileSize(
-                at: DiskStore.localMusicDirectory.appendingPathComponent(resource)
-            )
-        }
-        return downloads.totalBytes + localBytes
-    }
-
     private func headerIcon(_ systemName: String) -> some View {
         Image(systemName: systemName)
             .font(.system(size: 16, weight: .semibold))
             .foregroundStyle(LXPalette.textPrimary)
             .frame(width: 40, height: 40)
-            .background(Circle().fill(.ultraThinMaterial))
+            .background(Circle().fill(LXPalette.card.opacity(0.72)))
             .overlay(Circle().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.8))
     }
 
@@ -264,12 +201,12 @@ struct LibraryView: View {
         case .recent:
             recentContent
         case .downloads:
-            downloadsContent
+            LibraryDownloadsTab()
         }
     }
 
     private var playlistsContent: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        LazyVStack(alignment: .leading, spacing: 18) {
             NavigationLink {
                 LocalMusicView()
             } label: {
@@ -293,29 +230,7 @@ struct LibraryView: View {
             }
             .buttonStyle(PressableButtonStyle(scale: 0.99))
 
-            NavigationLink {
-                StorageManagementView()
-            } label: {
-                HStack(spacing: 14) {
-                    SourceIcon(symbol: "internaldrive.fill", tint: Color(hex: "#A78BFA"), size: 44)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("存储管理")
-                            .font(LXFont.body(15, weight: .semibold))
-                            .foregroundStyle(LXPalette.textPrimary)
-                        Text("\(downloads.items.count + library.localTracks.count) 个文件 · \(totalStorageBytes.lxByteCount)")
-                            .font(LXFont.caption(12))
-                            .foregroundStyle(LXPalette.textSecondary)
-                    }
-                    Spacer(minLength: 4)
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(LXPalette.textTertiary)
-                }
-                .padding(16)
-                .lxGlass(radius: 24)
-            }
-            .buttonStyle(PressableButtonStyle(scale: 0.99))
-            .accessibilityLabel("存储管理，共 \(downloads.items.count + library.localTracks.count) 个文件")
+            LibraryStorageSummaryCard()
 
             if library.playlists.isEmpty {
                 EmptyStateView(
@@ -358,7 +273,7 @@ struct LibraryView: View {
                     action: { app.selectedTab = .search }
                 )
             } else {
-                VStack(alignment: .leading, spacing: 14) {
+                LazyVStack(alignment: .leading, spacing: 14) {
                     HStack(alignment: .center, spacing: 10) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("\(library.favorites.count) 首喜欢的歌曲")
@@ -380,7 +295,7 @@ struct LibraryView: View {
                                 .foregroundStyle(LXPalette.textPrimary)
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 8)
-                                .background(Capsule().fill(.ultraThinMaterial))
+                                .background(Capsule().fill(LXPalette.card.opacity(0.72)))
                                 .overlay(Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.8))
                         }
                         .buttonStyle(.plain)
@@ -401,7 +316,7 @@ struct LibraryView: View {
                     message: "你播放过的歌曲会出现在这里，方便随时接着听。"
                 )
             } else {
-                VStack(alignment: .leading, spacing: 14) {
+                LazyVStack(alignment: .leading, spacing: 14) {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("按最近播放排序")
@@ -426,8 +341,149 @@ struct LibraryView: View {
         }
     }
 
-    private var downloadsContent: some View {
-        Group {
+    private func trackList(_ tracks: [Track]) -> some View {
+        LazyVStack(spacing: 0) {
+            ForEach(Array(tracks.enumerated()), id: \.element.id) { index, track in
+                TrackRow(track: track, context: tracks)
+                if index < tracks.count - 1 {
+                    Divider()
+                        .overlay(LXPalette.divider)
+                        .padding(.leading, 64)
+                }
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .lxGlass(radius: 26)
+    }
+
+    private func createPlaylist() {
+        guard let playlist = library.createPlaylist(named: newPlaylistName) else {
+            app.showToast(String(localized: "请输入歌单名称"), icon: "exclamationmark.triangle.fill")
+            return
+        }
+        Haptic.success()
+        app.showToast(
+            String(localized: "已创建歌单「\(playlist.name)」"),
+            icon: "music.note.list"
+        )
+        newPlaylistName = ""
+    }
+}
+
+/// Header subtitle split out so the library root does not observe
+/// `DownloadManager`, whose progress updates fire many times per second.
+private struct LibraryHeaderSubtitle: View {
+    @EnvironmentObject private var library: LibraryStore
+    @EnvironmentObject private var downloads: DownloadManager
+
+    let tab: LibraryTab
+
+    var body: some View {
+        Text(subtitle)
+            .font(LXFont.caption(12))
+            .foregroundStyle(LXPalette.textSecondary)
+            .lineLimit(1)
+    }
+
+    private var subtitle: String {
+        switch tab {
+        case .playlists:
+            return String(
+                localized: "\(library.playlists.count) 个歌单 · \(library.localTracks.count) 首本地音乐"
+            )
+        case .favorites:
+            return String(localized: "\(library.favorites.count) 首喜欢的歌曲")
+        case .recent:
+            return String(localized: "\(library.history.count) 条播放记录")
+        case .downloads:
+            var summary = String(
+                localized: "\(downloads.items.count) 首 · \(downloads.totalBytes.lxByteCount)"
+            )
+            if !downloads.transfers.isEmpty {
+                summary += String(localized: " · \(downloads.transfers.count) 个任务")
+            }
+            return summary
+        }
+    }
+}
+
+/// Storage entry card. File sizes for local tracks are computed off the main
+/// actor and only re-read when the local track list changes, instead of being
+/// recomputed synchronously on every body evaluation.
+private struct LibraryStorageSummaryCard: View {
+    @EnvironmentObject private var library: LibraryStore
+    @EnvironmentObject private var downloads: DownloadManager
+
+    @State private var localBytes: Int64 = 0
+
+    private var localResources: [String] {
+        library.localTracks.compactMap { track in
+            guard let resource = track.resource, !resource.isEmpty else { return nil }
+            return resource
+        }
+    }
+
+    var body: some View {
+        NavigationLink {
+            StorageManagementView()
+        } label: {
+            HStack(spacing: 14) {
+                SourceIcon(symbol: "internaldrive.fill", tint: Color(hex: "#A78BFA"), size: 44)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("存储管理")
+                        .font(LXFont.body(15, weight: .semibold))
+                        .foregroundStyle(LXPalette.textPrimary)
+                    Text(
+                        "\(downloads.items.count + library.localTracks.count) 个文件 · \((downloads.totalBytes + localBytes).lxByteCount)"
+                    )
+                        .font(LXFont.caption(12))
+                        .foregroundStyle(LXPalette.textSecondary)
+                }
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(LXPalette.textTertiary)
+            }
+            .padding(16)
+            .lxGlass(radius: 24)
+        }
+        .buttonStyle(PressableButtonStyle(scale: 0.99))
+        .accessibilityLabel(
+            "存储管理，共 \(downloads.items.count + library.localTracks.count) 个文件"
+        )
+        .task(id: localResources) {
+            await refreshLocalBytes(localResources)
+        }
+    }
+
+    @MainActor
+    private func refreshLocalBytes(_ resources: [String]) async {
+        let directory = DiskStore.localMusicDirectory
+        let bytes = await Task.detached(priority: .utility) {
+            resources.reduce(Int64(0)) { total, resource in
+                total + StorageMaintenance.fileSize(
+                    at: directory.appendingPathComponent(resource)
+                )
+            }
+        }.value
+        guard !Task.isCancelled else { return }
+        localBytes = bytes
+    }
+}
+
+/// Downloads tab. Isolated from `LibraryView` so progress publications only
+/// invalidate the downloads UI, not the playlists/favorites/recent tabs.
+private struct LibraryDownloadsTab: View {
+    @EnvironmentObject private var app: AppModel
+    @EnvironmentObject private var settings: SettingsStore
+    @EnvironmentObject private var downloads: DownloadManager
+
+    @State private var showClearDownloads = false
+
+    var body: some View {
+        let context = downloads.items.map(\.track)
+        return Group {
             if downloads.items.isEmpty && downloads.transfers.isEmpty {
                 EmptyStateView(
                     icon: "arrow.down.circle",
@@ -437,13 +493,13 @@ struct LibraryView: View {
                     action: { app.selectedTab = .search }
                 )
             } else {
-                VStack(alignment: .leading, spacing: 18) {
+                LazyVStack(alignment: .leading, spacing: 18) {
                     if !downloads.transfers.isEmpty {
                         transferSection
                     }
 
                     if !downloads.items.isEmpty {
-                        VStack(alignment: .leading, spacing: 14) {
+                        LazyVStack(alignment: .leading, spacing: 14) {
                             HStack {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text("\(downloads.items.count) 首离线歌曲")
@@ -462,12 +518,9 @@ struct LibraryView: View {
                                 .buttonStyle(.plain)
                             }
 
-                            VStack(spacing: 0) {
+                            LazyVStack(spacing: 0) {
                                 ForEach(Array(downloads.items.enumerated()), id: \.element.id) { index, item in
-                                    DownloadedRow(
-                                        item: item,
-                                        context: downloads.items.map { $0.track }
-                                    )
+                                    DownloadedRow(item: item, context: context)
                                     if index < downloads.items.count - 1 {
                                         Divider()
                                             .overlay(LXPalette.divider)
@@ -483,10 +536,23 @@ struct LibraryView: View {
                 }
             }
         }
+        .confirmationDialog(
+            "清空全部下载？",
+            isPresented: $showClearDownloads,
+            titleVisibility: .visible
+        ) {
+            Button("清空", role: .destructive) {
+                downloads.clearAllDownloads()
+                app.showToast(String(localized: "已清空全部下载"), icon: "trash")
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("将删除所有离线音频文件、停止进行中的下载并清除续传数据；歌单和收藏不受影响。")
+        }
     }
 
     private var transferSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        LazyVStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .center) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("下载队列")
@@ -537,7 +603,7 @@ struct LibraryView: View {
                 }
             }
 
-            VStack(spacing: 0) {
+            LazyVStack(spacing: 0) {
                 ForEach(Array(downloads.transfers.enumerated()), id: \.element.id) { index, transfer in
                     DownloadTransferRow(transfer: transfer)
                     if index < downloads.transfers.count - 1 {
@@ -552,24 +618,42 @@ struct LibraryView: View {
             .lxGlass(radius: 26)
         }
     }
+}
 
-    private func trackList(_ tracks: [Track]) -> some View {
-        VStack(spacing: 0) {
-            ForEach(Array(tracks.enumerated()), id: \.element.id) { index, track in
-                TrackRow(track: track, context: tracks)
-                if index < tracks.count - 1 {
-                    Divider()
-                        .overlay(LXPalette.divider)
-                        .padding(.leading, 64)
-                }
+/// Owns the playlist importer so `LibraryView` itself does not observe
+/// `DownloadManager` (needed to resolve already-downloaded M3U entries).
+private struct LibraryImportCoordinator: View {
+    @EnvironmentObject private var app: AppModel
+    @EnvironmentObject private var registry: SourceRegistry
+    @EnvironmentObject private var library: LibraryStore
+    @EnvironmentObject private var downloads: DownloadManager
+
+    @Binding var isPresented: Bool
+
+    @State private var isImportingFiles = false
+    @State private var transferReport: PlaylistTransferReport?
+
+    var body: some View {
+        ZStack {
+            if isImportingFiles {
+                importingOverlay
+            } else {
+                Color.clear
+                    .allowsHitTesting(false)
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .lxGlass(radius: 26)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .fileImporter(
+            isPresented: $isPresented,
+            allowedContentTypes: importableTypes,
+            allowsMultipleSelection: true
+        ) { result in
+            handleImportSelection(result)
+        }
+        .sheet(item: $transferReport) { report in
+            TransferReportView(report: report)
+        }
     }
-
-    // MARK: - Import
 
     private var importableTypes: [UTType] {
         // Files providers can report .m3u/.json with private UTIs that do not
@@ -595,7 +679,7 @@ struct LibraryView: View {
             .padding(.vertical, 22)
             .background {
                 RoundedRectangle(cornerRadius: 24, style: .continuous)
-                    .fill(.ultraThinMaterial)
+                    .fill(LXPalette.card.opacity(0.72))
                     .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Color.black.opacity(0.35)))
             }
             .overlay {
@@ -730,19 +814,6 @@ struct LibraryView: View {
         guard let text = String(data: data.prefix(256), encoding: .utf8) else { return false }
         let trimmed = text.lxTrimmed
         return trimmed.hasPrefix("#EXTM3U") || trimmed.hasPrefix("#EXTINF") || trimmed.hasPrefix("roym://")
-    }
-
-    private func createPlaylist() {
-        guard let playlist = library.createPlaylist(named: newPlaylistName) else {
-            app.showToast(String(localized: "请输入歌单名称"), icon: "exclamationmark.triangle.fill")
-            return
-        }
-        Haptic.success()
-        app.showToast(
-            String(localized: "已创建歌单「\(playlist.name)」"),
-            icon: "music.note.list"
-        )
-        newPlaylistName = ""
     }
 }
 
@@ -1053,7 +1124,7 @@ struct TransferReportView: View {
                 AuroraBackground()
 
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 18) {
+                    LazyVStack(alignment: .leading, spacing: 18) {
                         summaryCard
 
                         if !report.skipped.isEmpty {
@@ -1105,7 +1176,7 @@ struct TransferReportView: View {
     }
 
     private var summaryCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        LazyVStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 12) {
                 SourceIcon(
                     symbol: report.hasIssues ? "exclamationmark.triangle.fill" : "checkmark.circle.fill",
@@ -1130,7 +1201,7 @@ struct TransferReportView: View {
 
             if !report.importedPlaylists.isEmpty {
                 Divider().overlay(LXPalette.divider)
-                VStack(alignment: .leading, spacing: 8) {
+                LazyVStack(alignment: .leading, spacing: 8) {
                     ForEach(Array(report.importedPlaylists.enumerated()), id: \.offset) { _, name in
                         HStack(spacing: 8) {
                             Image(systemName: "music.note.list")
@@ -1209,7 +1280,7 @@ struct TransferReportView: View {
         tint: Color,
         lines: [String]
     ) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        LazyVStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Image(systemName: icon)
                     .font(.system(size: 13, weight: .semibold))
@@ -1220,7 +1291,7 @@ struct TransferReportView: View {
                 Spacer()
             }
 
-            VStack(alignment: .leading, spacing: 8) {
+            LazyVStack(alignment: .leading, spacing: 8) {
                 ForEach(lines.indices, id: \.self) { index in
                     Text(AppLocalization.string(lines[index]))
                         .font(LXFont.caption(11))
@@ -1257,7 +1328,7 @@ struct WeeklyListeningReportView: View {
     var body: some View {
         let summary = library.weeklyListeningReport()
         return ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
+            LazyVStack(alignment: .leading, spacing: 18) {
                 rangeCard(summary)
 
                 if summary.isEmpty {
@@ -1407,7 +1478,7 @@ struct WeeklyListeningReportView: View {
     }
 
     private func artistsCard(_ summary: WeeklyListeningReport) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+        LazyVStack(alignment: .leading, spacing: 12) {
             Text("常听歌手")
                 .font(LXFont.title(18))
                 .foregroundStyle(LXPalette.textPrimary)
@@ -1417,7 +1488,7 @@ struct WeeklyListeningReportView: View {
                     .font(LXFont.caption(12))
                     .foregroundStyle(LXPalette.textSecondary)
             } else {
-                VStack(spacing: 0) {
+                LazyVStack(spacing: 0) {
                     ForEach(Array(summary.topArtists.enumerated()), id: \.element.id) { index, artist in
                         HStack(spacing: 10) {
                             Text("\(index + 1)")
@@ -1450,7 +1521,7 @@ struct WeeklyListeningReportView: View {
     }
 
     private func songsCard(_ summary: WeeklyListeningReport) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+        LazyVStack(alignment: .leading, spacing: 12) {
             Text("常听歌曲")
                 .font(LXFont.title(18))
                 .foregroundStyle(LXPalette.textPrimary)
@@ -1460,7 +1531,7 @@ struct WeeklyListeningReportView: View {
                     .font(LXFont.caption(12))
                     .foregroundStyle(LXPalette.textSecondary)
             } else {
-                VStack(spacing: 0) {
+                LazyVStack(spacing: 0) {
                     ForEach(Array(summary.topSongs.enumerated()), id: \.element.id) { index, song in
                         HStack(spacing: 10) {
                             Text("\(index + 1)")
@@ -1525,6 +1596,9 @@ struct BatchDownloadView: View {
 
     let title: String
     let tracks: [Track]
+    /// De-duplicated once at presentation time instead of on every render while
+    /// downloads publish progress updates.
+    private let uniqueTracks: [Track]
 
     @State private var selected: Set<String> = []
     @State private var didPrepare = false
@@ -1532,13 +1606,16 @@ struct BatchDownloadView: View {
     @State private var result: BatchDownloadResult?
     @State private var runTask: Task<Void, Never>?
 
-    private var uniqueTracks: [Track] {
+    init(title: String, tracks: [Track]) {
+        self.title = title
+        self.tracks = tracks
         var seen = Set<String>()
         var list: [Track] = []
+        list.reserveCapacity(tracks.count)
         for track in tracks where seen.insert(track.identityKey).inserted {
             list.append(track)
         }
-        return list
+        self.uniqueTracks = list
     }
 
     private var selectableTracks: [Track] {
@@ -1573,7 +1650,7 @@ struct BatchDownloadView: View {
                 AuroraBackground()
 
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
+                    LazyVStack(alignment: .leading, spacing: 16) {
                         summaryCard
 
                         if uniqueTracks.isEmpty {
@@ -1667,7 +1744,7 @@ struct BatchDownloadView: View {
     }
 
     private var trackList: some View {
-        VStack(spacing: 0) {
+        LazyVStack(spacing: 0) {
             ForEach(Array(uniqueTracks.enumerated()), id: \.element.id) { index, track in
                 row(track)
                 if index < uniqueTracks.count - 1 {

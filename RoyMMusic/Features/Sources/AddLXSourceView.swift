@@ -183,7 +183,7 @@ struct AddLXSourceView: View {
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(LXPalette.textSecondary)
                         .frame(width: 30, height: 30)
-                        .background(Circle().fill(.ultraThinMaterial))
+                        .background(Circle().fill(LXPalette.card.opacity(0.72)))
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("粘贴链接")
@@ -510,8 +510,10 @@ struct AddLXSourceView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .lineSpacing(2)
 
-            ForEach(batchEntries) { entry in
-                batchEntryCard(entry)
+            LazyVStack(alignment: .leading, spacing: 10) {
+                ForEach(batchEntries) { entry in
+                    batchEntryCard(entry)
+                }
             }
 
             HStack(spacing: 10) {
@@ -533,7 +535,9 @@ struct AddLXSourceView: View {
             }
         }
         .padding(16)
-        .lxGlass(radius: 24)
+        // A batch can contain many preview cards; use a flat surface instead
+        // of a live material so scrolling stays smooth.
+        .lxCard(radius: 24, color: LXPalette.card.opacity(0.94), shadow: false)
     }
 
     private func batchEntryCard(_ entry: BatchFilePreview) -> some View {
@@ -597,7 +601,7 @@ struct AddLXSourceView: View {
                 .foregroundStyle(failureCount == 0 ? LXPalette.success : LXPalette.warning)
                 .fixedSize(horizontal: false, vertical: true)
 
-            VStack(alignment: .leading, spacing: 10) {
+            LazyVStack(alignment: .leading, spacing: 10) {
                 ForEach(batchResultRows) { row in
                     HStack(alignment: .top, spacing: 8) {
                         Image(systemName: row.succeeded ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
@@ -630,7 +634,7 @@ struct AddLXSourceView: View {
             .accessibilityLabel("完成批量导入")
         }
         .padding(16)
-        .lxGlass(radius: 24)
+        .lxCard(radius: 24, color: LXPalette.card.opacity(0.94), shadow: false)
     }
 
     // MARK: - Shared controls
@@ -650,7 +654,7 @@ struct AddLXSourceView: View {
             .foregroundStyle(LXPalette.textPrimary)
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
-            .background(Capsule().fill(.ultraThinMaterial))
+            .background(Capsule().fill(LXPalette.card.opacity(0.72)))
             .overlay(Capsule().strokeBorder(Color.white.opacity(0.15), lineWidth: 0.8))
         }
         .buttonStyle(PressableButtonStyle(scale: 0.96))

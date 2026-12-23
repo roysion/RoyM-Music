@@ -3,11 +3,11 @@ import Foundation
 
 struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @EnvironmentObject private var app: AppModel
     @EnvironmentObject private var settings: SettingsStore
     @EnvironmentObject private var registry: SourceRegistry
     @EnvironmentObject private var library: LibraryStore
-    @EnvironmentObject private var downloads: DownloadManager
     @EnvironmentObject private var updates: UpdateManager
 
     @State private var showResetConfirm = false
@@ -22,9 +22,13 @@ struct SettingsView: View {
     @State private var showLanguageRestart = false
 
     private var version: String {
-        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.0.0"
+        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.1.0"
         let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
         return "\(short) (\(build))"
+    }
+
+    private var reduceMotion: Bool {
+        systemReduceMotion || ProcessInfo.processInfo.arguments.contains("-uiTestsDisableAnimations")
     }
 
     var body: some View {
@@ -32,7 +36,7 @@ struct SettingsView: View {
             AuroraBackground()
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
+                LazyVStack(alignment: .leading, spacing: 22) {
                     topBar
                     banner
                     playbackSection
@@ -334,9 +338,7 @@ struct SettingsView: View {
         let selected = settings.settings.accent == theme
         return Button {
             Haptic.selection()
-            withAnimation(.easeInOut(duration: 0.25)) {
-                settings.settings.accent = theme
-            }
+            settings.settings.accent = theme
         } label: {
             ZStack {
                 if selected {
@@ -358,6 +360,7 @@ struct SettingsView: View {
                     .shadow(color: theme.primary.opacity(0.35), radius: 7, x: 0, y: 3)
             }
             .frame(width: 46, height: 46)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: selected)
         }
         .buttonStyle(PressableButtonStyle(scale: 0.92))
         .accessibilityLabel("主题色 \(theme.title)")
@@ -685,9 +688,7 @@ struct SettingsView: View {
         VStack(spacing: 0) {
             Button {
                 Haptic.light()
-                withAnimation(.easeInOut(duration: 0.22)) {
-                    showWorkbench.toggle()
-                }
+                showWorkbench.toggle()
             } label: {
                 SettingRow(
                     icon: "slider.vertical.3",
@@ -706,6 +707,10 @@ struct SettingsView: View {
                             .font(.system(size: 11, weight: .bold))
                             .foregroundStyle(LXPalette.textTertiary)
                             .rotationEffect(.degrees(showWorkbench ? 180 : 0))
+                            .animation(
+                                reduceMotion ? nil : .easeInOut(duration: 0.22),
+                                value: showWorkbench
+                            )
                     }
                 }
             }
@@ -932,7 +937,7 @@ struct SettingsView: View {
                         .foregroundStyle(LXPalette.textSecondary)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
-                        .background(Capsule().fill(.ultraThinMaterial))
+                        .background(Capsule().fill(LXPalette.card.opacity(0.72)))
                         .overlay(Capsule().strokeBorder(Color.white.opacity(0.12), lineWidth: 0.8))
                 }
                 .buttonStyle(.plain)
@@ -1061,7 +1066,7 @@ struct SettingsView: View {
                             .foregroundStyle(cacheCleared ? LXPalette.success : LXPalette.textPrimary)
                             .padding(.horizontal, 12)
                             .padding(.vertical, 7)
-                            .background(Capsule().fill(.ultraThinMaterial))
+                            .background(Capsule().fill(LXPalette.card.opacity(0.72)))
                             .overlay(Capsule().strokeBorder(Color.white.opacity(0.15), lineWidth: 0.8))
                     }
                     .buttonStyle(.plain)
@@ -1070,27 +1075,9 @@ struct SettingsView: View {
 
                 divider
 
-                SettingRow(
-                    icon: "arrow.down.circle.fill",
-                    tint: Color(hex: "#38BDF8"),
-                    title: "离线下载",
-                    subtitle: String(
-                        localized: "\(downloads.items.count) 首 · \(downloads.totalBytes.lxByteCount)"
-                    )
-                ) {
-                    Button {
-                        dismiss()
-                        app.openLibrary(.downloads)
-                    } label: {
-                        Text("管理")
-                            .font(LXFont.caption(12, weight: .semibold))
-                            .foregroundStyle(LXPalette.textPrimary)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 7)
-                            .background(Capsule().fill(.ultraThinMaterial))
-                            .overlay(Capsule().strokeBorder(Color.white.opacity(0.15), lineWidth: 0.8))
-                    }
-                    .buttonStyle(.plain)
+                DownloadStorageRow {
+                    dismiss()
+                    app.openLibrary(.downloads)
                 }
 
                 divider
@@ -1378,6 +1365,36 @@ struct SettingsView: View {
         Haptic.warning()
         app.resetAllData()
         dismiss()
+    }
+}
+
+/// The only settings row that depends on `DownloadManager`. Keeping it in a
+/// leaf view means transfer-progress ticks invalidate just this row instead of
+/// the entire settings scroll body.
+private struct DownloadStorageRow: View {
+    @EnvironmentObject private var downloads: DownloadManager
+    let onManage: () -> Void
+
+    var body: some View {
+        SettingRow(
+            icon: "arrow.down.circle.fill",
+            tint: Color(hex: "#38BDF8"),
+            title: "离线下载",
+            subtitle: String(
+                localized: "\(downloads.items.count) 首 · \(downloads.totalBytes.lxByteCount)"
+            )
+        ) {
+            Button(action: onManage) {
+                Text("管理")
+                    .font(LXFont.caption(12, weight: .semibold))
+                    .foregroundStyle(LXPalette.textPrimary)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                    .background(Capsule().fill(LXPalette.card.opacity(0.72)))
+                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.15), lineWidth: 0.8))
+            }
+            .buttonStyle(.plain)
+        }
     }
 }
 

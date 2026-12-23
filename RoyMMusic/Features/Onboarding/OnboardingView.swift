@@ -74,7 +74,7 @@ struct OnboardingView: View {
                         .foregroundStyle(LXPalette.textSecondary)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 7)
-                        .background(Capsule().fill(.ultraThinMaterial))
+                        .background(Capsule().fill(LXPalette.card.opacity(0.72)))
                         .overlay(Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.8))
                 }
                 .buttonStyle(.plain)
@@ -88,7 +88,7 @@ struct OnboardingView: View {
                         .foregroundStyle(LXPalette.textSecondary)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 7)
-                        .background(Capsule().fill(.ultraThinMaterial))
+                        .background(Capsule().fill(LXPalette.card.opacity(0.72)))
                         .overlay(Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.8))
                 }
                 .buttonStyle(.plain)

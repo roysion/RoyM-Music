@@ -245,7 +245,7 @@ struct AddSourceView: View {
             .foregroundStyle(LXPalette.textPrimary)
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
-            .background(Capsule().fill(.ultraThinMaterial))
+            .background(Capsule().fill(LXPalette.card.opacity(0.72)))
             .overlay(Capsule().strokeBorder(Color.white.opacity(0.15), lineWidth: 0.8))
         }
         .buttonStyle(PressableButtonStyle(scale: 0.96))

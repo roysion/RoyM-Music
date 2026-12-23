@@ -49,7 +49,7 @@ struct MiniPlayerView: View {
                             Circle()
                                 .fill(settings.settings.accent.gradient)
                                 .frame(width: 38, height: 38)
-                                .shadow(color: settings.settings.accent.primary.opacity(0.32), radius: 9, x: 0, y: 4)
+                                .shadow(color: settings.settings.accent.primary.opacity(0.28), radius: 6, x: 0, y: 3)
 
                             if player.isLoading {
                                 if suppressIndeterminateProgress {
@@ -103,17 +103,13 @@ struct MiniPlayerView: View {
             .frame(height: 68)
             .background {
                 RoundedRectangle(cornerRadius: 24, style: .continuous)
-                    .fill(.ultraThinMaterial)
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 24, style: .continuous)
-                            .fill(LXPalette.card.opacity(0.30))
-                    }
+                    .fill(LXPalette.cardElevated.opacity(0.96))
             }
             .overlay {
                 RoundedRectangle(cornerRadius: 24, style: .continuous)
                     .strokeBorder(Color.white.opacity(0.18), lineWidth: 0.8)
             }
-            .shadow(color: Color.black.opacity(0.18), radius: 22, x: 0, y: 10)
+            .shadow(color: Color.black.opacity(0.14), radius: 12, x: 0, y: 6)
             .accessibilityElement(children: .contain)
         }
     }

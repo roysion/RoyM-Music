@@ -31,19 +31,17 @@ struct ArtworkImage: View {
             Image(uiImage: image)
                 .resizable()
                 .scaledToFill()
-        } else if let localFile = track.localCoverFile {
+        } else if let localFile = track.localCoverFile, !localFile.isEmpty {
             let localURL = DiskStore.downloadsDirectory.appendingPathComponent(localFile)
-            if let image = UIImage(contentsOfFile: localURL.path) {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFill()
-            } else if let url = track.coverImageURL {
-                RemoteArtworkView(url: url, seed: track.identityKey)
-            } else {
-                ArtworkPlaceholder(seed: track.identityKey)
-            }
+            LocalArtworkView(
+                url: localURL,
+                remoteURL: track.coverImageURL,
+                seed: track.identityKey
+            )
+            .id(localURL)
         } else if let url = track.coverImageURL {
             RemoteArtworkView(url: url, seed: track.identityKey)
+                .id(url)
         } else {
             ArtworkPlaceholder(seed: track.identityKey)
         }
@@ -90,10 +88,63 @@ struct ArtworkView: View {
     }
 }
 
+private struct LocalArtworkView: View {
+    private let url: URL
+    private let remoteURL: URL?
+    private let seed: String
+    @State private var image: UIImage?
+    @State private var didFail = false
+
+    init(url: URL, remoteURL: URL?, seed: String) {
+        self.url = url
+        self.remoteURL = remoteURL
+        self.seed = seed
+        // Seed from the cache so scrolling never re-reads or re-decodes a
+        // cover that is already in memory. Misses are filled asynchronously.
+        _image = State(initialValue: ImageCache.shared.cachedLocalImage(for: url))
+    }
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+            } else if didFail, let remoteURL {
+                RemoteArtworkView(url: remoteURL, seed: seed)
+            } else {
+                ArtworkPlaceholder(seed: seed)
+            }
+        }
+        .task(id: url) {
+            if let cached = ImageCache.shared.cachedLocalImage(for: url) {
+                image = cached
+                didFail = false
+                return
+            }
+            image = nil
+            didFail = false
+            let loaded = await ImageCache.shared.localImage(for: url)
+            guard !Task.isCancelled else { return }
+            if let loaded {
+                image = loaded
+            } else {
+                didFail = true
+            }
+        }
+    }
+}
+
 struct RemoteArtworkView: View {
     let url: URL
     let seed: String
     @State private var image: UIImage?
+
+    init(url: URL, seed: String) {
+        self.url = url
+        self.seed = seed
+        _image = State(initialValue: ImageCache.shared.cachedImage(for: url))
+    }
 
     var body: some View {
         Group {
@@ -106,7 +157,14 @@ struct RemoteArtworkView: View {
             }
         }
         .task(id: url) {
-            image = await ImageCache.shared.image(for: url)
+            if let cached = ImageCache.shared.cachedImage(for: url) {
+                image = cached
+                return
+            }
+            image = nil
+            let loaded = await ImageCache.shared.image(for: url)
+            guard !Task.isCancelled else { return }
+            image = loaded
         }
     }
 }
@@ -122,9 +180,18 @@ struct ArtworkPlaceholder: View {
                 LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
 
                 Circle()
-                    .fill(Color.white.opacity(0.16))
+                    .fill(
+                        RadialGradient(
+                            colors: [
+                                Color.white.opacity(0.16),
+                                Color.white.opacity(0)
+                            ],
+                            center: .center,
+                            startRadius: 0,
+                            endRadius: side * 0.425
+                        )
+                    )
                     .frame(width: side * 0.85, height: side * 0.85)
-                    .blur(radius: side * 0.18)
                     .offset(x: side * 0.28, y: -side * 0.25)
 
                 Circle()

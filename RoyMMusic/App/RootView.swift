@@ -1,6 +1,21 @@
 import SwiftUI
 import Foundation
 
+private struct TabActiveKey: EnvironmentKey {
+    static var defaultValue: Bool { true }
+}
+
+extension EnvironmentValues {
+    /// True for the tab RootView currently shows and false for the other
+    /// mounted tabs. Visited tabs stay mounted to preserve their scroll and
+    /// navigation state; components that animate or schedule work can read
+    /// this to pause while off-screen.
+    var isTabActive: Bool {
+        get { self[TabActiveKey.self] }
+        set { self[TabActiveKey.self] = newValue }
+    }
+}
+
 struct RootView: View {
     @EnvironmentObject private var app: AppModel
     @EnvironmentObject private var settings: SettingsStore
@@ -8,38 +23,63 @@ struct RootView: View {
     @EnvironmentObject private var registry: SourceRegistry
     @EnvironmentObject private var updates: UpdateManager
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    /// Tabs are mounted on first visit and kept mounted afterwards so their
+    /// scroll/navigation state survives switching. This avoids building three
+    /// more full-screen feature trees (and their tasks) at launch.
+    @State private var visitedTabs: Set<AppTab> = [.home]
+
+    private var animationsDisabled: Bool {
+        systemReduceMotion
+            || ProcessInfo.processInfo.arguments.contains("-uiTestsDisableAnimations")
+    }
 
     var body: some View {
         ZStack {
             AuroraBackground()
 
             ZStack {
-                HomeView()
-                    .opacity(app.selectedTab == .home ? 1 : 0)
-                    .allowsHitTesting(app.selectedTab == .home)
-                    .accessibilityHidden(app.selectedTab != .home)
-                    .zIndex(app.selectedTab == .home ? 1 : 0)
+                if visitedTabs.contains(.home) || app.selectedTab == .home {
+                    HomeView()
+                        .opacity(app.selectedTab == .home ? 1 : 0)
+                        .allowsHitTesting(app.selectedTab == .home)
+                        .accessibilityHidden(app.selectedTab != .home)
+                        .zIndex(app.selectedTab == .home ? 1 : 0)
+                        .environment(\.isTabActive, app.selectedTab == .home)
+                }
 
-                SearchView()
-                    .opacity(app.selectedTab == .search ? 1 : 0)
-                    .allowsHitTesting(app.selectedTab == .search)
-                    .accessibilityHidden(app.selectedTab != .search)
-                    .zIndex(app.selectedTab == .search ? 1 : 0)
+                if visitedTabs.contains(.search) || app.selectedTab == .search {
+                    SearchView()
+                        .opacity(app.selectedTab == .search ? 1 : 0)
+                        .allowsHitTesting(app.selectedTab == .search)
+                        .accessibilityHidden(app.selectedTab != .search)
+                        .zIndex(app.selectedTab == .search ? 1 : 0)
+                        .environment(\.isTabActive, app.selectedTab == .search)
+                }
 
-                LibraryView()
-                    .opacity(app.selectedTab == .library ? 1 : 0)
-                    .allowsHitTesting(app.selectedTab == .library)
-                    .accessibilityHidden(app.selectedTab != .library)
-                    .zIndex(app.selectedTab == .library ? 1 : 0)
+                if visitedTabs.contains(.library) || app.selectedTab == .library {
+                    LibraryView()
+                        .opacity(app.selectedTab == .library ? 1 : 0)
+                        .allowsHitTesting(app.selectedTab == .library)
+                        .accessibilityHidden(app.selectedTab != .library)
+                        .zIndex(app.selectedTab == .library ? 1 : 0)
+                        .environment(\.isTabActive, app.selectedTab == .library)
+                }
 
-                SourcesView()
-                    .opacity(app.selectedTab == .sources ? 1 : 0)
-                    .allowsHitTesting(app.selectedTab == .sources)
-                    .accessibilityHidden(app.selectedTab != .sources)
-                    .zIndex(app.selectedTab == .sources ? 1 : 0)
+                if visitedTabs.contains(.sources) || app.selectedTab == .sources {
+                    SourcesView()
+                        .opacity(app.selectedTab == .sources ? 1 : 0)
+                        .allowsHitTesting(app.selectedTab == .sources)
+                        .accessibilityHidden(app.selectedTab != .sources)
+                        .zIndex(app.selectedTab == .sources ? 1 : 0)
+                        .environment(\.isTabActive, app.selectedTab == .sources)
+                }
             }
-            .animation(.easeInOut(duration: 0.18), value: app.selectedTab)
-            .background(Color.clear)
+            .onChange(of: app.selectedTab) { _, tab in
+                if !visitedTabs.contains(tab) {
+                    visitedTabs.insert(tab)
+                }
+            }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             bottomDock
@@ -56,9 +96,15 @@ struct RootView: View {
                 }
             }
             .padding(.top, 6)
+            .animation(
+                animationsDisabled ? nil : .spring(response: 0.4, dampingFraction: 0.86),
+                value: app.toast
+            )
+            .animation(
+                animationsDisabled ? nil : .spring(response: 0.45, dampingFraction: 0.85),
+                value: updates.prompt?.id
+            )
         }
-        .animation(.spring(response: 0.4, dampingFraction: 0.86), value: app.toast)
-        .animation(.spring(response: 0.45, dampingFraction: 0.85), value: updates.prompt?.id)
         .sheet(isPresented: $app.isSettingsPresented) {
             SettingsView()
                 .environmentObject(app)
@@ -167,14 +213,23 @@ struct RootView: View {
             )
             .ignoresSafeArea()
         }
-        .animation(.spring(response: 0.45, dampingFraction: 0.85), value: player.currentTrack?.id)
+        .animation(
+            animationsDisabled ? nil : .spring(response: 0.45, dampingFraction: 0.85),
+            value: player.currentTrack?.id
+        )
     }
 }
 
 struct GlassTabBar: View {
     @EnvironmentObject private var app: AppModel
     @EnvironmentObject private var settings: SettingsStore
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @Namespace private var namespace
+
+    private var reduceMotion: Bool {
+        systemReduceMotion
+            || ProcessInfo.processInfo.arguments.contains("-uiTestsDisableAnimations")
+    }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -183,9 +238,10 @@ struct GlassTabBar: View {
                 Button {
                     guard !selected else { return }
                     Haptic.selection()
-                    withAnimation(.spring(response: 0.36, dampingFraction: 0.82)) {
-                        app.selectedTab = tab
-                    }
+                    // Switch the content without a transaction animation: the
+                    // tab bar below animates its own capsule instead of
+                    // crossfading four full-screen views.
+                    app.selectedTab = tab
                 } label: {
                     VStack(spacing: 4) {
                         ZStack {
@@ -231,5 +287,9 @@ struct GlassTabBar: View {
                 .strokeBorder(Color.white.opacity(0.18), lineWidth: 0.8)
         }
         .shadow(color: Color.black.opacity(0.16), radius: 22, x: 0, y: 10)
+        .animation(
+            reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.82),
+            value: app.selectedTab
+        )
     }
 }

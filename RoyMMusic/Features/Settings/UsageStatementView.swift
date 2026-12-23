@@ -10,7 +10,7 @@ struct UsageStatementView: View {
                 AuroraBackground()
 
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
+                    LazyVStack(alignment: .leading, spacing: 16) {
                         introCard
                         section(
                             title: "隐私与数据",
@@ -98,7 +98,7 @@ struct UsageStatementView: View {
             }
         }
         .padding(16)
-        .lxGlass(radius: 24)
+        .lxCard(radius: 24, shadow: false)
     }
 
     private func section(title: String, icon: String, paragraphs: [String]) -> some View {
@@ -123,7 +123,7 @@ struct UsageStatementView: View {
             }
         }
         .padding(16)
-        .lxGlass(radius: 24)
+        .lxCard(radius: 24, shadow: false)
     }
 
     private var footer: some View {
@@ -136,6 +136,6 @@ struct UsageStatementView: View {
 
     private var appVersion: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
-        ?? "2.0.0"
+        ?? "2.1.0"
     }
 }

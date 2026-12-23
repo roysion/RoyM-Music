@@ -17,8 +17,32 @@ struct LXScriptItem: Identifiable {
     /// intentionally keep their existing shape; this is refreshed whenever a
     /// script is initialized or initialized by an import.
     var lastInitialization: LXScriptInitializationResult?
+    /// True while an explicit refresh from the record's remote URL is in
+    /// flight. The previous record, declarations and runtime stay in use until
+    /// the replacement has been downloaded, validated and initialized.
+    var isRefreshing = false
+    /// Last failed refresh of a source that is still running its previous
+    /// configuration. Not persisted; cleared when a later refresh succeeds.
+    var lastRefreshFailure: String?
 
     var id: UUID { record.id }
+
+    /// The HTTP(S) address a remote source can be refreshed from. Scripts
+    /// imported from a file or the clipboard have no such URL.
+    var remoteSourceURL: URL? {
+        guard let raw = record.sourceURL?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !raw.isEmpty,
+              let url = URL(string: raw),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https",
+              let host = url.host,
+              !host.isEmpty else {
+            return nil
+        }
+        return url
+    }
+
+    var isRemoteSource: Bool { remoteSourceURL != nil }
 
     var supportedPlatformSupports: [LXScriptPlatformSupport] {
         LXPlatform.allCases.compactMap { platform in
@@ -154,6 +178,26 @@ enum LXImportError: LocalizedError {
     }
 }
 
+enum LXSourceRefreshError: LocalizedError {
+    case notFound
+    case missingRemoteURL
+    case alreadyInProgress
+    case duplicateName(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .notFound:
+            return String(localized: "未找到该 JS 音源")
+        case .missingRemoteURL:
+            return String(localized: "该 JS 音源没有可用的远程链接，无法重新获取配置")
+        case .alreadyInProgress:
+            return String(localized: "该 JS 音源正在更新或初始化，请稍候")
+        case .duplicateName(let name):
+            return String(localized: "已存在同名 JS 音源「\(name)」，无法更新")
+        }
+    }
+}
+
 /// Owns imported LX Music JavaScript custom sources, their transient runtimes
 /// and the bridge between built-in platform search and those scripts.
 @MainActor
@@ -163,6 +207,9 @@ final class LXSourceManager: ObservableObject {
     private var runtimes: [UUID: LXScriptRuntime] = [:]
     private var initTasks: [UUID: Task<Void, Never>] = [:]
     private var initTokens: [UUID: UUID] = [:]
+    /// Identifies the in-flight remote refresh for an item so a deleted or
+    /// replaced item cannot be overwritten by a late download.
+    private var refreshTokens: [UUID: UUID] = [:]
 
     nonisolated static let maxScriptBytes = 2_000_000
 
@@ -215,6 +262,7 @@ final class LXSourceManager: ObservableObject {
         initTasks.values.forEach { $0.cancel() }
         initTasks.removeAll()
         initTokens.removeAll()
+        refreshTokens.removeAll()
         runtimes.values.forEach { $0.dispose() }
         runtimes.removeAll()
         items.removeAll()
@@ -243,18 +291,149 @@ final class LXSourceManager: ObservableObject {
 
     func retryInitialization(for id: UUID) {
         guard let index = items.firstIndex(where: { $0.id == id }) else { return }
-        guard initTasks[id] == nil else { return }
+        guard initTasks[id] == nil, !items[index].isRefreshing else { return }
         discardRuntime(for: id)
         items[index].state = .idle
         items[index].declarations = [:]
         items[index].lastPlaybackError = nil
+        items[index].lastRefreshFailure = nil
         if items[index].record.enabled {
             beginInitialization(for: id)
         }
     }
 
+    /// Re-downloads the source's script from its original remote URL and
+    /// swaps in the result only after the new script has been validated and
+    /// initialized successfully in a fresh runtime.
+    ///
+    /// The existing item keeps its identity, list position, enabled flag,
+    /// import date and source URL. Metadata, script text, declarations and
+    /// `lastInitialization` are replaced atomically on success. If anything
+    /// fails, a working runtime/record/declarations are left untouched and
+    /// the failure is recorded for the UI; nothing is written to disk.
+    @discardableResult
+    func refreshFromRemote(for id: UUID) async throws -> LXScriptRecord {
+        guard let startIndex = items.firstIndex(where: { $0.id == id }) else {
+            throw LXSourceRefreshError.notFound
+        }
+        guard !items[startIndex].isRefreshing,
+              initTasks[id] == nil else {
+            throw LXSourceRefreshError.alreadyInProgress
+        }
+        guard let url = items[startIndex].remoteSourceURL else {
+            throw LXSourceRefreshError.missingRemoteURL
+        }
+
+        let token = UUID()
+        refreshTokens[id] = token
+        items[startIndex].isRefreshing = true
+        items[startIndex].lastRefreshFailure = nil
+
+        do {
+            let text = try await downloadScript(from: url)
+            try Task.checkCancellation()
+
+            let validated = try Self.validateScript(text)
+            let metadata = validated.metadata
+            guard let validatedIndex = items.firstIndex(where: { $0.id == id }),
+                  refreshTokens[id] == token else {
+                throw CancellationError()
+            }
+            guard !items.contains(where: {
+                $0.id != id && $0.record.metadata.name == metadata.name
+            }) else {
+                throw LXSourceRefreshError.duplicateName(metadata.name)
+            }
+
+            let existing = items[validatedIndex].record
+            var record = LXScriptRecord(
+                metadata: metadata,
+                rawScript: text,
+                enabled: existing.enabled,
+                addedAt: existing.addedAt,
+                sourceURL: existing.sourceURL
+            )
+            record.id = existing.id
+
+            let runtime = LXScriptRuntime(record: record)
+            let declarations: [LXPlatform: LXDeclaredSource]
+            do {
+                declarations = try await runtime.initialize()
+                try Task.checkCancellation()
+            } catch {
+                runtime.dispose()
+                throw error
+            }
+
+            guard let finishIndex = items.firstIndex(where: { $0.id == id }),
+                  refreshTokens[id] == token else {
+                runtime.dispose()
+                throw CancellationError()
+            }
+
+            // Read the current record again so a toggle or another preserved
+            // field changed while the download was running wins over the
+            // snapshot captured above.
+            let preserved = items[finishIndex].record
+            record.enabled = preserved.enabled
+            record.addedAt = preserved.addedAt
+            record.sourceURL = preserved.sourceURL
+
+            discardRuntime(for: id)
+            runtimes[id] = runtime
+            items[finishIndex].record = record
+            items[finishIndex].state = .ready
+            items[finishIndex].declarations = declarations
+            items[finishIndex].lastPlaybackError = nil
+            items[finishIndex].lastInitialization = LXScriptInitializationResult(
+                date: Date(),
+                succeeded: true,
+                message: nil
+            )
+            items[finishIndex].isRefreshing = false
+            items[finishIndex].lastRefreshFailure = nil
+            refreshTokens.removeValue(forKey: id)
+            persist()
+            return record
+        } catch {
+            let wasCancelled = error is CancellationError || Task.isCancelled
+            // If the item was deleted or replaced, ignore this late result so
+            // the UI does not report a failure for an item that is gone.
+            guard let index = items.firstIndex(where: { $0.id == id }),
+                  refreshTokens[id] == token else {
+                throw CancellationError()
+            }
+            refreshTokens.removeValue(forKey: id)
+            items[index].isRefreshing = false
+            if wasCancelled {
+                // A cancelled task leaves the saved record and runtime alone.
+            } else if items[index].state == .ready {
+                // Keep the working source and its last successful
+                // initialization; only surface the failed update.
+                items[index].lastRefreshFailure = error.localizedDescription
+            } else {
+                // There was no working runtime to protect, so the item
+                // reports the update failure directly.
+                items[index].state = .failed(error.localizedDescription)
+                items[index].declarations = [:]
+                items[index].lastPlaybackError = nil
+                items[index].lastRefreshFailure = nil
+                items[index].lastInitialization = LXScriptInitializationResult(
+                    date: Date(),
+                    succeeded: false,
+                    message: error.localizedDescription
+                )
+            }
+            if wasCancelled {
+                throw CancellationError()
+            }
+            throw error
+        }
+    }
+
     func delete(_ id: UUID) {
         guard let index = items.firstIndex(where: { $0.id == id }) else { return }
+        refreshTokens.removeValue(forKey: id)
         discardRuntime(for: id)
         items.remove(at: index)
         persist()
@@ -278,6 +457,7 @@ final class LXSourceManager: ObservableObject {
     private func beginInitialization(for id: UUID) {
         guard let index = items.firstIndex(where: { $0.id == id }),
               items[index].state == .idle,
+              !items[index].isRefreshing,
               initTasks[id] == nil else { return }
         runtimes.removeValue(forKey: id)?.dispose()
         let runtime = LXScriptRuntime(record: items[index].record)
@@ -287,6 +467,7 @@ final class LXSourceManager: ObservableObject {
         items[index].state = .initializing
         items[index].declarations = [:]
         items[index].lastPlaybackError = nil
+        items[index].lastRefreshFailure = nil
 
         let task = Task { [weak self] in
             let outcome: Result<[LXPlatform: LXDeclaredSource], Error>
@@ -422,6 +603,7 @@ final class LXSourceManager: ObservableObject {
         )
         if let existingIndex = items.firstIndex(where: { $0.record.metadata.name == metadata.name }) {
             let existingID = items[existingIndex].id
+            refreshTokens.removeValue(forKey: existingID)
             discardRuntime(for: existingID)
             record.id = existingID
             record.enabled = items[existingIndex].record.enabled
@@ -432,6 +614,8 @@ final class LXSourceManager: ObservableObject {
             items[existingIndex].declarations = declarations
             items[existingIndex].lastPlaybackError = nil
             items[existingIndex].lastInitialization = initialization
+            items[existingIndex].isRefreshing = false
+            items[existingIndex].lastRefreshFailure = nil
         } else {
             runtimes[record.id] = runtime
             items.append(

@@ -28,7 +28,7 @@ struct PlaylistDetailView: View {
         ZStack {
             ScrollView {
                 if let playlist {
-                    VStack(spacing: 24) {
+                    LazyVStack(spacing: 24) {
                         header(playlist)
 
                         if playlist.tracks.isEmpty {
@@ -196,7 +196,7 @@ struct PlaylistDetailView: View {
                     .foregroundStyle(LXPalette.textPrimary)
                     .padding(.horizontal, 20)
                     .frame(height: 50)
-                    .background(Capsule().fill(.ultraThinMaterial))
+                    .background(Capsule().fill(LXPalette.card.opacity(0.72)))
                     .overlay(Capsule().strokeBorder(Color.white.opacity(0.18), lineWidth: 0.8))
                     .shadow(color: Color.black.opacity(0.07), radius: 14, x: 0, y: 8)
                 }
@@ -220,7 +220,7 @@ struct PlaylistDetailView: View {
     // MARK: - Tracks
 
     private func trackList(_ playlist: Playlist) -> some View {
-        VStack(spacing: 0) {
+        LazyVStack(spacing: 0) {
             ForEach(Array(playlist.tracks.enumerated()), id: \.element.id) { index, track in
                 TrackRow(
                     track: track,
