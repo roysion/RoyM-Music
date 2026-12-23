@@ -37,6 +37,9 @@ final class RoyMMusicUITests: XCTestCase {
     }
 
     override func tearDownWithError() throws {
+        // A failed interaction can leave the previous test's player or sheet
+        // on screen; terminating explicitly keeps the next launch deterministic.
+        app.terminate()
         app = nil
     }
 
@@ -48,11 +51,11 @@ final class RoyMMusicUITests: XCTestCase {
             "首页应显示「发现」标题"
         )
         for title in ["首页", "搜索", "音乐库", "音源"] {
-            let tab = app.buttons[title]
+            let tab = tabButton(title)
             XCTAssertTrue(tab.waitForExistence(timeout: 10), "底部标签「\(title)」应存在")
             XCTAssertTrue(tab.isHittable, "底部标签「\(title)」应可点击")
         }
-        XCTAssertTrue(app.buttons["首页"].isSelected, "启动后应停留在首页")
+        XCTAssertTrue(tabButton("首页").isSelected, "启动后应停留在首页")
 
         selectTab("音乐库")
         XCTAssertTrue(app.staticTexts["音乐库"].waitForExistence(timeout: 10), "应切换到音乐库")
@@ -123,7 +126,14 @@ final class RoyMMusicUITests: XCTestCase {
         // screen edge; a fast drag from that edge must dismiss the player.
         let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.55))
         let target = app.coordinate(withNormalizedOffset: CGVector(dx: 0.90, dy: 0.55))
-        edge.press(forDuration: 0.1, thenDragTo: target, withVelocity: .fast, thenHoldForDuration: 0)
+        // A short hold before and after the drag gives UIScreenEdgePanGestureRecognizer
+        // time to begin; an instantaneous flick can be delivered as a tap on CI.
+        edge.press(
+            forDuration: 0.2,
+            thenDragTo: target,
+            withVelocity: .slow,
+            thenHoldForDuration: 0.2
+        )
         XCTAssertTrue(waitForDisappearance(of: closePlayer, timeout: 10), "从左边缘右滑应收起播放页")
         XCTAssertTrue(app.staticTexts["发现"].waitForExistence(timeout: 10), "收起播放页后应回到首页")
     }
@@ -194,12 +204,26 @@ final class RoyMMusicUITests: XCTestCase {
         return succeeded ? found : nil
     }
 
+    /// The tab bar carries stable identifiers because labels such as "音源"
+    /// also exist on search source-filter buttons.
+    private func tabButton(_ title: String) -> XCUIElement {
+        let raw: String
+        switch title {
+        case "首页": raw = "home"
+        case "搜索": raw = "search"
+        case "音乐库": raw = "library"
+        case "音源": raw = "sources"
+        default: raw = title
+        }
+        return app.buttons["bottom-tab-\(raw)"]
+    }
+
     private func selectTab(
         _ title: String,
         file: StaticString = #filePath,
         line: UInt = #line
     ) {
-        let tab = app.buttons[title]
+        let tab = tabButton(title)
         XCTAssertTrue(tab.waitForExistence(timeout: 5), "底部标签「\(title)」应存在", file: file, line: line)
         XCTAssertTrue(tab.isHittable, "底部标签「\(title)」应可点击", file: file, line: line)
         tab.tap()

@@ -270,6 +270,7 @@ struct GlassTabBar: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(tab.title)
+                .accessibilityIdentifier("bottom-tab-\(tab.rawValue)")
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
