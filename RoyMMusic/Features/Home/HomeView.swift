@@ -923,7 +923,7 @@ struct HomeView: View {
         } label: {
             HStack(spacing: 14) {
                 ZStack(alignment: .bottomTrailing) {
-                    ArtworkView(track: track, size: 64, cornerRadius: 18)
+                    ArtworkView(track: track, size: 64, cornerRadius: 18, shadow: false)
                     Circle()
                         .fill(Color.white.opacity(0.94))
                         .frame(width: 26, height: 26)
@@ -1437,7 +1437,7 @@ struct HomeView: View {
         let isActive = player.currentTrack?.identityKey == track.identityKey
         return VStack(alignment: .leading, spacing: 8) {
             ZStack(alignment: .bottomTrailing) {
-                ArtworkView(track: track, size: 152, cornerRadius: 24)
+                ArtworkView(track: track, size: 152, cornerRadius: 24, shadow: false)
 
                 Circle()
                     .fill(Color.white.opacity(0.94))
@@ -1578,7 +1578,7 @@ struct HomeView: View {
         let isActive = player.currentTrack?.identityKey == track.identityKey
         return VStack(alignment: .leading, spacing: 8) {
             ZStack(alignment: .bottomTrailing) {
-                ArtworkView(track: track, size: 142, cornerRadius: 22)
+                ArtworkView(track: track, size: 142, cornerRadius: 22, shadow: false)
                 if isActive {
                     Circle()
                         .fill(Color.black.opacity(0.62))
