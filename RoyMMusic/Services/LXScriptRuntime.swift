@@ -257,7 +257,7 @@ final class LXScriptRuntime: @unchecked Sendable {
 
         var declarations: [LXPlatform: LXDeclaredSource] = [:]
         for (key, rawValue) in sourceMap {
-            guard let platform = declarationPlatform(for: key),
+            guard let platform = Self.declarationPlatform(for: key),
                   let source = rawValue as? [String: Any] else { continue }
             if let type = source["type"] as? String, type != "music" { continue }
             let actions: [String]
