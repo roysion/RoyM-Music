@@ -5,9 +5,11 @@ struct SourcesView: View {
     @EnvironmentObject private var settings: SettingsStore
     @EnvironmentObject private var registry: SourceRegistry
     @EnvironmentObject private var lxSources: LXSourceManager
+    @EnvironmentObject private var musicFreeSources: MusicFreeSourceManager
 
     @State private var showAddSource = false
     @State private var showAddLXSource = false
+    @State private var showMusicFreeSources = false
     @State private var showGuide = false
     @State private var pendingDeletion: MusicSourceConfig?
     @State private var showBuiltinRemovalConfirm = false
@@ -18,13 +20,14 @@ struct SourcesView: View {
                 LazyVStack(alignment: .leading, spacing: 22) {
                     header
                     lxSourcesCard
+                    musicFreeSourcesCard
                     autoRouteCard
 
                     if registry.sources.isEmpty {
                         EmptyStateView(
                             icon: "curlybraces",
                             title: "还没有 JSON 音源",
-                            message: "JSON 音源适合接入自定义音乐 API；如果要使用现成的洛雪 JS 自定义源，请使用上方的「洛雪 JS 音源」入口。",
+                            message: "JSON 音源适合接入自定义音乐 API；如果要使用现成的洛雪 JS 或 MusicFree 音源，请使用上方的对应入口。",
                             actionTitle: "添加 JSON 音源",
                             action: { showAddSource = true }
                         )
@@ -63,7 +66,7 @@ struct SourcesView: View {
                     }
                     .buttonStyle(.plain)
 
-                    Text("JSON 音源由你自行配置；洛雪 JS 音源为社区自定义脚本，歌曲搜索使用应用内置的平台接口，播放地址由脚本向指定地址请求。请只添加你有权使用的音源，并遵守当地法律与版权规定。")
+                    Text("JSON 音源由你自行配置；洛雪 JS 与 MusicFree 音源为社区自定义脚本，请只添加你有权使用的音源，并遵守当地法律与版权规定。")
                         .font(LXFont.caption(11))
                         .foregroundStyle(LXPalette.textTertiary)
                         .lineSpacing(4)
@@ -78,6 +81,9 @@ struct SourcesView: View {
             .scrollIndicators(.hidden)
             .background(Color.clear)
             .toolbar(.hidden, for: .navigationBar)
+            .navigationDestination(isPresented: $showMusicFreeSources) {
+                MusicFreeSourcesView()
+            }
             .sheet(isPresented: $showAddSource) {
                 AddSourceView()
             }
@@ -140,7 +146,7 @@ struct SourcesView: View {
                 Text("音源")
                     .font(LXFont.display(30))
                     .foregroundStyle(LXPalette.textPrimary)
-                Text("JSON / 洛雪 JS 音源 · 自动选路 · 失败切换")
+                Text("JSON / 洛雪 JS / MusicFree 音源 · 自动选路 · 失败切换")
                     .font(LXFont.caption(12))
                     .foregroundStyle(LXPalette.textSecondary)
             }
@@ -155,6 +161,11 @@ struct SourcesView: View {
                     showAddLXSource = true
                 } label: {
                     Label("导入洛雪 JS 音源", systemImage: "chevron.left.forwardslash.chevron.right")
+                }
+                Button {
+                    showMusicFreeSources = true
+                } label: {
+                    Label("导入 / 管理 MusicFree 音源", systemImage: MusicFreeBrand.symbol)
                 }
             } label: {
                 Image(systemName: "plus")
@@ -266,6 +277,85 @@ struct SourcesView: View {
         return String(
             localized: "\(lxSources.scriptCount) 个脚本 · \(available) 个平台可用"
         )
+    }
+
+    // MARK: - MusicFree sources
+
+    private var musicFreeSourcesCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            NavigationLink {
+                MusicFreeSourcesView()
+            } label: {
+                HStack(alignment: .top, spacing: 12) {
+                    SourceIcon(symbol: MusicFreeBrand.symbol, tint: MusicFreeBrand.tint, size: 46)
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 8) {
+                            Text("MusicFree 音源")
+                                .font(LXFont.body(16, weight: .semibold))
+                                .foregroundStyle(LXPalette.textPrimary)
+                            CapsuleTag(
+                                text: "订阅 / 插件",
+                                icon: "shippingbox",
+                                tint: MusicFreeBrand.tint
+                            )
+                        }
+                        Text("导入 MusicFree 订阅或插件，像内置音源一样搜索；播放地址由插件在本地解析。")
+                            .font(LXFont.caption(12))
+                            .foregroundStyle(LXPalette.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .lineSpacing(2)
+                        Text(musicFreeSummary)
+                            .font(LXFont.caption(11, weight: .semibold))
+                            .foregroundStyle(LXPalette.textTertiary)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    Spacer(minLength: 4)
+
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(LXPalette.textTertiary)
+                        .padding(.top, 8)
+                }
+            }
+            .buttonStyle(.plain)
+
+            NavigationLink {
+                MusicFreeSourcesView()
+            } label: {
+                HStack(spacing: 7) {
+                    Image(systemName: "plus.circle.fill")
+                        .font(.system(size: 13, weight: .semibold))
+                    Text("导入 / 管理 MusicFree 音源")
+                        .font(LXFont.caption(12, weight: .semibold))
+                    Spacer(minLength: 4)
+                    Text("订阅链接 / 插件 / 粘贴 / 文件")
+                        .font(LXFont.caption(11))
+                        .foregroundStyle(LXPalette.textTertiary)
+                }
+                .foregroundStyle(LXPalette.textPrimary)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .background(Capsule().fill(LXPalette.card.opacity(0.72)))
+                .overlay(Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.8))
+            }
+            .buttonStyle(PressableButtonStyle(scale: 0.97))
+            .accessibilityLabel("导入或管理 MusicFree 音源")
+        }
+        .padding(16)
+        .lxGlass(radius: 28)
+    }
+
+    private var musicFreeSummary: String {
+        let total = musicFreeSources.sourceCount
+        guard total > 0 else {
+            return String(localized: "尚未导入 MusicFree 订阅或插件")
+        }
+        let ready = musicFreeSources.readySourceCount
+        let failed = musicFreeSources.failedSourceCount
+        return String(localized: "\(total) 个插件 · \(ready) 个就绪 · \(failed) 个失败")
     }
 
     // MARK: - Auto route

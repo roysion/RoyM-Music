@@ -87,7 +87,10 @@ struct LXImportSmoke {
                 throw ImportSmokeError("unexpected imported source metadata: \(record.metadata)")
             }
             let platforms = manager.availablePlatforms.map { $0.rawValue }.joined(separator: ",")
-            guard Set(manager.availablePlatforms) == Set(LXPlatform.allCases),
+            let importedPlatforms = Set(manager.availablePlatforms)
+            let legacyPlatforms: Set<LXPlatform> = [.kw, .kg, .tx, .wy, .mg]
+            guard importedPlatforms.isSuperset(of: legacyPlatforms),
+                  importedPlatforms.isSubset(of: Set(LXPlatform.allCases)),
                   manager.qualities(for: .kw) == [.standard] else {
                 throw ImportSmokeError("unexpected imported platform support: \(platforms)")
             }

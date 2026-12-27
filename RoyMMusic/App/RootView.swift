@@ -161,6 +161,9 @@ struct RootView: View {
             await app.lxSources.start()
         }
         .task {
+            await app.musicFreeSources.start()
+        }
+        .task {
             await app.downloads.backfillCoversIfNeeded()
         }
         .onChange(of: scenePhase) { _, newPhase in
@@ -170,6 +173,7 @@ struct RootView: View {
                 await registry.refreshHealth()
             }
         }
+        .environmentObject(app.musicFreeSources)
     }
 
     /// First-run onboarding is driven directly by the persisted flag so that

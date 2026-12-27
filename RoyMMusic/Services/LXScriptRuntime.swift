@@ -257,7 +257,7 @@ final class LXScriptRuntime: @unchecked Sendable {
 
         var declarations: [LXPlatform: LXDeclaredSource] = [:]
         for (key, rawValue) in sourceMap {
-            guard let platform = LXPlatform(rawValue: key),
+            guard let platform = declarationPlatform(for: key),
                   let source = rawValue as? [String: Any] else { continue }
             if let type = source["type"] as? String, type != "music" { continue }
             let actions: [String]
@@ -276,6 +276,13 @@ final class LXScriptRuntime: @unchecked Sendable {
                 qualities.append(quality)
             }
             guard !qualities.isEmpty else { continue }
+            // Soda Music appears as both `qs` and `sd` (and sometimes the full
+            // name) in real scripts. Keep the canonical declaration when both
+            // shapes are present instead of letting dictionary order decide.
+            if declarations[platform] != nil,
+               key.lowercased() != platform.rawValue {
+                continue
+            }
             declarations[platform] = LXDeclaredSource(
                 platform: platform,
                 name: source["name"] as? String,
@@ -289,6 +296,21 @@ final class LXScriptRuntime: @unchecked Sendable {
             )
         }
         return .success(declarations)
+    }
+
+    /// Maps the platform keys used by LX scripts onto the app's platform set.
+    /// Soda Music is declared as `qs` by newer sources and as `sd` by older
+    /// versions; `qishui` / `soda` are used by some third-party scripts. All of
+    /// them fold onto `.qs` so a script declaring `qs` and `sd` does not create
+    /// a duplicate platform. Unsupported keys such as `joox` still return nil
+    /// and are ignored.
+    private static func declarationPlatform(for key: String) -> LXPlatform? {
+        switch key.lowercased() {
+        case "sd", "qishui", "soda":
+            return .qs
+        default:
+            return LXPlatform(rawValue: key)
+        }
     }
 
     // MARK: - Handler invocation

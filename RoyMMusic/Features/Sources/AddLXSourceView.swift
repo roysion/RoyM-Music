@@ -129,7 +129,7 @@ struct AddLXSourceView: View {
                 Text("导入洛雪 JS 自定义源")
                     .font(LXFont.body(16, weight: .semibold))
                     .foregroundStyle(LXPalette.textPrimary)
-                Text("兼容洛雪音乐自定义源协议，目前使用脚本的 musicUrl 动作解析播放地址。预览时会初始化脚本并检查支持的平台，确认后才会导入。")
+                Text("兼容洛雪音乐自定义源协议，目前使用脚本的 musicUrl 动作解析播放地址。预览时会初始化脚本并检查支持的平台，确认后才会导入。MusicFree 插件请使用「MusicFree 音源」入口。")
                     .font(LXFont.caption(12))
                     .foregroundStyle(LXPalette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -211,7 +211,7 @@ struct AddLXSourceView: View {
                 .accessibilityLabel("下载并预览 JS 音源")
             }
 
-            Text("预览时会校验脚本元数据与平台声明并显示详情，确认后才会导入；不兼容的 JSON 音源请返回上一页，使用「添加 JSON 音源」。")
+            Text("预览时会校验脚本元数据与平台声明并显示详情，确认后才会导入；JSON 音源请使用「添加 JSON 音源」，MusicFree 插件请使用「MusicFree 音源」。")
                 .font(LXFont.caption(11))
                 .foregroundStyle(LXPalette.textTertiary)
                 .lineSpacing(2)
@@ -718,7 +718,9 @@ struct AddLXSourceView: View {
         }
         scriptText = text
         importedFileName = nil
-        validationError = nil
+        validationError = MusicFreeContentDetector.isPlugin(text)
+            ? MusicFreeContentGuidance.notLXSource
+            : nil
         Haptic.light()
     }
 
@@ -740,7 +742,20 @@ struct AddLXSourceView: View {
         Task { @MainActor in
             defer { isImporting = false }
             do {
-                let preview = try await lxSources.previewScript(from: url)
+                let text = try await downloadRemoteScript(url)
+                if MusicFreeContentDetector.isPlugin(text) {
+                    validationError = MusicFreeContentGuidance.notLXSource
+                    pendingPreview = nil
+                    return
+                }
+                let label = url.lastPathComponent.isEmpty
+                    ? (url.host ?? url.absoluteString)
+                    : url.lastPathComponent
+                let preview = try await lxSources.previewScript(
+                    text: text,
+                    sourceLabel: label,
+                    sourceURL: url.absoluteString
+                )
                 pendingPreview = preview
                 Haptic.light()
             } catch {
@@ -754,6 +769,11 @@ struct AddLXSourceView: View {
         let text = scriptText
         guard !text.lxTrimmed.isEmpty else {
             validationError = String(localized: "请先粘贴脚本内容。")
+            return
+        }
+        if MusicFreeContentDetector.isPlugin(text) {
+            pendingPreview = nil
+            validationError = MusicFreeContentGuidance.notLXSource
             return
         }
         Haptic.light()
@@ -824,6 +844,40 @@ struct AddLXSourceView: View {
         return text
     }
 
+    /// Downloads remote script text so MusicFree plugins can be identified
+    /// before a 洛雪 preview is attempted. The error mapping mirrors
+    /// `LXSourceManager` so existing download failures keep their messages.
+    private func downloadRemoteScript(_ url: URL) async throws -> String {
+        guard let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https" else {
+            throw LXImportError.invalidURL
+        }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 20
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.setValue("RoyMMusic-LX-Importer", forHTTPHeaderField: "User-Agent")
+        let data: Data
+        do {
+            let (body, response) = try await URLSession.shared.data(for: request)
+            if let http = response as? HTTPURLResponse,
+               !(200..<300).contains(http.statusCode) {
+                throw LXImportError.downloadFailed("HTTP \(http.statusCode)")
+            }
+            data = body
+        } catch let error as LXImportError {
+            throw error
+        } catch {
+            throw LXImportError.downloadFailed(error.localizedDescription)
+        }
+        guard data.count <= LXSourceManager.maxScriptBytes else {
+            throw LXImportError.tooLarge
+        }
+        guard let text = String(data: data, encoding: .utf8) else {
+            throw LXImportError.invalidText
+        }
+        return text
+    }
+
     private func loadSingleScriptFile(_ url: URL) {
         do {
             let text = try readScriptFile(url)
@@ -833,7 +887,9 @@ struct AddLXSourceView: View {
             pendingPreview = nil
             batchEntries = []
             batchResultRows = []
-            validationError = nil
+            validationError = MusicFreeContentDetector.isPlugin(text)
+                ? MusicFreeContentGuidance.notLXSource
+                : nil
             Haptic.light()
         } catch {
             validationError = String(
@@ -860,6 +916,17 @@ struct AddLXSourceView: View {
                 batchProgressText = String(
                     localized: "正在检查 \(index + 1)/\(drafts.count)：\(draft.fileName)"
                 )
+                if let text = draft.text, MusicFreeContentDetector.isPlugin(text) {
+                    collected.append(
+                        BatchFilePreview(
+                            fileName: draft.fileName,
+                            preview: nil,
+                            errorMessage: MusicFreeContentGuidance.notLXSource
+                        )
+                    )
+                    batchEntries = collected
+                    continue
+                }
                 if let text = draft.text {
                     do {
                         let preview = try await lxSources.previewScript(

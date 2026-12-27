@@ -603,6 +603,15 @@ final class LXSourceManager: ObservableObject {
         persist()
     }
 
+    /// Moves a source to the very top of the playback-resolution priority
+    /// order, keeping its runtime and configuration intact.
+    func moveToTop(_ id: UUID) {
+        guard let index = items.firstIndex(where: { $0.id == id }), index > 0 else { return }
+        let item = items.remove(at: index)
+        items.insert(item, at: 0)
+        persist()
+    }
+
     private func discardRuntime(for id: UUID) {
         initTasks[id]?.cancel()
         initTasks.removeValue(forKey: id)

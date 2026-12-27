@@ -77,6 +77,15 @@ enum PlatformChartError: LocalizedError {
 ///   Shape: `{ code: "000000", columnInfo: { columnTitle, contents: [{
 ///   objectInfo: { songId, copyrightId, songName, singer, album, albumId,
 ///   albumImgs, newRateFormats, rateFormats, length, lrcUrl, mrcUrl, trcUrl } }] } }`.
+///
+/// - 汽水音乐: GET `https://api5-lf.qishui.com/luna/charts/{id}?charge=0`
+///   with the music app's `com.luna.music` user agent, `X-Argus: =`, and
+///   `x-common-params-v2: channel=appstore&aid=8478&device_id=1100210274091033`.
+///   Shape: `{ chart: { title, track_ranks: [{ track: { id, name,
+///   artists: [{ name }], album: { id, name, url_cover }, duration } }] } }`.
+///   `duration` is milliseconds. Covers combine `album.url_cover.uri` with
+///   `urls[0]` and `template_prefix` as
+///   `{urls[0]}{uri}~{template_prefix}-resize:960:960.png`.
 enum PlatformCharts {
     // MARK: - Public API
 
@@ -106,6 +115,8 @@ enum PlatformCharts {
             fetched = try await fetchNetEase(playlistID: boardID, limit: count)
         case .migu:
             fetched = try await fetchMigu(columnID: boardID, limit: count)
+        case .soda:
+            fetched = try await fetchSoda(boardID: boardID, limit: count)
         case .aggregate:
             throw PlatformChartError.unsupportedBoard
         }
@@ -1053,6 +1064,137 @@ enum PlatformCharts {
         return nonEmpty(
             string(item["img3"]) ?? string(item["img2"]) ?? string(item["img1"])
         )
+    }
+
+    // MARK: - Soda Music (汽水音乐)
+
+    private static func fetchSoda(boardID: String, limit: Int) async throws -> FetchedChart {
+        guard let url = makeURL(
+            "https://api5-lf.qishui.com/luna/charts/\(boardID)",
+            [("charge", "0")]
+        ) else {
+            throw PlatformChartError.invalidURL
+        }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 20
+        request.setValue(sodaUserAgent, forHTTPHeaderField: "User-Agent")
+        request.setValue("*/*", forHTTPHeaderField: "Accept")
+        request.setValue(
+            "application/json; charset=UTF-8",
+            forHTTPHeaderField: "Content-Type"
+        )
+        request.setValue("=", forHTTPHeaderField: "X-Argus")
+        request.setValue(
+            "channel=appstore&aid=8478&device_id=1100210274091033",
+            forHTTPHeaderField: "x-common-params-v2"
+        )
+        let json = try await performJSON(request)
+        try Task.checkCancellation()
+        guard let chart = json["chart"] as? [String: Any] else {
+            throw PlatformChartError.service(
+                string(json["msg"]) ?? String(localized: "汽水音乐榜单服务暂不可用")
+            )
+        }
+        let rawItems = (chart["track_ranks"] as? [Any]) ?? []
+        var tracks: [Track] = []
+        for raw in rawItems {
+            guard tracks.count < limit,
+                  let rank = raw as? [String: Any],
+                  let item = rank["track"] as? [String: Any],
+                  let track = sodaTrack(from: item) else { continue }
+            tracks.append(track)
+        }
+        return FetchedChart(title: string(chart["title"]), tracks: tracks)
+    }
+
+    private static let sodaUserAgent =
+        "com.luna.music/100159040 (Linux; U; Android 11; zh_CN; Cronet/TTNetVersion:dd1b0931 2024-06-28 QuicVersion:d299248d 2024-04-09)"
+
+    private static func sodaTrack(from item: [String: Any]) -> Track? {
+        guard let songID = nonEmpty(string(item["id"])) else { return nil }
+        let title = decodeHTML(string(item["name"]) ?? "")
+        guard !title.isEmpty else { return nil }
+        let artist = decodeHTML(singerNames(item["artists"]))
+        let album = item["album"] as? [String: Any]
+        let albumName = decodeHTML(string(album?["name"]) ?? "")
+        let albumID = string(album?["id"]) ?? ""
+        let duration = positiveDuration(double(item["duration"]).map { $0 / 1000 })
+        let cover = sodaCover(album?["url_cover"])
+        let (types, typeMap) = qualityPayloads(sodaQualities(item))
+        var info: [String: Any] = [
+            "id": songID,
+            "songmid": songID,
+            "name": title,
+            "singer": artist.isEmpty ? String(localized: "未知艺人") : artist,
+            "artist": artist.isEmpty ? String(localized: "未知艺人") : artist,
+            "albumName": albumName,
+            "albumId": albumID,
+            "source": LXPlatform.qs.rawValue,
+            "interval": formatPlayTime(duration),
+            "img": imageValue(cover),
+            "lrc": NSNull(),
+            "types": types,
+            "_types": typeMap,
+            "typeUrl": [:]
+        ]
+        if let duration {
+            info["_interval"] = duration
+        }
+        return makeTrack(
+            platform: .qs,
+            songID: songID,
+            title: title,
+            artist: artist,
+            album: albumName,
+            duration: duration,
+            coverURL: cover,
+            musicInfo: info
+        )
+    }
+
+    private static func sodaCover(_ value: Any?) -> String? {
+        guard let cover = value as? [String: Any],
+              let uri = nonEmpty(string(cover["uri"])),
+              let urls = cover["urls"] as? [Any],
+              let base = urls.compactMap({ nonEmpty(string($0)) }).first,
+              let template = nonEmpty(string(cover["template_prefix"])) else {
+            return nil
+        }
+        let directory = base.hasSuffix("/") ? base : base + "/"
+        return normalizeCover("\(directory)\(uri)~\(template)-resize:960:960.png")
+    }
+
+    /// Soda labels its bit rates as medium/higher/highest/lossless. Map them
+    /// onto the app's four quality buckets so the musicInfo `types` payload
+    /// stays useful to the custom source.
+    private static func sodaQualities(_ item: [String: Any]) -> [ChartQualityEntry] {
+        guard let rawRates = item["bit_rates"] as? [Any] else { return [] }
+        var entries: [ChartQualityEntry] = []
+        for raw in rawRates {
+            guard let rate = raw as? [String: Any] else { continue }
+            let label = (string(rate["quality"]) ?? "").lowercased()
+            let quality: AudioQuality
+            switch label {
+            case "medium":
+                quality = .standard
+            case "higher", "highest":
+                quality = .high
+            case "lossless":
+                quality = .lossless
+            case "spatial", "hi_res", "hires":
+                quality = .hiRes
+            default:
+                continue
+            }
+            entries.append(
+                ChartQualityEntry(
+                    quality: quality,
+                    size: formatBytes(double(rate["size"])),
+                    hash: nil
+                )
+            )
+        }
+        return entries
     }
 
     // MARK: - NetEase weapi helpers

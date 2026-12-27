@@ -45,7 +45,7 @@ enum ChartCategory: String, CaseIterable, Identifiable, Hashable, Sendable {
 }
 
 /// A selectable chart provider. `.aggregate` merges the built-in platform search
-/// across all enabled sources, while the other cases map to the five LX platform
+/// across all enabled sources, while the other cases map to the six LX platform
 /// adapters used by the rest of the app.
 enum ChartSource: String, CaseIterable, Identifiable, Hashable, Sendable {
     case aggregate
@@ -54,6 +54,7 @@ enum ChartSource: String, CaseIterable, Identifiable, Hashable, Sendable {
     case qq
     case netease
     case migu
+    case soda
 
     var id: String { rawValue }
 
@@ -65,6 +66,7 @@ enum ChartSource: String, CaseIterable, Identifiable, Hashable, Sendable {
         case .qq: return String(localized: "QQ音乐")
         case .netease: return String(localized: "网易云音乐")
         case .migu: return String(localized: "咪咕音乐")
+        case .soda: return String(localized: "汽水音乐")
         }
     }
 
@@ -76,6 +78,7 @@ enum ChartSource: String, CaseIterable, Identifiable, Hashable, Sendable {
         case .qq: return String(localized: "QQ音乐")
         case .netease: return String(localized: "网易云")
         case .migu: return String(localized: "咪咕")
+        case .soda: return String(localized: "汽水")
         }
     }
 
@@ -87,6 +90,7 @@ enum ChartSource: String, CaseIterable, Identifiable, Hashable, Sendable {
         case .qq: return "music.note.list"
         case .netease: return "music.quarternote.3"
         case .migu: return "dot.radiowaves.left.and.right"
+        case .soda: return "bubbles.and.sparkles"
         }
     }
 
@@ -100,6 +104,7 @@ enum ChartSource: String, CaseIterable, Identifiable, Hashable, Sendable {
         case .qq: return "#22C55E"
         case .netease: return "#FF4D4F"
         case .migu: return "#FF4FA3"
+        case .soda: return "#4FF259"
         }
     }
 
@@ -111,6 +116,7 @@ enum ChartSource: String, CaseIterable, Identifiable, Hashable, Sendable {
         case .qq: return .tx
         case .netease: return .wy
         case .migu: return .mg
+        case .soda: return .qs
         }
     }
 
@@ -119,11 +125,11 @@ enum ChartSource: String, CaseIterable, Identifiable, Hashable, Sendable {
     /// The four category slots for this source.
     ///
     /// Official board identifiers were checked against the live platform APIs on
-    /// 2026-12-21. When a platform does not publish an official board for a slot
-    /// (currently the "classic" slot for 酷狗/QQ/网易云/咪咕), the slot is flagged
-    /// as an aggregate fallback instead of being mapped to an unrelated board.
-    /// `ChartStore` fills those slots from the aggregated chart and the UI labels
-    /// them as `聚合回退`.
+    /// 2026-12-27. When a platform does not publish an official board for a slot
+    /// (the "classic" slot for 酷狗/QQ/网易云/咪咕, and the "rising"/"classic"
+    /// slots for 汽水), the slot is flagged as an aggregate fallback instead of
+    /// being mapped to an unrelated board. `ChartStore` fills those slots from
+    /// the aggregated chart and the UI labels them as `聚合回退`.
     func boards() -> [ChartBoard] {
         switch self {
         case .aggregate:
@@ -161,6 +167,18 @@ enum ChartSource: String, CaseIterable, Identifiable, Hashable, Sendable {
                 officialBoard(.hot, id: "27186466", title: String(localized: "尖叫热歌榜")),
                 officialBoard(.fresh, id: "27553319", title: String(localized: "新歌榜")),
                 officialBoard(.rising, id: "83049116", title: String(localized: "飙升榜")),
+                aggregateBoard(.classic)
+            ]
+        case .soda:
+            // Soda only publishes 热歌榜 and 新歌榜 for the four category slots.
+            // Its other official boards (欧美榜 7061475546400005410 and
+            // 音乐人歌曲榜 7415959718721494311) do not match the remaining
+            // categories, so those slots stay honest aggregate fallbacks
+            // instead of being mislabeled.
+            return [
+                officialBoard(.hot, id: "7036274230471712007", title: String(localized: "热歌榜")),
+                officialBoard(.fresh, id: "7060812597884869927", title: String(localized: "新歌榜")),
+                aggregateBoard(.rising),
                 aggregateBoard(.classic)
             ]
         }

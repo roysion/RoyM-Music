@@ -54,6 +54,21 @@ final class SourceRegistry: ObservableObject {
         }
     }
 
+    /// Imported MusicFree plugins. Search, stream resolution and lyrics are
+    /// routed through this manager exactly like LX custom sources.
+    var musicFreeSources: MusicFreeSourceManager? {
+        didSet {
+            musicFreeObservation?.cancel()
+            guard let musicFreeSources else {
+                musicFreeObservation = nil
+                return
+            }
+            musicFreeObservation = musicFreeSources.objectWillChange.sink { [weak self] _ in
+                self?.objectWillChange.send()
+            }
+        }
+    }
+
     static let builtinSourceName = String(localized: "RoyM音乐示例音源")
     static let builtinSourceSummary = String(
         localized: "8 首原创合成曲目 · 离线可用 · 可随时删除或恢复"
@@ -94,6 +109,7 @@ final class SourceRegistry: ObservableObject {
     }
 
     private var lxObservation: AnyCancellable?
+    private var musicFreeObservation: AnyCancellable?
 
     init() {
         if let saved = DiskStore.load([MusicSourceConfig].self, from: "sources.json") {
@@ -122,7 +138,9 @@ final class SourceRegistry: ObservableObject {
     }
 
     var onlineSourceCount: Int {
-        enabledSources.count + (lxSources?.availablePlatforms.count ?? 0)
+        enabledSources.count
+            + (lxSources?.availablePlatforms.count ?? 0)
+            + (musicFreeSources?.availableSourceCount ?? 0)
     }
 
     var isBuiltinSourceEnabled: Bool {
@@ -137,7 +155,8 @@ final class SourceRegistry: ObservableObject {
         let sourceData = (try? encoder.encode(enabledSources)) ?? Data()
         let sourceSignature = sourceData.base64EncodedString()
         let lxSignature = lxSources?.availablePlatforms.map(\.rawValue).joined(separator: ",") ?? ""
-        return "\(demoSourceRemoved ? "0" : "1")|\(sourceSignature)|\(lxSignature)"
+        let musicFreeSignature = musicFreeSources?.sourceSignature ?? ""
+        return "\(demoSourceRemoved ? "0" : "1")|\(sourceSignature)|\(lxSignature)|\(musicFreeSignature)"
     }
 
     func displayName(for sourceID: String?) -> String {
@@ -146,6 +165,10 @@ final class SourceRegistry: ObservableObject {
         if sourceID == "local" { return String(localized: "本地音乐") }
         if let source = source(withID: sourceID) { return source.name }
         if let platform = LXPlatform.fromSourceID(sourceID) { return platform.title }
+        if let name = musicFreeSources?.displayName(forSourceID: sourceID) { return name }
+        if sourceID.hasPrefix(MusicFreeSourceRecord.sourceIDPrefix) {
+            return String(localized: "MusicFree 音源")
+        }
         return String(localized: "不可用的音源")
     }
 
@@ -519,6 +542,15 @@ final class SourceRegistry: ObservableObject {
             merge(lxOutcome.candidates)
         }
 
+        if let musicFreeSources {
+            let musicFreeOutcome = await musicFreeSources.searchAll(
+                query: trimmed,
+                limit: limitPerSource
+            )
+            failures.append(contentsOf: musicFreeOutcome.failures)
+            merge(musicFreeOutcome.candidates)
+        }
+
         if includeDemo, isBuiltinSourceEnabled {
             let demoResults = DemoLibrary.shared.search(query: trimmed, limit: limitPerSource)
             for demo in demoResults where indexByKey[demo.identityKey] == nil {
@@ -686,6 +718,14 @@ final class SourceRegistry: ObservableObject {
                     }
                     return try await lxSources.resolve(lx: payload, quality: quality)
                 }
+                if let payload = candidate.musicFree {
+                    guard let musicFreeSources else {
+                        throw SourceClientError.invalidPayload(
+                            String(localized: "MusicFree 音源管理器不可用。")
+                        )
+                    }
+                    return try await musicFreeSources.resolve(payload: payload, quality: quality)
+                }
                 guard let source = source(withID: candidate.sourceID),
                       isEnabled(source.id) else {
                     return nil
@@ -760,10 +800,17 @@ final class SourceRegistry: ObservableObject {
     }
 
     private func lxPlaybackHint(for track: Track) -> String {
-        guard track.allCandidates.contains(where: { $0.lx != nil }) else { return "" }
-        return String(
-            localized: "（该曲目使用了洛雪 JS 音源；若脚本搜索正常但无法播放，通常是脚本自己的远程解析服务不可用）"
-        )
+        if track.allCandidates.contains(where: { $0.lx != nil }) {
+            return String(
+                localized: "（该曲目使用了洛雪 JS 音源；若脚本搜索正常但无法播放，通常是脚本自己的远程解析服务不可用）"
+            )
+        }
+        if track.allCandidates.contains(where: { $0.musicFree != nil }) {
+            return String(
+                localized: "（该曲目使用了 MusicFree JS 音源；若搜索正常但无法播放，通常是插件自身的解析接口不可用或需要登录凭据）"
+            )
+        }
+        return ""
     }
 
     private func orderedCandidates(for track: Track) -> [TrackCandidate] {
@@ -774,12 +821,31 @@ final class SourceRegistry: ObservableObject {
         let lxPriority = Dictionary(uniqueKeysWithValues: lxPlatforms.enumerated().map { index, platform in
             (platform.sourceID, sources.count + index)
         })
+        let musicFreeBase = sources.count + lxPlatforms.count
+        let musicFreePriority = Dictionary(uniqueKeysWithValues: (musicFreeSources?.orderedScriptIDs ?? []).enumerated().map { index, scriptID in
+            (scriptID, musicFreeBase + index)
+        })
         let active = track.allCandidates.enumerated().filter { _, candidate in
-            candidatePriority(candidate, jsonPriority: jsonPriority, lxPriority: lxPriority) != nil
+            candidatePriority(
+                candidate,
+                jsonPriority: jsonPriority,
+                lxPriority: lxPriority,
+                musicFreePriority: musicFreePriority
+            ) != nil
         }
         return active.sorted { lhs, rhs in
-            let left = candidatePriority(lhs.element, jsonPriority: jsonPriority, lxPriority: lxPriority) ?? Int.max
-            let right = candidatePriority(rhs.element, jsonPriority: jsonPriority, lxPriority: lxPriority) ?? Int.max
+            let left = candidatePriority(
+                lhs.element,
+                jsonPriority: jsonPriority,
+                lxPriority: lxPriority,
+                musicFreePriority: musicFreePriority
+            ) ?? Int.max
+            let right = candidatePriority(
+                rhs.element,
+                jsonPriority: jsonPriority,
+                lxPriority: lxPriority,
+                musicFreePriority: musicFreePriority
+            ) ?? Int.max
             if left == right { return lhs.offset < rhs.offset }
             return left < right
         }.prefix(5).map { $0.element }
@@ -788,11 +854,19 @@ final class SourceRegistry: ObservableObject {
     private func candidatePriority(
         _ candidate: TrackCandidate,
         jsonPriority: [String: Int],
-        lxPriority: [String: Int]
+        lxPriority: [String: Int],
+        musicFreePriority: [UUID: Int]
     ) -> Int? {
         if let payload = candidate.lx {
             guard let lxSources, !lxSources.qualities(for: payload.platform).isEmpty else { return nil }
             return lxPriority[payload.platform.sourceID]
+        }
+        if let payload = candidate.musicFree {
+            guard let musicFreeSources,
+                  musicFreeSources.isAvailable(scriptID: payload.scriptID) else {
+                return nil
+            }
+            return musicFreePriority[payload.scriptID]
         }
         guard let source = source(withID: candidate.sourceID), isEnabled(source.id) else { return nil }
         return jsonPriority[source.id]
@@ -801,6 +875,11 @@ final class SourceRegistry: ObservableObject {
     private func candidateQualities(_ candidate: TrackCandidate) -> [AudioQuality] {
         if let payload = candidate.lx {
             return lxSources?.qualities(for: payload.platform) ?? []
+        }
+        if let payload = candidate.musicFree {
+            guard let musicFreeSources else { return [] }
+            let qualities = musicFreeSources.qualities(for: payload)
+            return qualities.isEmpty ? candidate.qualities : qualities
         }
         guard let source = source(withID: candidate.sourceID), isEnabled(source.id) else { return [] }
         return source.qualities
@@ -852,6 +931,14 @@ final class SourceRegistry: ObservableObject {
     func fetchLyrics(for track: Track) async -> ParsedLyrics? {
         guard track.kind == .remote else { return nil }
         for candidate in orderedCandidates(for: track) {
+            if let payload = candidate.musicFree {
+                if let musicFreeSources,
+                   let parsed = await musicFreeSources.lyrics(for: payload),
+                   !parsed.isEmpty {
+                    return parsed
+                }
+                continue
+            }
             guard let source = source(withID: candidate.sourceID),
                   isEnabled(source.id),
                   let lyric = source.endpoints.lyric else { continue }

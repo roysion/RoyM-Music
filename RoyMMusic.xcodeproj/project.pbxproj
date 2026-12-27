@@ -75,6 +75,13 @@
 		AD411998CBEBB3C292617FB6 /* LyricsService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A01215914F9BD20A7965C50C /* LyricsService.swift */; };
 		AF01DC934C5FB33C55697AAE /* MediaResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = A244606058FE91C8668C6229 /* MediaResolver.swift */; };
 		A8A24885095E06F09DCAA3C1 /* MiniPlayerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0C4023417757A759F5CC79F /* MiniPlayerView.swift */; };
+		A27A6D758E670BD4DDE5C05F /* MusicFree.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC8861712FA225CC350FD02C /* MusicFree.swift */; };
+		A16AF71BCF5206AE31F33567 /* MusicFreeCrypto.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC60261088BECDA74C98067B /* MusicFreeCrypto.swift */; };
+		AE511238C03B1AC8520ADE92 /* MusicFreeImportDetection.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA6C7FBACE1D84E22D3C8749 /* MusicFreeImportDetection.swift */; };
+		A14488C51E31495E12EC2A46 /* MusicFreeJSPrelude.swift in Sources */ = {isa = PBXBuildFile; fileRef = A951D62C413DAB59EE4B00AF /* MusicFreeJSPrelude.swift */; };
+		A2EA76EA2B5B983B126E3013 /* MusicFreeScriptRuntime.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD79F40273C85193E83D93E9 /* MusicFreeScriptRuntime.swift */; };
+		A11C15B0158C00C8132D485E /* MusicFreeSourceManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = ADA3141882120507CF544998 /* MusicFreeSourceManager.swift */; };
+		A1DC73875ADFDA6B5BA26CC2 /* MusicFreeSourcesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D168DC7D82E1B210F18635 /* MusicFreeSourcesView.swift */; };
 		A5197E9526F9171385AC1E14 /* MusicSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = A686773ACDE14ED6A5E3C215 /* MusicSource.swift */; };
 		AB8EE07CB526BA31563F8221 /* NowPlayingLyricsCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7930F323672FBE135D6FCE1 /* NowPlayingLyricsCoordinator.swift */; };
 		A39684089FF1D3854C12E12E /* NowPlayingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AFC24FFDC68ED488ED15D2B9 /* NowPlayingView.swift */; };
@@ -223,6 +230,13 @@
 		A01215914F9BD20A7965C50C /* LyricsService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LyricsService.swift; sourceTree = "<group>"; };
 		A244606058FE91C8668C6229 /* MediaResolver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaResolver.swift; sourceTree = "<group>"; };
 		A0C4023417757A759F5CC79F /* MiniPlayerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MiniPlayerView.swift; sourceTree = "<group>"; };
+		AC8861712FA225CC350FD02C /* MusicFree.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicFree.swift; sourceTree = "<group>"; };
+		AC60261088BECDA74C98067B /* MusicFreeCrypto.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicFreeCrypto.swift; sourceTree = "<group>"; };
+		AA6C7FBACE1D84E22D3C8749 /* MusicFreeImportDetection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicFreeImportDetection.swift; sourceTree = "<group>"; };
+		A951D62C413DAB59EE4B00AF /* MusicFreeJSPrelude.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicFreeJSPrelude.swift; sourceTree = "<group>"; };
+		AD79F40273C85193E83D93E9 /* MusicFreeScriptRuntime.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicFreeScriptRuntime.swift; sourceTree = "<group>"; };
+		ADA3141882120507CF544998 /* MusicFreeSourceManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicFreeSourceManager.swift; sourceTree = "<group>"; };
+		A1D168DC7D82E1B210F18635 /* MusicFreeSourcesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicFreeSourcesView.swift; sourceTree = "<group>"; };
 		A686773ACDE14ED6A5E3C215 /* MusicSource.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicSource.swift; sourceTree = "<group>"; };
 		A7930F323672FBE135D6FCE1 /* NowPlayingLyricsCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowPlayingLyricsCoordinator.swift; sourceTree = "<group>"; };
 		AFC24FFDC68ED488ED15D2B9 /* NowPlayingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowPlayingView.swift; sourceTree = "<group>"; };
@@ -337,6 +351,7 @@
 				A7D3A68FC57AD089A2F12D2A /* ChartModels.swift */,
 				A524793AA3EE3749A7F25CA7 /* LXMusic.swift */,
 				A1BEDBD9AAD3246BDDD77BA2 /* LibraryModels.swift */,
+				AC8861712FA225CC350FD02C /* MusicFree.swift */,
 				A686773ACDE14ED6A5E3C215 /* MusicSource.swift */,
 				AA4BD868C14EA3CB7EE75D91 /* PlaybackPreferences.swift */,
 				A8DD425A7A56139272A87055 /* Settings.swift */,
@@ -381,6 +396,10 @@
 				AC3F4A99630038242A16ADE4 /* LyricParser.swift */,
 				A01215914F9BD20A7965C50C /* LyricsService.swift */,
 				A244606058FE91C8668C6229 /* MediaResolver.swift */,
+				AC60261088BECDA74C98067B /* MusicFreeCrypto.swift */,
+				A951D62C413DAB59EE4B00AF /* MusicFreeJSPrelude.swift */,
+				AD79F40273C85193E83D93E9 /* MusicFreeScriptRuntime.swift */,
+				ADA3141882120507CF544998 /* MusicFreeSourceManager.swift */,
 				A7930F323672FBE135D6FCE1 /* NowPlayingLyricsCoordinator.swift */,
 				ADE3F403A2B0E253EDCCB795 /* PlatformCharts.swift */,
 				AFEE6ED1F55C5AC278873846 /* PlaybackController.swift */,
@@ -527,6 +546,8 @@
 				A47222F01F4E8E0673DCDA31 /* AddLXSourceView.swift */,
 				A4934EF09825ED4171B29BF2 /* AddSourceView.swift */,
 				A74891B0C53AB528A7ECAF77 /* LXSourcesView.swift */,
+				AA6C7FBACE1D84E22D3C8749 /* MusicFreeImportDetection.swift */,
+				A1D168DC7D82E1B210F18635 /* MusicFreeSourcesView.swift */,
 				AE78BDDEF47228369895F43A /* SourceDetailView.swift */,
 				A103D5FF13E4BCB81B9E7E34 /* SourceGuideView.swift */,
 				AC1DEE62C9336B966E216E15 /* SourcesView.swift */,
@@ -811,6 +832,13 @@
 				AD411998CBEBB3C292617FB6 /* LyricsService.swift in Sources */,
 				AF01DC934C5FB33C55697AAE /* MediaResolver.swift in Sources */,
 				A8A24885095E06F09DCAA3C1 /* MiniPlayerView.swift in Sources */,
+				A27A6D758E670BD4DDE5C05F /* MusicFree.swift in Sources */,
+				A16AF71BCF5206AE31F33567 /* MusicFreeCrypto.swift in Sources */,
+				AE511238C03B1AC8520ADE92 /* MusicFreeImportDetection.swift in Sources */,
+				A14488C51E31495E12EC2A46 /* MusicFreeJSPrelude.swift in Sources */,
+				A2EA76EA2B5B983B126E3013 /* MusicFreeScriptRuntime.swift in Sources */,
+				A11C15B0158C00C8132D485E /* MusicFreeSourceManager.swift in Sources */,
+				A1DC73875ADFDA6B5BA26CC2 /* MusicFreeSourcesView.swift in Sources */,
 				A5197E9526F9171385AC1E14 /* MusicSource.swift in Sources */,
 				AB8EE07CB526BA31563F8221 /* NowPlayingLyricsCoordinator.swift in Sources */,
 				A39684089FF1D3854C12E12E /* NowPlayingView.swift in Sources */,

@@ -1306,6 +1306,9 @@ final class LibraryStore: ObservableObject {
             if let platform = LXPlatform.fromSourceID(sourceID) {
                 return registry.lxSources?.availablePlatforms.contains(platform) ?? false
             }
+            if let scriptID = MusicFreeSourceRecord.scriptID(fromRegistrySourceID: sourceID) {
+                return registry.musicFreeSources?.isAvailable(scriptID: scriptID) ?? false
+            }
             return false
         }
     }

@@ -267,8 +267,14 @@ struct HomeView: View {
         if registry.isTesting { return String(localized: "测速中") }
         let summary = registry.healthSummary
         if summary.lineCount > 0, summary.reachableCount == 0 {
-            let lxCount = max(0, registry.onlineSourceCount - summary.sourceCount)
-            return lxCount > 0
+            // JSON lines are the only ones with health probes. When all of them
+            // are unreachable, keep the JSON-only label unless another online
+            // source family (built-in LX platforms or MusicFree plugins) can
+            // still serve the app.
+            let availablePlatforms = registry.lxSources?.availablePlatforms.count ?? 0
+            let availableMusicFree = registry.musicFreeSources?.availableSourceCount ?? 0
+            let hasNonJSONSource = availablePlatforms + availableMusicFree > 0
+            return hasNonJSONSource
                 ? String(localized: "JSON 待测")
                 : String(localized: "线路待测")
         }

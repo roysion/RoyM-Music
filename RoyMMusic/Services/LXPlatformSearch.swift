@@ -30,7 +30,7 @@ struct LXPlatformSearchItem: Sendable {
     let musicInfoJSON: String
 }
 
-/// Built-in search adapters for the five platforms referenced by the official
+/// Built-in search adapters for the six platforms referenced by the official
 /// LX Music custom-source protocol. Custom-source scripts only resolve URLs;
 /// these adapters supply the song metadata that the host normally provides.
 enum LXPlatformSearch {
@@ -53,6 +53,8 @@ enum LXPlatformSearch {
             return try await searchWy(query: trimmed, limit: count)
         case .mg:
             return try await searchMg(query: trimmed, limit: count)
+        case .qs:
+            return try await searchQs(query: trimmed, limit: count)
         }
     }
 
@@ -943,6 +945,98 @@ enum LXPlatformSearch {
         return results
     }
 
+    // MARK: - Soda Music (汽水音乐)
+
+    /// Soda Music's public car/open search endpoint, as used by the MusicFree
+    /// Soda plugin. `search_source=qishui` selects the Soda catalogue. The API
+    /// returns the display artist/uploader in `author_info.name`, the cover in
+    /// `cover_url`, and the duration in seconds.
+    private static func searchQs(
+        query: String,
+        limit: Int
+    ) async throws -> [LXPlatformSearchItem] {
+        let page = 1
+        let params = [
+            ("keyword", query),
+            ("search_type", "music"),
+            ("limit", "\(limit)"),
+            ("real_offset", "\((page - 1) * limit)"),
+            ("search_source", "qishui")
+        ]
+        guard let url = makeURL(
+            "https://api-vehicle.volcengine.com/v2/search/type",
+            params
+        ) else {
+            throw LXPlatformSearchError.invalidURL
+        }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 20
+        request.setValue(Self.browserUserAgent, forHTTPHeaderField: "User-Agent")
+        request.setValue("application/json, text/plain, */*", forHTTPHeaderField: "Accept")
+        let json = try await performJSON(request)
+        if let errno = int(json["errno"]), errno != 0 {
+            throw LXPlatformSearchError.service(
+                string(json["msg"]) ?? String(localized: "汽水音乐搜索失败")
+            )
+        }
+        guard let data = json["data"] as? [String: Any] else {
+            throw LXPlatformSearchError.service(
+                string(json["msg"]) ?? String(localized: "汽水音乐搜索失败")
+            )
+        }
+        let rawItems = (data["list"] as? [Any]) ?? []
+
+        var results: [LXPlatformSearchItem] = []
+        var seen: Set<String> = []
+        for raw in rawItems {
+            guard results.count < limit, let item = raw as? [String: Any] else { continue }
+            guard let songID = nonEmpty(string(item["item_id"])),
+                  seen.insert(songID).inserted else { continue }
+            let title = decodeHTML(string(item["title"]) ?? "")
+            guard !title.isEmpty else { continue }
+            let artist = decodeHTML(
+                string(JSONTraversal.value(at: "author_info.name", in: item)) ?? ""
+            )
+            let album = decodeHTML(string(item["collection_name"]) ?? "")
+            let albumID = string(item["collection_id"]) ?? ""
+            let duration = positiveDuration(double(item["duration"]))
+            let cover = nonEmpty(string(item["cover_url"]))
+            let displayArtist = artist.isEmpty ? String(localized: "未知艺人") : artist
+            // The search endpoint does not expose per-track quality metadata.
+            let (types, typeMap) = qualityPayloads([])
+            let info: [String: Any] = [
+                "id": songID,
+                "songmid": songID,
+                "name": title,
+                "singer": displayArtist,
+                "artist": displayArtist,
+                "albumName": album,
+                "albumId": albumID,
+                "source": LXPlatform.qs.rawValue,
+                "interval": formatPlayTime(duration),
+                "_interval": duration ?? 0,
+                "img": cover ?? NSNull(),
+                "lrc": NSNull(),
+                "types": types,
+                "_types": typeMap,
+                "typeUrl": [:]
+            ]
+            guard let musicInfoJSON = try? encodeMusicInfo(info) else { continue }
+            results.append(
+                LXPlatformSearchItem(
+                    songID: songID,
+                    title: title,
+                    artist: displayArtist,
+                    album: album,
+                    duration: duration,
+                    coverURL: cover,
+                    musicInfoJSON: musicInfoJSON
+                )
+            )
+        }
+        return results
+    }
+
     // MARK: - Shared helpers
 
     private struct LXQualityEntry {
@@ -1024,6 +1118,17 @@ enum LXPlatformSearch {
         guard let seconds, seconds.isFinite, seconds > 0 else { return "" }
         let total = Int(seconds.rounded())
         return String(format: "%02d:%02d", total / 60, total % 60)
+    }
+
+    private static func positiveDuration(_ value: Double?) -> TimeInterval? {
+        guard let value, value.isFinite, value > 0 else { return nil }
+        return value
+    }
+
+    private static func nonEmpty(_ value: String?) -> String? {
+        guard let value = value?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !value.isEmpty else { return nil }
+        return value
     }
 
     private static func decodeHTML(_ value: String) -> String {

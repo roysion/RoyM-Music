@@ -363,6 +363,13 @@ private struct LXScriptCard: View {
                         .disabled(isFirst)
 
                         Button {
+                            lxSources.moveToTop(item.id)
+                        } label: {
+                            Label("置顶优先级", systemImage: "arrow.up.to.line")
+                        }
+                        .disabled(isFirst)
+
+                        Button {
                             lxSources.move(item.id, by: 1)
                         } label: {
                             Label("降低优先级", systemImage: "arrow.down")

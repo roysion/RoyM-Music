@@ -1,12 +1,13 @@
 import Foundation
 
-/// The five built-in platforms supported by LX Music custom-source scripts.
+/// The six built-in platforms supported by LX Music custom-source scripts.
 enum LXPlatform: String, Codable, CaseIterable, Hashable, Sendable {
     case kw
     case kg
     case tx
     case wy
     case mg
+    case qs
 
     var title: String {
         switch self {
@@ -15,6 +16,7 @@ enum LXPlatform: String, Codable, CaseIterable, Hashable, Sendable {
         case .tx: return String(localized: "QQ音乐")
         case .wy: return String(localized: "网易云音乐")
         case .mg: return String(localized: "咪咕音乐")
+        case .qs: return String(localized: "汽水音乐")
         }
     }
 
@@ -25,6 +27,7 @@ enum LXPlatform: String, Codable, CaseIterable, Hashable, Sendable {
         case .tx: return "QQ"
         case .wy: return String(localized: "网易")
         case .mg: return String(localized: "咪咕")
+        case .qs: return String(localized: "汽水")
         }
     }
 
@@ -37,6 +40,7 @@ enum LXPlatform: String, Codable, CaseIterable, Hashable, Sendable {
         case .tx: return "music.note.list"
         case .wy: return "music.quarternote.3"
         case .mg: return "dot.radiowaves.left.and.right"
+        case .qs: return "bubbles.and.sparkles"
         }
     }
 

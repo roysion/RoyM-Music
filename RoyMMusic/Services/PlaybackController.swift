@@ -799,6 +799,9 @@ final class PlaybackController: ObservableObject {
             if qualities.isEmpty, let payload = candidate.lx {
                 qualities = registry?.lxSources?.qualities(for: payload.platform) ?? []
             }
+            if qualities.isEmpty, let payload = candidate.musicFree {
+                qualities = registry?.musicFreeSources?.qualities(for: payload) ?? []
+            }
             if qualities.isEmpty { qualities = track.qualities }
             let isSaved = preference?.sourceID == candidate.sourceID
                 && (preference?.candidateID == nil || preference?.candidateID == candidate.id)
@@ -1997,6 +2000,12 @@ final class PlaybackController: ObservableObject {
         }
         if let platform = candidate.lx?.platform {
             return platform.title
+        }
+        if let payload = candidate.musicFree {
+            if let name = registry?.musicFreeSources?.displayName(for: payload.scriptID), !name.isEmpty {
+                return name
+            }
+            return String(localized: "MusicFree 音源")
         }
         return candidate.sourceID
     }

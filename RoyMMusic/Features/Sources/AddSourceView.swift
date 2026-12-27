@@ -152,7 +152,7 @@ struct AddSourceView: View {
                 Text("导入 JSON 音源")
                     .font(LXFont.body(16, weight: .semibold))
                     .foregroundStyle(LXPalette.textPrimary)
-                Text("填写或导入一个 JSON 音源配置。应用会把它转换为搜索、播放、歌词请求，并在多条线路之间自动选路。洛雪 JS 自定义源请使用专属入口导入。")
+                Text("填写或导入一个 JSON 音源配置。应用会把它转换为搜索、播放、歌词请求，并在多条线路之间自动选路。洛雪 JS 与 MusicFree 音源请使用各自专属入口导入。")
                     .font(LXFont.caption(12))
                     .foregroundStyle(LXPalette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -476,6 +476,24 @@ struct AddSourceView: View {
             validationError = nil
             return
         }
+
+        if looksLikeLXScript(text) {
+            preview = nil
+            validationError = String(
+                localized: "这是洛雪 JS 音源，不属于 JSON 音源。请关闭当前页面，在「音源」页的「洛雪 JS 音源」卡片中导入。"
+            )
+            return
+        }
+
+        switch MusicFreeContentDetector.kind(of: text) {
+        case .subscription, .plugin:
+            preview = nil
+            validationError = MusicFreeContentGuidance.notJSONSource
+            return
+        case .none:
+            break
+        }
+
         do {
             let data = Data(text.utf8)
             let decoded = try JSONDecoder().decode(MusicSourceConfig.self, from: data)
@@ -501,12 +519,6 @@ struct AddSourceView: View {
         } catch {
             preview = nil
             validationError = error.localizedDescription
-        }
-        if looksLikeLXScript(text) {
-            preview = nil
-            validationError = String(
-                localized: "这是洛雪 JS 音源，不属于 JSON 音源。请关闭当前页面，在「音源」页的「洛雪 JS 音源」卡片中导入。"
-            )
         }
     }
 
@@ -552,14 +564,6 @@ struct AddSourceView: View {
             preview = nil
             return
         }
-        if url.pathExtension.lowercased() == "js" {
-            preview = nil
-            validationError = String(
-                localized: "这是 JavaScript 文件，不属于 JSON 音源。请关闭当前页面，在「音源」页的「洛雪 JS 音源」卡片中导入。"
-            )
-            return
-        }
-
         Haptic.light()
         isFetchingURL = true
         Task { @MainActor in
@@ -590,9 +594,23 @@ struct AddSourceView: View {
                     )
                 }
                 if looksLikeLXScript(text) {
-                    throw SourceValidationError.invalid(
-                        String(localized: "这是洛雪 JS 音源，不属于 JSON 音源。请关闭当前页面，在「音源」页的「洛雪 JS 音源」卡片中导入。")
+                    preview = nil
+                    validationError = String(
+                        localized: "这是洛雪 JS 音源，不属于 JSON 音源。请关闭当前页面，在「音源」页的「洛雪 JS 音源」卡片中导入。"
                     )
+                    return
+                }
+                if MusicFreeContentDetector.kind(of: text) != .none {
+                    preview = nil
+                    validationError = MusicFreeContentGuidance.notJSONSource
+                    return
+                }
+                if url.pathExtension.lowercased() == "js" {
+                    preview = nil
+                    validationError = String(
+                        localized: "这是 JavaScript 文件，不属于 JSON 音源。请关闭当前页面，在「音源」页的「洛雪 JS 音源」卡片中导入。"
+                    )
+                    return
                 }
                 jsonText = text
                 mode = .paste
@@ -632,9 +650,19 @@ struct AddSourceView: View {
                     )
                 }
                 if looksLikeLXScript(text) {
-                    throw SourceValidationError.invalid(
-                        String(localized: "这是洛雪 JS 音源，不属于 JSON 音源。请关闭当前页面，在「音源」页的「洛雪 JS 音源」卡片中导入。")
+                    preview = nil
+                    validationError = String(
+                        localized: "这是洛雪 JS 音源，不属于 JSON 音源。请关闭当前页面，在「音源」页的「洛雪 JS 音源」卡片中导入。"
                     )
+                    return
+                }
+                switch MusicFreeContentDetector.kind(of: text) {
+                case .subscription, .plugin:
+                    preview = nil
+                    validationError = MusicFreeContentGuidance.notJSONSource
+                    return
+                case .none:
+                    break
                 }
                 jsonText = text
                 mode = .paste
