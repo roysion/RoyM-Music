@@ -22616,6 +22616,2518 @@
           }
         }
       }
+    },
+    "%lld 个失败": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld failed"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 個失敗"
+          }
+        }
+      }
+    },
+    "%lld 个就绪": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld ready"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 個就緒"
+          }
+        }
+      }
+    },
+    "%lld 个插件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld plugins"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 個外掛"
+          }
+        }
+      }
+    },
+    "%lld 个插件 · %lld 个就绪 · %lld 个失败": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld plugins · %lld ready · %lld failed"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 個外掛 · %lld 個就緒 · %lld 個失敗"
+          }
+        }
+      }
+    },
+    "%lld/%lld 成功": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld/%lld succeeded"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld/%lld 成功"
+          }
+        }
+      }
+    },
+    "JSON / 洛雪 JS / MusicFree 音源 · 自动选路 · 失败切换": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "JSON / LX JS / MusicFree sources · Auto-routing · Failover"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "JSON / 洛雪 JS / MusicFree 音源 · 自動選路 · 失敗切換"
+          }
+        }
+      }
+    },
+    "JSON 音源由你自行配置；洛雪 JS 与 MusicFree 音源为社区自定义脚本，请只添加你有权使用的音源，并遵守当地法律与版权规定。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "JSON sources are configured by you; LX JS and MusicFree sources are community custom scripts. Only add sources you have the right to use, and follow local laws and copyright rules."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "JSON 音源由你自行配置；洛雪 JS 與 MusicFree 音源為社區自定義指令碼，請只新增你有權使用的音源，並遵守當地法律與版權規定。"
+          }
+        }
+      }
+    },
+    "JSON 音源适合接入自定义音乐 API；如果要使用现成的洛雪 JS 或 MusicFree 音源，请使用上方的对应入口。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "JSON sources connect to custom music APIs; to use ready-made LX JS or MusicFree sources, use the corresponding entry above."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "JSON 音源適合接入自定義音樂 API；如果要使用現成的洛雪 JS 或 MusicFree 音源，請使用上方的對應入口。"
+          }
+        }
+      }
+    },
+    "MusicFree 插件共 %lld 个，%lld 个就绪，%lld 个失败": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MusicFree plugins: %lld total, %lld ready, %lld failed"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MusicFree 外掛共 %lld 個，%lld 個就緒，%lld 個失敗"
+          }
+        }
+      }
+    },
+    "MusicFree 插件加载失败：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to load MusicFree plugin: %@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MusicFree 外掛載入失敗：%@"
+          }
+        }
+      }
+    },
+    "MusicFree 插件加载超时": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MusicFree plugin load timed out"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MusicFree 外掛載入超時"
+          }
+        }
+      }
+    },
+    "MusicFree 插件在本地 JavaScriptCore 中运行，可以向其代码指定的地址发起网络请求。订阅只是插件链接列表，应用会逐个下载并校验；单个插件失败不会影响其余插件。请只导入可信来源的订阅与插件。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MusicFree plugins run in local JavaScriptCore and can make network requests to addresses specified in their code. A subscription is just a list of plugin links that the app downloads and validates one by one; one plugin failing won't affect the others. Import only subscriptions and plugins from trusted sources."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MusicFree 外掛在本地 JavaScriptCore 中執行，可以向其程式碼指定的地址發起網路請求。訂閱只是外掛連結列表，應用會逐個下載並校驗；單個外掛失敗不會影響其餘外掛。請只匯入可信來源的訂閱與外掛。"
+          }
+        }
+      }
+    },
+    "MusicFree 插件尚未初始化": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MusicFree plugin isn't initialized yet"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MusicFree 外掛尚未初始化"
+          }
+        }
+      }
+    },
+    "MusicFree 插件已卸载": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MusicFree plugin was unloaded"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MusicFree 外掛已卸載"
+          }
+        }
+      }
+    },
+    "MusicFree 插件执行失败": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MusicFree plugin execution failed"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MusicFree 外掛執行失敗"
+          }
+        }
+      }
+    },
+    "MusicFree 插件调用超时（网络过慢或插件没有返回结果）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MusicFree plugin call timed out (slow network or the plugin returned no result)"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MusicFree 外掛呼叫超時（網路過慢或外掛沒有返回結果）"
+          }
+        }
+      }
+    },
+    "MusicFree 插件返回了无法识别的数据": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MusicFree plugin returned unrecognized data"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MusicFree 外掛返回了無法識別的資料"
+          }
+        }
+      }
+    },
+    "MusicFree 插件链接": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MusicFree plugin link"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MusicFree 外掛連結"
+          }
+        }
+      }
+    },
+    "MusicFree 订阅导入完成：成功 %lld 个，失败 %lld 个": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MusicFree subscription import finished: %lld succeeded, %lld failed"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MusicFree 訂閱匯入完成：成功 %lld 個，失敗 %lld 個"
+          }
+        }
+      }
+    },
+    "MusicFree 订阅链接": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MusicFree subscription link"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MusicFree 訂閱連結"
+          }
+        }
+      }
+    },
+    "MusicFree 订阅（形如 {desc, plugins: [...]} 的 JSON）会一次安装其中列出的插件；单个插件也可以从链接、粘贴脚本或本地文件导入。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A MusicFree subscription (JSON shaped like {desc, plugins: [...]}) installs all listed plugins at once; a single plugin can also be imported from a link, pasted script, or local file."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MusicFree 訂閱（形如 {desc, plugins: [...]} 的 JSON）會一次安裝其中列出的外掛；單個外掛也可以從連結、貼上指令碼或本地檔案匯入。"
+          }
+        }
+      }
+    },
+    "MusicFree 音源": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MusicFree sources"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MusicFree 音源"
+          }
+        }
+      }
+    },
+    "MusicFree 音源「%@」不提供 %@。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MusicFree source “%@” doesn't provide %@."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MusicFree 音源「%@」不提供 %@。"
+          }
+        }
+      }
+    },
+    "MusicFree 音源「%@」尚未就绪。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MusicFree source “%@” isn't ready yet."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MusicFree 音源「%@」尚未就緒。"
+          }
+        }
+      }
+    },
+    "MusicFree 音源「%@」尚未就绪：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MusicFree source “%@” isn't ready yet: %@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MusicFree 音源「%@」尚未就緒：%@"
+          }
+        }
+      }
+    },
+    "MusicFree 音源「%@」已不可用。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MusicFree source “%@” is no longer available."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MusicFree 音源「%@」已不可用。"
+          }
+        }
+      }
+    },
+    "MusicFree 音源「%@」已停用，请先在「音源」中启用。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MusicFree source “%@” is disabled. Enable it in Sources first."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MusicFree 音源「%@」已停用，請先在「音源」中啟用。"
+          }
+        }
+      }
+    },
+    "MusicFree 音源「%@」没有返回可用的播放地址。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MusicFree source “%@” didn't return a usable playback URL."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MusicFree 音源「%@」沒有返回可用的播放地址。"
+          }
+        }
+      }
+    },
+    "MusicFree 音源「%@」解析播放地址失败：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MusicFree source “%@” failed to resolve the playback URL: %@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MusicFree 音源「%@」解析播放地址失敗：%@"
+          }
+        }
+      }
+    },
+    "MusicFree 音源管理器不可用。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MusicFree source manager unavailable."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MusicFree 音源管理器不可用。"
+          }
+        }
+      }
+    },
+    "MusicFree 预置运行环境执行失败": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to run the MusicFree prelude runtime"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MusicFree 預置執行環境執行失敗"
+          }
+        }
+      }
+    },
+    "下载到的内容是 HTML 页面，而不是插件脚本（可能被代理或网络拦截）。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The downloaded content is an HTML page instead of a plugin script (it may have been intercepted by a proxy or network filter)."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下載到的內容是 HTML 頁面，而不是外掛指令碼（可能被代理或網路攔截）。"
+          }
+        }
+      }
+    },
+    "下载插件失败：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to download plugin: %@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下載外掛失敗：%@"
+          }
+        }
+      }
+    },
+    "也可以使用「粘贴内容」或「本地文件」导入插件脚本。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You can also import a plugin script with “Paste content” or “Local file”."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "也可以使用「貼上內容」或「本地檔案」匯入外掛指令碼。"
+          }
+        }
+      }
+    },
+    "也可以把订阅 JSON 或插件脚本复制到剪贴板，使用「粘贴内容」导入。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You can also copy subscription JSON or a plugin script to the clipboard and import it with “Paste content”."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "也可以把訂閱 JSON 或外掛指令碼複製到剪貼簿，使用「貼上內容」匯入。"
+          }
+        }
+      }
+    },
+    "优先级 %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Priority %lld"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "優先順序 %lld"
+          }
+        }
+      }
+    },
+    "保持停用": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kept disabled"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保持停用"
+          }
+        }
+      }
+    },
+    "停用 MusicFree 音源 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disable MusicFree source %@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停用 MusicFree 音源 %@"
+          }
+        }
+      }
+    },
+    "共 %lld 个插件，成功 %lld 个，失败 %lld 个": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Total: %lld plugins, %lld succeeded, %lld failed"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "共 %lld 個外掛，成功 %lld 個，失敗 %lld 個"
+          }
+        }
+      }
+    },
+    "兼容洛雪音乐自定义源协议，目前使用脚本的 musicUrl 动作解析播放地址。预览时会初始化脚本并检查支持的平台，确认后才会导入。MusicFree 插件请使用「MusicFree 音源」入口。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compatible with the LX Music custom source protocol; playback URLs are currently resolved through the script's musicUrl action. The preview initializes the script and checks supported platforms; import happens after confirmation. For MusicFree plugins, use the “MusicFree Sources” entry."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "相容洛雪音樂自定義源協議，目前使用指令碼的 musicUrl 動作解析播放地址。預覽時會初始化指令碼並檢查支持的平臺，確認後才會匯入。MusicFree 外掛請使用「MusicFree 音源」入口。"
+          }
+        }
+      }
+    },
+    "列表顺序决定搜索与播放地址解析时的尝试优先级": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "List order determines the priority for search and playback URL resolution"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "列表順序決定搜尋與播放地址解析時的嘗試優先順序"
+          }
+        }
+      }
+    },
+    "初始化": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Initialize"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "初始化"
+          }
+        }
+      }
+    },
+    "初始化失败的插件可重试，远程插件可刷新配置": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed plugins can be retried; remote plugins can refresh their configuration."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "初始化失敗的外掛可重試，遠端外掛可重新整理配置"
+          }
+        }
+      }
+    },
+    "删除 MusicFree 音源": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete MusicFree source"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "刪除 MusicFree 音源"
+          }
+        }
+      }
+    },
+    "删除 MusicFree 音源？": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete MusicFree source?"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "刪除 MusicFree 音源？"
+          }
+        }
+      }
+    },
+    "刷新 MusicFree 音源失败：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to refresh MusicFree source: %@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新整理 MusicFree 音源失敗：%@"
+          }
+        }
+      }
+    },
+    "刷新远程配置": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refresh remote configuration"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新整理遠端配置"
+          }
+        }
+      }
+    },
+    "剪贴板里没有可用的订阅或脚本内容。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No usable subscription or script content on the clipboard."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "剪貼簿裡沒有可用的訂閱或指令碼內容。"
+          }
+        }
+      }
+    },
+    "启用 MusicFree 音源 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enable MusicFree source %@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "啟用 MusicFree 音源 %@"
+          }
+        }
+      }
+    },
+    "在这里粘贴 MusicFree 订阅 JSON 或插件脚本…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paste MusicFree subscription JSON or a plugin script here…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在這裡貼上 MusicFree 訂閱 JSON 或外掛指令碼…"
+          }
+        }
+      }
+    },
+    "填写或导入一个 JSON 音源配置。应用会把它转换为搜索、播放、歌词请求，并在多条线路之间自动选路。洛雪 JS 与 MusicFree 音源请使用各自专属入口导入。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter or import a JSON source config. The app converts it into search, playback, and lyric requests and automatically routes across lines. Use the dedicated entries for LX JS and MusicFree sources."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "填寫或匯入一個 JSON 音源配置。應用會把它轉換為搜尋、播放、歌詞請求，並在多條線路之間自動選路。洛雪 JS 與 MusicFree 音源請使用各自專屬入口匯入。"
+          }
+        }
+      }
+    },
+    "声明的搜索类型不包含音乐": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Declared search types don't include music"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "宣告的搜尋型別不包含音樂"
+          }
+        }
+      }
+    },
+    "完成 MusicFree 插件导入": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finish MusicFree plugin import"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "完成 MusicFree 外掛匯入"
+          }
+        }
+      }
+    },
+    "完成 MusicFree 订阅导入": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finish MusicFree subscription import"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "完成 MusicFree 訂閱匯入"
+          }
+        }
+      }
+    },
+    "导入 / 管理 MusicFree 音源": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import / manage MusicFree sources"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "匯入 / 管理 MusicFree 音源"
+          }
+        }
+      }
+    },
+    "导入 MusicFree 插件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import MusicFree plugin"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "匯入 MusicFree 外掛"
+          }
+        }
+      }
+    },
+    "导入 MusicFree 订阅": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import MusicFree subscription"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "匯入 MusicFree 訂閱"
+          }
+        }
+      }
+    },
+    "导入 MusicFree 订阅或单个插件。插件声明自己的平台、搜索类型和音质，歌曲搜索与播放地址都由插件在本地 JavaScriptCore 中完成。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import a MusicFree subscription or a single plugin. Plugins declare their own platforms, search types, and qualities; both song search and playback URL resolution are handled locally by the plugin in JavaScriptCore."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "匯入 MusicFree 訂閱或單個外掛。外掛宣告自己的平臺、搜尋型別和音質，歌曲搜尋與播放地址都由外掛在本地 JavaScriptCore 中完成。"
+          }
+        }
+      }
+    },
+    "导入 MusicFree 订阅或单个插件后，应用会像使用内置音源一样搜索歌曲，并由插件在本地解析播放地址。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "After you import a MusicFree subscription or a single plugin, the app searches songs as it does with built-in sources, and the plugin resolves playback URLs locally."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "匯入 MusicFree 訂閱或單個外掛後，應用會像使用內建音源一樣搜尋歌曲，並由外掛在本地解析播放地址。"
+          }
+        }
+      }
+    },
+    "导入 MusicFree 订阅或插件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import MusicFree subscription or plugin"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "匯入 MusicFree 訂閱或外掛"
+          }
+        }
+      }
+    },
+    "导入 MusicFree 订阅或插件，像内置音源一样搜索；播放地址由插件在本地解析。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import MusicFree subscriptions or plugins and search like built-in sources; playback URLs are resolved locally by the plugin."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "匯入 MusicFree 訂閱或外掛，像內建音源一樣搜尋；播放地址由外掛在本地解析。"
+          }
+        }
+      }
+    },
+    "导入 MusicFree 音源": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import MusicFree sources"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "匯入 MusicFree 音源"
+          }
+        }
+      }
+    },
+    "导入或管理 MusicFree 音源": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import or manage MusicFree sources"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "匯入或管理 MusicFree 音源"
+          }
+        }
+      }
+    },
+    "导入插件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import plugin"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "匯入外掛"
+          }
+        }
+      }
+    },
+    "导入订阅": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import subscription"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "匯入訂閱"
+          }
+        }
+      }
+    },
+    "将删除「%@」及其运行环境。来自同一订阅的其他插件不受影响。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This deletes “%@” and its runtime environment. Other plugins from the same subscription aren't affected."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "將刪除「%@」及其執行環境。來自同一訂閱的其他外掛不受影響。"
+          }
+        }
+      }
+    },
+    "尚未导入 MusicFree 订阅或插件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No MusicFree subscriptions or plugins imported yet"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尚未匯入 MusicFree 訂閱或外掛"
+          }
+        }
+      }
+    },
+    "已从 MusicFree 订阅导入 %lld 个插件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imported %lld plugins from the MusicFree subscription"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已從 MusicFree 訂閱匯入 %lld 個外掛"
+          }
+        }
+      }
+    },
+    "已删除 MusicFree 音源「%@」": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deleted MusicFree source “%@”"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已刪除 MusicFree 音源「%@」"
+          }
+        }
+      }
+    },
+    "已刷新 MusicFree 音源「%@」v%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refreshed MusicFree source “%@” v%@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已重新整理 MusicFree 音源「%@」v%@"
+          }
+        }
+      }
+    },
+    "已启用": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enabled"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已啟用"
+          }
+        }
+      }
+    },
+    "已导入 MusicFree 插件「%@」": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imported MusicFree plugin “%@”"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已匯入 MusicFree 外掛「%@」"
+          }
+        }
+      }
+    },
+    "已导入插件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imported plugins"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已匯入外掛"
+          }
+        }
+      }
+    },
+    "已替换": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Replaced"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已替換"
+          }
+        }
+      }
+    },
+    "已替换现有插件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Replaced existing plugin"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已替換現有外掛"
+          }
+        }
+      }
+    },
+    "应用会自动识别订阅 JSON（根数组或 plugins 数组）或包含 getMediaSource 的 MusicFree 插件脚本。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The app automatically detects subscription JSON (a root array or plugins array) or a MusicFree plugin script containing getMediaSource."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "應用會自動識別訂閱 JSON（根陣列或 plugins 陣列）或包含 getMediaSource 的 MusicFree 外掛指令碼。"
+          }
+        }
+      }
+    },
+    "插件 %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plugin %lld"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "外掛 %lld"
+          }
+        }
+      }
+    },
+    "插件名「%@」为 MusicFree 保留名称，不能安装。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The plugin name “%@” is reserved by MusicFree and can't be installed."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "外掛名稱「%@」為 MusicFree 保留名稱，不能安裝。"
+          }
+        }
+      }
+    },
+    "插件在本地 JavaScriptCore 中运行，可以向其代码指定的地址发起网络请求。使用相同 platform 的插件会被替换，原有启用状态与导入时间保留。请只导入可信来源的订阅与插件。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plugins run in local JavaScriptCore and can make network requests to addresses specified in their code. A plugin using the same platform is replaced, preserving its enabled state and import time. Import only subscriptions and plugins from trusted sources."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "外掛在本地 JavaScriptCore 中執行，可以向其程式碼指定的地址發起網路請求。使用相同 platform 的外掛會被替換，原有啟用狀態與匯入時間保留。請只匯入可信來源的訂閱與外掛。"
+          }
+        }
+      }
+    },
+    "插件已导入": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plugin imported"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "外掛已匯入"
+          }
+        }
+      }
+    },
+    "插件已经初始化": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The plugin is already initialized"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "外掛已經初始化"
+          }
+        }
+      }
+    },
+    "插件没有导出任何可调用的方法。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The plugin doesn't export any callable methods."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "外掛沒有匯出任何可呼叫的方法。"
+          }
+        }
+      }
+    },
+    "插件缺少 platform 字段，不是有效的 MusicFree 插件。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The plugin is missing a platform field and isn't a valid MusicFree plugin."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "外掛缺少 platform 欄位，不是有效的 MusicFree 外掛。"
+          }
+        }
+      }
+    },
+    "插件脚本不是有效的 UTF-8 文本": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plugin script isn't valid UTF-8 text"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "外掛指令碼不是有效的 UTF-8 文本"
+          }
+        }
+      }
+    },
+    "插件脚本内容为空": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plugin script content is empty"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "外掛指令碼內容為空"
+          }
+        }
+      }
+    },
+    "插件脚本过大（最多 4 MB）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plugin script is too large (max 4 MB)"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "外掛指令碼過大（最多 4 MB）"
+          }
+        }
+      }
+    },
+    "插件返回的播放地址无效": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The plugin returned an invalid playback URL"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "外掛返回的播放地址無效"
+          }
+        }
+      }
+    },
+    "插件链接": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plugin link"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "外掛連結"
+          }
+        }
+      }
+    },
+    "搜索类型": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search types"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "搜尋型別"
+          }
+        }
+      }
+    },
+    "搜索类型未限制": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search types unrestricted"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "搜尋型別未限制"
+          }
+        }
+      }
+    },
+    "搜索类型：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search types: %@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "搜尋型別：%@"
+          }
+        }
+      }
+    },
+    "支持 MusicFree 订阅 .json 和单个插件 .js（或其他纯文本）。应用会根据内容自动识别，确认后直接导入。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supports MusicFree subscription .json files and single plugin .js files (or other plain text). The app detects the content automatically and imports it directly after confirmation."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "支持 MusicFree 訂閱 .json 和單個外掛 .js（或其他純文本）。應用會根據內容自動識別，確認後直接匯入。"
+          }
+        }
+      }
+    },
+    "支持订阅链接、插件链接、粘贴和本地文件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supports subscription links, plugin links, pasting, and local files"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "支持訂閱連結、外掛連結、貼上和本地檔案"
+          }
+        }
+      }
+    },
+    "支持音质": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supported qualities"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "支持音質"
+          }
+        }
+      }
+    },
+    "支持音质：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supported qualities: %@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "支持音質：%@"
+          }
+        }
+      }
+    },
+    "文件不是有效的 UTF-8 文本。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File isn't valid UTF-8 text."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "檔案不是有效的 UTF-8 文本。"
+          }
+        }
+      }
+    },
+    "文件内容为空。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File is empty."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "檔案內容為空。"
+          }
+        }
+      }
+    },
+    "文件过大（最多 4 MB）。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File is too large (max 4 MB)."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "檔案過大（最多 4 MB）。"
+          }
+        }
+      }
+    },
+    "无法创建 MusicFree 脚本运行环境": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unable to create MusicFree script runtime"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法建立 MusicFree 指令碼執行環境"
+          }
+        }
+      }
+    },
+    "无法解析插件链接": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't parse the plugin link"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法解析外掛連結"
+          }
+        }
+      }
+    },
+    "无法识别订阅文件结构（需要根数组、plugins 数组或 data.plugins 数组）。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unrecognized subscription file structure (expected a root array, a plugins array, or a data.plugins array)."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法識別訂閱檔案結構（需要根陣列、plugins 陣列或 data.plugins 陣列）。"
+          }
+        }
+      }
+    },
+    "无法读取所选文件：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't read the selected file: %@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法讀取所選檔案：%@"
+          }
+        }
+      }
+    },
+    "有声": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audiobooks"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有聲"
+          }
+        }
+      }
+    },
+    "未命名插件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unnamed plugin"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未命名外掛"
+          }
+        }
+      }
+    },
+    "未声明搜索类型限制，但插件未提供 search 方法": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No search type restriction declared, but the plugin doesn't provide a search method"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未宣告搜尋型別限制，但外掛未提供 search 方法"
+          }
+        }
+      }
+    },
+    "未声明搜索类型限制，可使用音乐搜索": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No search type restriction declared; music search is available"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未宣告搜尋型別限制，可使用音樂搜尋"
+          }
+        }
+      }
+    },
+    "未声明音质": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No quality declared"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未宣告音質"
+          }
+        }
+      }
+    },
+    "未声明音质，按插件默认提供": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No quality declared; the plugin default is used"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未宣告音質，按外掛預設提供"
+          }
+        }
+      }
+    },
+    "未找到该 MusicFree 音源": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MusicFree source not found"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未找到該 MusicFree 音源"
+          }
+        }
+      }
+    },
+    "未提供插件信息": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No plugin information available"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未提供外掛資訊"
+          }
+        }
+      }
+    },
+    "来自订阅": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "From subscription"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "來自訂閱"
+          }
+        }
+      }
+    },
+    "正在下载、校验并初始化插件…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Downloading, validating, and initializing plugin…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在下載、校驗並初始化外掛…"
+          }
+        }
+      }
+    },
+    "正在下载订阅并逐个导入插件…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Downloading subscription and importing plugins one by one…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在下載訂閱並逐個匯入外掛…"
+          }
+        }
+      }
+    },
+    "正在初始化…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Initializing…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在初始化…"
+          }
+        }
+      }
+    },
+    "正在刷新远程配置…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refreshing remote configuration…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在重新整理遠端配置…"
+          }
+        }
+      }
+    },
+    "正在刷新配置…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refreshing configuration…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在重新整理配置…"
+          }
+        }
+      }
+    },
+    "正在导入订阅中的插件…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Importing plugins from the subscription…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在匯入訂閱中的外掛…"
+          }
+        }
+      }
+    },
+    "正在校验并初始化插件…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Validating and initializing plugin…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在校驗並初始化外掛…"
+          }
+        }
+      }
+    },
+    "正在重新初始化 %lld 个插件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reinitializing %lld plugins"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在重新初始化 %lld 個外掛"
+          }
+        }
+      }
+    },
+    "没有返回可用的播放地址": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Didn't return a usable playback URL"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "沒有返回可用的播放地址"
+          }
+        }
+      }
+    },
+    "没有需要重新初始化的插件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No plugins need reinitialization"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "沒有需要重新初始化的外掛"
+          }
+        }
+      }
+    },
+    "用 MusicFree 插件扩展曲库": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expand your library with MusicFree plugins"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用 MusicFree 外掛擴充套件曲庫"
+          }
+        }
+      }
+    },
+    "粘贴 MusicFree 订阅链接（JSON 中包含 plugins 数组）。应用会下载订阅并逐个导入其中的插件，单个插件失败不会影响其他插件。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paste a MusicFree subscription link (a JSON document containing a plugins array). The app downloads the subscription and imports its plugins one by one; one plugin failing won't affect the others."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "貼上 MusicFree 訂閱連結（JSON 中包含 plugins 陣列）。應用會下載訂閱並逐個匯入其中的外掛，單個外掛失敗不會影響其他外掛。"
+          }
+        }
+      }
+    },
+    "粘贴内容": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paste content"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "貼上內容"
+          }
+        }
+      }
+    },
+    "粘贴单个 MusicFree 插件脚本的 http/https 地址。应用会下载、校验并初始化插件，成功后立即启用；同平台的旧插件会被替换。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paste the http/https address of a single MusicFree plugin script. The app downloads, validates, and initializes the plugin, then enables it immediately on success; an older plugin with the same platform is replaced."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "貼上單個 MusicFree 外掛指令碼的 http/https 地址。應用會下載、校驗並初始化外掛，成功後立即啟用；同平臺的舊外掛會被替換。"
+          }
+        }
+      }
+    },
+    "继续导入": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import more"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "繼續匯入"
+          }
+        }
+      }
+    },
+    "继续导入 MusicFree 音源": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import more MusicFree sources"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "繼續匯入 MusicFree 音源"
+          }
+        }
+      }
+    },
+    "订阅 / 插件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Subscription / plugin"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "訂閱 / 外掛"
+          }
+        }
+      }
+    },
+    "订阅中没有插件。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No plugins in this subscription."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "訂閱中沒有外掛。"
+          }
+        }
+      }
+    },
+    "订阅中的相对插件链接会按订阅地址解析。也可以使用「本地文件」导入已下载的订阅 JSON。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Relative plugin links in a subscription are resolved against the subscription URL. You can also import a downloaded subscription JSON with “Local file”."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "訂閱中的相對外掛連結會按訂閱地址解析。也可以使用「本地檔案」匯入已下載的訂閱 JSON。"
+          }
+        }
+      }
+    },
+    "订阅内容不是有效的 JSON。请确认链接指向 MusicFree 订阅文件。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Subscription content isn't valid JSON. Make sure the link points to a MusicFree subscription file."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "訂閱內容不是有效的 JSON。請確認連結指向 MusicFree 訂閱檔案。"
+          }
+        }
+      }
+    },
+    "订阅内容不是有效的文本。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Subscription content isn't valid text."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "訂閱內容不是有效的文本。"
+          }
+        }
+      }
+    },
+    "订阅导入结果": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Subscription import results"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "訂閱匯入結果"
+          }
+        }
+      }
+    },
+    "订阅文件过大（最多 2 MB）。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Subscription file is too large (max 2 MB)."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "訂閱檔案過大（最多 2 MB）。"
+          }
+        }
+      }
+    },
+    "订阅链接": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Subscription link"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "訂閱連結"
+          }
+        }
+      }
+    },
+    "订阅链接 / 插件 / 粘贴 / 文件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Subscription link / plugin / paste / file"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "訂閱連結 / 外掛 / 貼上 / 檔案"
+          }
+        }
+      }
+    },
+    "识别并导入": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Detect and import"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "識別並匯入"
+          }
+        }
+      }
+    },
+    "识别并导入 MusicFree 订阅或插件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Detect and import MusicFree subscription or plugin"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "識別並匯入 MusicFree 訂閱或外掛"
+          }
+        }
+      }
+    },
+    "该插件没有可用的远程地址": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This plugin has no remote URL available"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "該外掛沒有可用的遠端地址"
+          }
+        }
+      }
+    },
+    "该插件没有记录可用的远程地址，无法从网络刷新。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This plugin has no recorded remote URL, so it can't be refreshed from the network."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "該外掛沒有記錄可用的遠端地址，無法從網路重新整理。"
+          }
+        }
+      }
+    },
+    "请先粘贴 MusicFree 订阅 JSON 或插件脚本。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paste MusicFree subscription JSON or a plugin script first."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請先貼上 MusicFree 訂閱 JSON 或外掛指令碼。"
+          }
+        }
+      }
+    },
+    "读取文件失败：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to read file: %@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "讀取檔案失敗：%@"
+          }
+        }
+      }
+    },
+    "运行环境缺少插件加载入口": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Runtime is missing the plugin loading entry"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "執行環境缺少外掛載入入口"
+          }
+        }
+      }
+    },
+    "还没有 MusicFree 音源": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No MusicFree sources yet"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "還沒有 MusicFree 音源"
+          }
+        }
+      }
+    },
+    "这是 MusicFree 插件，不是洛雪 JS 音源。请关闭当前页面，前往「音源」→「MusicFree 音源」导入。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This is a MusicFree plugin, not an LX JS source. Close this page and go to Sources → MusicFree Sources to import it."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這是 MusicFree 外掛，不是洛雪 JS 音源。請關閉當前頁面，前往「音源」→「MusicFree 音源」匯入。"
+          }
+        }
+      }
+    },
+    "这是 MusicFree 音源（订阅或插件），不是 JSON 音源。请关闭当前页面，前往「音源」→「MusicFree 音源」导入。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This is a MusicFree source (subscription or plugin), not a JSON source. Close this page and go to Sources → MusicFree Sources to import it."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這是 MusicFree 音源（訂閱或外掛），不是 JSON 音源。請關閉當前頁面，前往「音源」→「MusicFree 音源」匯入。"
+          }
+        }
+      }
+    },
+    "这看起来是 MusicFree 订阅文件（JSON），请使用「导入 MusicFree 订阅」。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This looks like a MusicFree subscription file (JSON). Use “Import MusicFree Subscription” instead."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這看起來是 MusicFree 訂閱檔案（JSON），請使用「匯入 MusicFree 訂閱」。"
+          }
+        }
+      }
+    },
+    "这首歌曲缺少 MusicFree 所需的媒体信息，请重新搜索。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This song is missing the media info MusicFree needs. Search again."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這首歌曲缺少 MusicFree 所需的媒體資訊，請重新搜尋。"
+          }
+        }
+      }
+    },
+    "选择 MusicFree 订阅或插件文件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose MusicFree subscription or plugin file"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選擇 MusicFree 訂閱或外掛檔案"
+          }
+        }
+      }
+    },
+    "选择订阅或插件文件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose subscription or plugin file"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選擇訂閱或外掛檔案"
+          }
+        }
+      }
+    },
+    "重新检查 MusicFree 音源状态": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recheck MusicFree source status"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新檢查 MusicFree 音源狀態"
+          }
+        }
+      }
+    },
+    "重试初始化": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retry initialization"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重試初始化"
+          }
+        }
+      }
+    },
+    "重试初始化 MusicFree 音源 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retry initializing MusicFree source %@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重試初始化 MusicFree 音源 %@"
+          }
+        }
+      }
+    },
+    "音乐": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Music"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音樂"
+          }
+        }
+      }
+    },
+    "预览时会校验脚本元数据与平台声明并显示详情，确认后才会导入；JSON 音源请使用「添加 JSON 音源」，MusicFree 插件请使用「MusicFree 音源」。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The preview validates the script metadata and platform declarations and shows details; import happens after confirmation. For JSON sources, use “Add JSON Source”; for MusicFree plugins, use “MusicFree Sources”."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "預覽時會校驗指令碼後設資料與平臺宣告並顯示詳情，確認後才會匯入；JSON 音源請使用「新增 JSON 音源」，MusicFree 外掛請使用「MusicFree 音源」。"
+          }
+        }
+      }
+    },
+    "（该曲目使用了 MusicFree JS 音源；若搜索正常但无法播放，通常是插件自身的解析接口不可用或需要登录凭据）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "(This track uses a MusicFree JS source; if search works but playback fails, the plugin's own resolver is usually unavailable or requires sign-in credentials)"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "（該曲目使用了 MusicFree JS 音源；若搜尋正常但無法播放，通常是外掛自身的解析介面不可用或需要登入憑據）"
+          }
+        }
+      }
+    },
+    "，其中 %lld 个替换了现有插件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": ", %lld replaced existing plugins"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "，其中 %lld 個替換了現有外掛"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

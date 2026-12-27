@@ -38,6 +38,7 @@ jobs:
             RoyMMusic/Core/Utilities.swift \
             RoyMMusic/Core/JSONTraversal.swift \
             RoyMMusic/Models/Track.swift \
+            RoyMMusic/Models/MusicFree.swift \
             RoyMMusic/Models/LXMusic.swift \
             RoyMMusic/Core/LXCrypto.swift \
             RoyMMusic/Services/LXPlatformSearch.swift \

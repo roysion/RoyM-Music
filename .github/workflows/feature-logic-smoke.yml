@@ -25,6 +25,7 @@ jobs:
             RoyMMusic/Core/Utilities.swift \
             RoyMMusic/Core/DiskStore.swift \
             RoyMMusic/Models/Track.swift \
+            RoyMMusic/Models/MusicFree.swift \
             RoyMMusic/Models/LXMusic.swift \
             RoyMMusic/Models/PlaybackPreferences.swift \
             Tests/PlaybackLogicSmoke.swift
@@ -57,6 +58,10 @@ jobs:
             RoyMMusic/Services/LXScriptRuntime.swift \
             RoyMMusic/Services/LXSourceManager.swift \
             RoyMMusic/Services/SourceRegistry.swift \
+            RoyMMusic/Services/MusicFreeSourceManager.swift \
+            RoyMMusic/Services/MusicFreeScriptRuntime.swift \
+            RoyMMusic/Services/MusicFreeJSPrelude.swift \
+            RoyMMusic/Services/MusicFreeCrypto.swift \
             RoyMMusic/Models/ChartModels.swift \
             RoyMMusic/Services/PlatformCharts.swift \
             RoyMMusic/Services/ChartStore.swift \

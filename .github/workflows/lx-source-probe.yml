@@ -49,6 +49,7 @@ jobs:
             RoyMMusic/Core/JSONTraversal.swift \
             RoyMMusic/Core/LXCrypto.swift \
             RoyMMusic/Models/Track.swift \
+            RoyMMusic/Models/MusicFree.swift \
             RoyMMusic/Models/LXMusic.swift \
             RoyMMusic/Models/MusicSource.swift \
             RoyMMusic/Models/LibraryModels.swift \
@@ -60,6 +61,10 @@ jobs:
             RoyMMusic/Services/LXScriptRuntime.swift \
             RoyMMusic/Services/LXSourceManager.swift \
             RoyMMusic/Services/SourceRegistry.swift \
+            RoyMMusic/Services/MusicFreeSourceManager.swift \
+            RoyMMusic/Services/MusicFreeScriptRuntime.swift \
+            RoyMMusic/Services/MusicFreeJSPrelude.swift \
+            RoyMMusic/Services/MusicFreeCrypto.swift \
             RoyMMusic/Services/PlaybackStreamValidator.swift \
             Tests/LXSourceProbe.swift \
             -framework JavaScriptCore
