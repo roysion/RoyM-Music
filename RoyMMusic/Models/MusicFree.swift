@@ -235,11 +235,6 @@ struct MusicFreePluginManifest: Equatable, Sendable {
 
 // MARK: - Search outcome and import summaries
 
-struct MusicFreeSearchOutcome: Sendable {
-    let candidates: [TrackCandidate]
-    let failures: [SourceFailure]
-}
-
 struct MusicFreeImportResultEntry: Identifiable, Hashable, Sendable {
     let id: UUID
     let label: String

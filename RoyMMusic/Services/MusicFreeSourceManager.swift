@@ -1,6 +1,12 @@
 import Foundation
 import Combine
 
+/// Search outcome returned to `SourceRegistry` for the MusicFree side.
+struct MusicFreeSearchOutcome: Sendable {
+    let candidates: [TrackCandidate]
+    let failures: [SourceFailure]
+}
+
 /// Owns imported MusicFree plugins, their per-plugin JavaScriptCore runtimes
 /// and the MusicFree side of global search, playback and lyrics.
 @MainActor
