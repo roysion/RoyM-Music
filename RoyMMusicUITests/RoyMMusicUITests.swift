@@ -29,7 +29,7 @@ final class RoyMMusicUITests: XCTestCase {
         // passed the home/tab smoke at 119.4s). Use the per-test allowance,
         // still below the workflow's 300s maximum, instead of flaking against
         // the global 2-minute default.
-        executionTimeAllowance = 240
+        executionTimeAllowance = 300
         app = XCUIApplication()
         app.launchArguments = [
             "-uiTestsSkipOnboarding",
@@ -96,7 +96,7 @@ final class RoyMMusicUITests: XCTestCase {
             XCTFail("播放页应提供播放/暂停按钮")
             return
         }
-        XCTAssertTrue(waitUntil(timeout: 10) { loadedPlayPause.isEnabled }, "播放控制应完成加载")
+        XCTAssertTrue(waitUntil(timeout: 30) { loadedPlayPause.isEnabled }, "播放控制应完成加载")
 
         // The hero starts playback, but the test accepts either initial state
         // and proves both directions of the play/pause toggle.

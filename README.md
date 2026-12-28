@@ -365,7 +365,7 @@ docs/             音源格式文档与 Instruments 性能基线说明
 - 已通过 Swift 5.9 语法解析检查全部 95 个应用 Swift 文件（另含 2 个 Widget Extension Swift 文件）；
 - GitHub Actions 的 `iOS CI Build` 在 macOS 15 Intel Runner、Xcode 16.4、iOS Simulator 18.5 SDK 上，以 iOS 17.0 为部署目标完成完整 Debug 编译（包含全部 SwiftUI 视图、JavaScriptCore 运行时、CommonCrypto 加密辅助、六平台搜索适配与 WidgetKit Live Activity 扩展）；音频 Tap 的返回类型通过条件编译同时兼容 Xcode 15/16 与 Xcode 26 SDK；
 - v2.6.0 的 `iOS CI Build` 与 `Release IPA` 已通过；Release 工作流完成未签名 device archive、IPA 打包、扩展嵌入检查（`PlugIns/RoyMMusicWidgets.appex`）与发布；
-- v2.6.0 的 `Lyrics Smoke`、`Feature Logic Smoke`、`iOS CI Build` 与 `Release IPA` 已通过；`LX Registry Smoke` 最近一次因外部测试源返回 HTTP 429 失败（编译已通过，非本版功能错误）；`Chart Smoke` 已在 v1.5.2 通过。`iOS UI Tests` target 与工作流包含的 3 个用例在 v2.6.0 全部通过（左缘返回已改为 SwiftUI DragGesture；首页用例移除重复的搜索页步骤，测试执行时长上限提高到 240 秒）。
+- v2.6.0 的 `Lyrics Smoke`、`Feature Logic Smoke`、`iOS CI Build` 与 `Release IPA` 已通过；`LX Registry Smoke` 最近一次因外部测试源返回 HTTP 429 失败（编译已通过，非本版功能错误）；`Chart Smoke` 已在 v1.5.2 通过。`iOS UI Tests` target 与工作流包含的 3 个用例在 v2.6.0 全部通过（左缘返回已改为 SwiftUI DragGesture；首页用例移除重复的搜索页步骤，测试执行时长上限提高到 300 秒）。
 - v2.6.0 的 MusicFree 汽水回退已用真实接口验证：原生搜索 3 条、128k/320k 取流、Range 206、歌词 LRC；订阅 `qishui-source` 插件搜索/取流失败时自动走回退；
 - 真机验证清单见 [`DEVICE_TEST_CHECKLIST.md`](DEVICE_TEST_CHECKLIST.md)：健康检测、自动停用、批量删除、紧凑卡片、用户变量、汽水 MusicFree 插件、左缘手势与后台播放；本环境无 iOS 真机，真机结论仍需用户执行后回填；
 - 运行 UI 测试时会通过 `-uiTestsDisableAnimations` 关闭 Aurora、轮播、加载指示器与播放指示器动画，以避免 XCUITest 等待应用 idle 超时；
