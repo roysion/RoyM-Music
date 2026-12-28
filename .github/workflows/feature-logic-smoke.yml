@@ -63,6 +63,7 @@ jobs:
             RoyMMusic/Services/MusicFreeScriptRuntime.swift \
             RoyMMusic/Services/MusicFreeJSPrelude.swift \
             RoyMMusic/Services/MusicFreeCrypto.swift \
+            RoyMMusic/Services/SourceHealthCenter.swift \
             RoyMMusic/Models/ChartModels.swift \
             RoyMMusic/Services/PlatformCharts.swift \
             RoyMMusic/Services/ChartStore.swift \

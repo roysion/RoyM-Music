@@ -43,6 +43,13 @@ jobs:
             RoyMMusic/Services/LXJSPrelude.swift \
             RoyMMusic/Services/LXScriptRuntime.swift \
             RoyMMusic/Services/LXSourceManager.swift \
+            RoyMMusic/Services/SourceHealthCenter.swift \
+            RoyMMusic/Services/SourceRegistry.swift \
+            RoyMMusic/Services/DemoLibrary.swift \
+            RoyMMusic/Services/MusicFreeSourceManager.swift \
+            RoyMMusic/Services/MusicFreeScriptRuntime.swift \
+            RoyMMusic/Services/MusicFreeJSPrelude.swift \
+            RoyMMusic/Services/MusicFreeCrypto.swift \
             RoyMMusic/Services/PlaybackStreamValidator.swift \
             Tests/LXImportSmoke.swift \
             -framework JavaScriptCore

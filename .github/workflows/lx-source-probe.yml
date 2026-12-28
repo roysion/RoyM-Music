@@ -65,6 +65,7 @@ jobs:
             RoyMMusic/Services/MusicFreeScriptRuntime.swift \
             RoyMMusic/Services/MusicFreeJSPrelude.swift \
             RoyMMusic/Services/MusicFreeCrypto.swift \
+            RoyMMusic/Services/SourceHealthCenter.swift \
             RoyMMusic/Services/PlaybackStreamValidator.swift \
             Tests/LXSourceProbe.swift \
             -framework JavaScriptCore
