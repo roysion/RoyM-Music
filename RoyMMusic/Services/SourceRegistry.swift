@@ -209,9 +209,20 @@ final class SourceRegistry: ObservableObject {
     }
 
     func delete(_ sourceID: String) {
-        guard let index = sources.firstIndex(where: { $0.id == sourceID }) else { return }
-        sources.remove(at: index)
-        cleanupState(forSourceID: sourceID)
+        delete(ids: [sourceID])
+    }
+
+    /// Removes all selected JSON sources, cleaning their health and preference
+    /// state. The source list and state file are each written once.
+    func delete<S: Sequence>(ids: S) where S.Element == String {
+        let wanted = Set(ids)
+        guard !wanted.isEmpty else { return }
+        let removedIDs = sources.map(\.id).filter { wanted.contains($0) }
+        guard !removedIDs.isEmpty else { return }
+        sources.removeAll { wanted.contains($0.id) }
+        for id in removedIDs {
+            cleanupState(forSourceID: id)
+        }
         persistSources()
         persistState()
     }
@@ -223,6 +234,14 @@ final class SourceRegistry: ObservableObject {
             disabledSourceIDs.insert(sourceID)
         }
         persistState()
+    }
+
+    /// Sets an explicit enabled state. Safe to call when the caller only knows
+    /// the desired state, unlike `toggleEnabled`.
+    func setEnabled(_ enabled: Bool, sourceID: String) {
+        guard sources.contains(where: { $0.id == sourceID }) else { return }
+        guard isEnabled(sourceID) != enabled else { return }
+        toggleEnabled(sourceID)
     }
 
     func setBuiltinSourceEnabled(_ enabled: Bool) {
@@ -484,6 +503,116 @@ final class SourceRegistry: ObservableObject {
         }
     }
 
+    // MARK: - Source health probe
+
+    /// Runs a real search+resolve probe across up to three enabled mirrors in
+    /// routed order and reports healthy if any of them works. It does not record
+    /// mirror health or touch global search state, so a health check cannot
+    /// alter normal routing.
+    func probe(
+        sourceID: String,
+        query: String,
+        timeout: TimeInterval = 25
+    ) async -> SourceProbeOutcome {
+        guard let source = source(withID: sourceID) else {
+            return .unhealthy(String(localized: "音源不存在"))
+        }
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            return .unhealthy(String(localized: "检测关键词为空"))
+        }
+        let mirrors = Array(orderedMirrors(for: source).prefix(3))
+        guard !mirrors.isEmpty else {
+            return .unhealthy(String(localized: "「\(source.name)」没有启用任何线路"))
+        }
+        let qualities = source.qualities.sorted(by: <)
+        guard !qualities.isEmpty else {
+            return .unhealthy(String(localized: "音源未声明可用音质"))
+        }
+        let deadline = Date().addingTimeInterval(max(1, timeout))
+
+        var sawTransient = false
+        var lastMessage: String?
+
+        for mirror in mirrors {
+            if Task.isCancelled { return .cancelled }
+            if Date() >= deadline {
+                return .transientFailure(
+                    lastMessage ?? String(localized: "音源检测超时")
+                )
+            }
+
+            let batch = await searchOne(
+                source: source,
+                order: 0,
+                query: trimmed,
+                limit: 3,
+                mirror: mirror,
+                recordHealth: false
+            )
+            if Task.isCancelled { return .cancelled }
+            if let message = batch.errorMessage {
+                let outcome = SourceProbeHeuristics.outcome(forMessage: message)
+                if outcome.status == .transientFailure { sawTransient = true }
+                lastMessage = outcome.message
+                continue
+            }
+            guard !batch.candidates.isEmpty else {
+                lastMessage = String(localized: "搜索「\(trimmed)」没有返回结果")
+                continue
+            }
+
+            for candidate in batch.candidates.prefix(2) {
+                for quality in qualities {
+                    if Task.isCancelled { return .cancelled }
+                    if Date() >= deadline {
+                        return .transientFailure(
+                            lastMessage ?? String(localized: "音源检测超时")
+                        )
+                    }
+                    do {
+                        let resolved = try await resolveStream(
+                            candidate: candidate,
+                            source: source,
+                            quality: quality,
+                            mirror: mirror,
+                            recordHealth: false
+                        )
+                        let validation = await PlaybackStreamValidator.shared.validate(
+                            url: resolved.url,
+                            headers: resolved.headers
+                        )
+                        if Task.isCancelled { return .cancelled }
+                        guard validation.isPlayable else {
+                            let outcome = SourceProbeHeuristics.outcome(
+                                forMessage: validation.error.localizedDescription
+                            )
+                            if outcome.status == .transientFailure { sawTransient = true }
+                            lastMessage = outcome.message
+                            continue
+                        }
+                        return .healthy()
+                    } catch is CancellationError {
+                        return .cancelled
+                    } catch {
+                        if Task.isCancelled { return .cancelled }
+                        let outcome = SourceProbeHeuristics.outcome(for: error)
+                        if outcome.status == .cancelled { return .cancelled }
+                        if outcome.status == .transientFailure { sawTransient = true }
+                        lastMessage = outcome.message
+                    }
+                }
+            }
+        }
+
+        if sawTransient {
+            return .transientFailure(lastMessage)
+        }
+        return .unhealthy(
+            lastMessage ?? String(localized: "搜索「\(trimmed)」返回的歌曲都无法播放")
+        )
+    }
+
     // MARK: - Search
 
     /// Searches all enabled online sources in parallel, then merges identical songs so
@@ -570,7 +699,9 @@ final class SourceRegistry: ObservableObject {
         source: MusicSourceConfig,
         order: Int,
         query: String,
-        limit: Int
+        limit: Int,
+        mirror: SourceMirror? = nil,
+        recordHealth: Bool = true
     ) async -> SourceBatchOutcome {
         let variables = [
             "query": query,
@@ -583,7 +714,9 @@ final class SourceRegistry: ObservableObject {
                 kind: .search,
                 variables: variables,
                 timeout: 20,
-                requiresJSON: true
+                requiresJSON: true,
+                mirror: mirror,
+                recordHealth: recordHealth
             )
             guard let json = payload.json else { throw SourceClientError.invalidJSON }
             let itemsPath = source.endpoints.search.itemsPath
@@ -848,7 +981,7 @@ final class SourceRegistry: ObservableObject {
             ) ?? Int.max
             if left == right { return lhs.offset < rhs.offset }
             return left < right
-        }.prefix(5).map { $0.element }
+        }.map { $0.element }
     }
 
     private func candidatePriority(
@@ -888,7 +1021,9 @@ final class SourceRegistry: ObservableObject {
     private func resolveStream(
         candidate: TrackCandidate,
         source: MusicSourceConfig,
-        quality: AudioQuality
+        quality: AudioQuality,
+        mirror: SourceMirror? = nil,
+        recordHealth: Bool = true
     ) async throws -> ResolvedPlayback {
         let template = source.endpoints.stream
         let variables = [
@@ -902,7 +1037,9 @@ final class SourceRegistry: ObservableObject {
             kind: .stream,
             variables: variables,
             timeout: 15,
-            requiresJSON: !template.urlPath.isEmpty
+            requiresJSON: !template.urlPath.isEmpty,
+            mirror: mirror,
+            recordHealth: recordHealth
         )
 
         var rawURL: String?
@@ -991,9 +1128,11 @@ final class SourceRegistry: ObservableObject {
         kind: EndpointKind,
         variables: [String: String],
         timeout: TimeInterval,
-        requiresJSON: Bool
+        requiresJSON: Bool,
+        mirror: SourceMirror? = nil,
+        recordHealth: Bool = true
     ) async throws -> MirrorPayload {
-        let mirrors = orderedMirrors(for: source)
+        let mirrors = mirror.map { [$0] } ?? orderedMirrors(for: source)
         guard !mirrors.isEmpty else {
             throw SourceClientError.noEnabledMirrors(sourceName: source.name)
         }
@@ -1006,12 +1145,12 @@ final class SourceRegistry: ObservableObject {
         var lastError: Error = SourceClientError.invalidPayload(
             String(localized: "未知错误")
         )
-        for mirror in mirrors {
+        for candidateMirror in mirrors {
             if Task.isCancelled { throw CancellationError() }
             do {
                 let request = try SourceRequestBuilder.makeRequest(
                     source: source,
-                    mirror: mirror,
+                    mirror: candidateMirror,
                     endpoint: endpoint,
                     variables: variables,
                     timeout: timeout
@@ -1040,11 +1179,17 @@ final class SourceRegistry: ObservableObject {
                     }
                 }
 
-                recordSuccess(sourceID: source.id, baseURL: mirror.baseURL, latencyMs: latency)
+                if recordHealth {
+                    recordSuccess(
+                        sourceID: source.id,
+                        baseURL: candidateMirror.baseURL,
+                        latencyMs: latency
+                    )
+                }
                 return MirrorPayload(
                     json: json,
                     rawString: requiresJSON ? nil : String(data: data, encoding: .utf8),
-                    mirror: mirror,
+                    mirror: candidateMirror,
                     latencyMs: latency
                 )
             } catch is CancellationError {
@@ -1053,11 +1198,13 @@ final class SourceRegistry: ObservableObject {
                 if Task.isCancelled || (error as? URLError)?.code == .cancelled {
                     throw CancellationError()
                 }
-                recordFailure(
-                    sourceID: source.id,
-                    baseURL: mirror.baseURL,
-                    message: error.localizedDescription
-                )
+                if recordHealth {
+                    recordFailure(
+                        sourceID: source.id,
+                        baseURL: candidateMirror.baseURL,
+                        message: error.localizedDescription
+                    )
+                }
                 lastError = error
             }
         }

@@ -22,6 +22,7 @@ struct RootView: View {
     @EnvironmentObject private var player: PlaybackController
     @EnvironmentObject private var registry: SourceRegistry
     @EnvironmentObject private var updates: UpdateManager
+    @EnvironmentObject private var sourceHealth: SourceHealthCenter
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     /// Tabs are mounted on first visit and kept mounted afterwards so their
@@ -117,6 +118,7 @@ struct RootView: View {
                 .environmentObject(app.search)
                 .environmentObject(app.lyrics)
                 .environmentObject(app.updates)
+                .environmentObject(app.sourceHealth)
         }
         .sheet(item: $app.playlistPickerTrack) { track in
             AddToPlaylistSheet(track: track)
@@ -129,6 +131,7 @@ struct RootView: View {
                 .environmentObject(app.player.clock)
                 .environmentObject(app.search)
                 .environmentObject(app.lyrics)
+                .environmentObject(app.sourceHealth)
         }
         .fullScreenCover(isPresented: $app.isPlayerPresented) {
             NowPlayingView()
@@ -141,6 +144,7 @@ struct RootView: View {
                 .environmentObject(app.player.clock)
                 .environmentObject(app.search)
                 .environmentObject(app.lyrics)
+                .environmentObject(app.sourceHealth)
                 .preferredColorScheme(.dark)
         }
         .fullScreenCover(isPresented: onboardingBinding) {
@@ -167,6 +171,11 @@ struct RootView: View {
             await app.downloads.backfillCoversIfNeeded()
         }
         .onChange(of: scenePhase) { _, newPhase in
+            if newPhase == .background {
+                // Never auto-disable sources because a check was interrupted
+                // by backgrounding the app.
+                sourceHealth.cancel()
+            }
             guard newPhase == .active else { return }
             Task {
                 await updates.checkForUpdate()

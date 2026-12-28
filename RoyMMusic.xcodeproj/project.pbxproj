@@ -112,6 +112,8 @@
 		A17BE6AC6618BFC8ACDB6952 /* SourceClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00C816ABE065FCAF7989D17 /* SourceClient.swift */; };
 		A8CAF55F2B0925FB11E7DE1B /* SourceDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE78BDDEF47228369895F43A /* SourceDetailView.swift */; };
 		AFA6A9DB228B98B834765806 /* SourceGuideView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A103D5FF13E4BCB81B9E7E34 /* SourceGuideView.swift */; };
+		AF3EEC4DB96AF4AF245B0ED6 /* SourceHealthCenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = A90DCE4FB3709DD16B8A420E /* SourceHealthCenter.swift */; };
+		AFE8BBBF7E1E1819BABD467C /* SourceHealthViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A28BEF5D6AD70FB9039AD152 /* SourceHealthViews.swift */; };
 		A74CB6DAE31873BE5D152BB9 /* SourceRegistry.swift in Sources */ = {isa = PBXBuildFile; fileRef = A27F8B78F3B39F83C7B94522 /* SourceRegistry.swift */; };
 		AE718DF260288F6B42D1C644 /* SourcesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC1DEE62C9336B966E216E15 /* SourcesView.swift */; };
 		A89A7D98F260F7F2D598FD16 /* StorageMaintenance.swift in Sources */ = {isa = PBXBuildFile; fileRef = A059051005C375F8D5AA0CBC /* StorageMaintenance.swift */; };
@@ -266,6 +268,8 @@
 		A00C816ABE065FCAF7989D17 /* SourceClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SourceClient.swift; sourceTree = "<group>"; };
 		AE78BDDEF47228369895F43A /* SourceDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SourceDetailView.swift; sourceTree = "<group>"; };
 		A103D5FF13E4BCB81B9E7E34 /* SourceGuideView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SourceGuideView.swift; sourceTree = "<group>"; };
+		A90DCE4FB3709DD16B8A420E /* SourceHealthCenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SourceHealthCenter.swift; sourceTree = "<group>"; };
+		A28BEF5D6AD70FB9039AD152 /* SourceHealthViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SourceHealthViews.swift; sourceTree = "<group>"; };
 		A27F8B78F3B39F83C7B94522 /* SourceRegistry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SourceRegistry.swift; sourceTree = "<group>"; };
 		AC1DEE62C9336B966E216E15 /* SourcesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SourcesView.swift; sourceTree = "<group>"; };
 		A059051005C375F8D5AA0CBC /* StorageMaintenance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorageMaintenance.swift; sourceTree = "<group>"; };
@@ -408,6 +412,7 @@
 				A7443C86BDDA8207CD1A8854 /* SearchService.swift */,
 				A21A4D97DC1BB58570363220 /* SettingsStore.swift */,
 				A00C816ABE065FCAF7989D17 /* SourceClient.swift */,
+				A90DCE4FB3709DD16B8A420E /* SourceHealthCenter.swift */,
 				A27F8B78F3B39F83C7B94522 /* SourceRegistry.swift */,
 				A059051005C375F8D5AA0CBC /* StorageMaintenance.swift */,
 				AC317F8FE27EF2146691995A /* UpdateManager.swift */,
@@ -550,6 +555,7 @@
 				A1D168DC7D82E1B210F18635 /* MusicFreeSourcesView.swift */,
 				AE78BDDEF47228369895F43A /* SourceDetailView.swift */,
 				A103D5FF13E4BCB81B9E7E34 /* SourceGuideView.swift */,
+				A28BEF5D6AD70FB9039AD152 /* SourceHealthViews.swift */,
 				AC1DEE62C9336B966E216E15 /* SourcesView.swift */,
 			);
 			path = Sources;
@@ -866,6 +872,8 @@
 				A17BE6AC6618BFC8ACDB6952 /* SourceClient.swift in Sources */,
 				A8CAF55F2B0925FB11E7DE1B /* SourceDetailView.swift in Sources */,
 				AFA6A9DB228B98B834765806 /* SourceGuideView.swift in Sources */,
+				AF3EEC4DB96AF4AF245B0ED6 /* SourceHealthCenter.swift in Sources */,
+				AFE8BBBF7E1E1819BABD467C /* SourceHealthViews.swift in Sources */,
 				A74CB6DAE31873BE5D152BB9 /* SourceRegistry.swift in Sources */,
 				AE718DF260288F6B42D1C644 /* SourcesView.swift in Sources */,
 				A89A7D98F260F7F2D598FD16 /* StorageMaintenance.swift in Sources */,
@@ -1048,7 +1056,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 2.2.0;
+				MARKETING_VERSION = 2.3.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.roym.music;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -1076,7 +1084,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 2.2.0;
+				MARKETING_VERSION = 2.3.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.roym.music;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -1104,7 +1112,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 2.2.0;
+				MARKETING_VERSION = 2.3.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.roym.music.widgets;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -1133,7 +1141,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 2.2.0;
+				MARKETING_VERSION = 2.3.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.roym.music.widgets;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -1159,7 +1167,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				MARKETING_VERSION = 2.2.0;
+				MARKETING_VERSION = 2.3.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.roym.music.uitests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -1186,7 +1194,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				MARKETING_VERSION = 2.2.0;
+				MARKETING_VERSION = 2.3.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.roym.music.uitests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;

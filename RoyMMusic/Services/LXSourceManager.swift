@@ -314,6 +314,10 @@ final class LXSourceManager: ObservableObject {
         items.filter { $0.record.enabled }.count
     }
 
+    func isEnabled(_ id: UUID) -> Bool {
+        items.first(where: { $0.id == id })?.record.enabled ?? false
+    }
+
     var scriptCount: Int {
         items.count
     }
@@ -587,11 +591,22 @@ final class LXSourceManager: ObservableObject {
     }
 
     func delete(_ id: UUID) {
-        guard let index = items.firstIndex(where: { $0.id == id }) else { return }
-        refreshTokens.removeValue(forKey: id)
-        checkTokens.removeValue(forKey: id)
-        discardRuntime(for: id)
-        items.remove(at: index)
+        delete(ids: [id])
+    }
+
+    /// Deletes every selected script, cancelling initialization/refresh work,
+    /// disposing its runtime and persisting the remaining list once.
+    func delete<S: Sequence>(ids: S) where S.Element == UUID {
+        let wanted = Set(ids)
+        guard !wanted.isEmpty else { return }
+        let removedIDs = items.map(\.id).filter { wanted.contains($0) }
+        guard !removedIDs.isEmpty else { return }
+        for id in removedIDs {
+            refreshTokens.removeValue(forKey: id)
+            checkTokens.removeValue(forKey: id)
+            discardRuntime(for: id)
+        }
+        items.removeAll { wanted.contains($0.id) }
         persist()
     }
 
@@ -1130,9 +1145,43 @@ final class LXSourceManager: ObservableObject {
     }
 
     func resolve(lx: LXTrackPayload, quality: AudioQuality) async throws -> ResolvedPlayback? {
+        try await resolve(
+            lx: lx,
+            quality: quality,
+            restrictedTo: nil,
+            requireEnabled: true,
+            recordPlaybackError: true
+        )
+    }
+
+    /// Resolves using only the specified imported JS source. Used by health
+    /// probes and callers that need to pin a payload to one script.
+    func resolve(
+        lx: LXTrackPayload,
+        quality: AudioQuality,
+        sourceID: UUID
+    ) async throws -> ResolvedPlayback? {
+        try await resolve(
+            lx: lx,
+            quality: quality,
+            restrictedTo: [sourceID],
+            requireEnabled: true,
+            recordPlaybackError: true
+        )
+    }
+
+    private func resolve(
+        lx: LXTrackPayload,
+        quality: AudioQuality,
+        restrictedTo: Set<UUID>?,
+        requireEnabled: Bool,
+        recordPlaybackError: Bool
+    ) async throws -> ResolvedPlayback? {
         var lastError: Error?
         let snapshot = items
-        for item in snapshot where item.record.enabled && item.state == .ready {
+        for item in snapshot where item.state == .ready {
+            if requireEnabled && !item.record.enabled { continue }
+            if let restrictedTo, !restrictedTo.contains(item.id) { continue }
             guard let declaration = item.declarations[lx.platform],
                   declaration.supportsMusicURL,
                   declaration.qualities.contains(quality),
@@ -1153,7 +1202,9 @@ final class LXSourceManager: ObservableObject {
                 guard validation.isPlayable else {
                     throw validation.error
                 }
-                clearPlaybackError(for: item.id)
+                if recordPlaybackError {
+                    clearPlaybackError(for: item.id)
+                }
                 return ResolvedPlayback(
                     url: resolution.url,
                     quality: quality,
@@ -1164,7 +1215,9 @@ final class LXSourceManager: ObservableObject {
                 throw CancellationError()
             } catch {
                 lastError = error
-                setPlaybackError(error, for: item.id)
+                if recordPlaybackError {
+                    setPlaybackError(error, for: item.id)
+                }
                 continue
             }
         }
@@ -1172,6 +1225,158 @@ final class LXSourceManager: ObservableObject {
             throw lastError
         }
         return nil
+    }
+
+    // MARK: - Source health probe
+
+    /// Probes one imported script without trusting initialization alone. It
+    /// searches one declared platform at a time and resolves/validates through
+    /// this script's runtime until a platform works. A multi-platform script is
+    /// only failed when every tested platform fails, and transient network
+    /// errors are reported separately so they never cause an auto-disable.
+    func probe(
+        sourceID: UUID,
+        query: String,
+        timeout: TimeInterval = 50
+    ) async -> SourceProbeOutcome {
+        guard let startIndex = items.firstIndex(where: { $0.id == sourceID }) else {
+            return .unhealthy(String(localized: "未找到该 JS 音源"))
+        }
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            return .unhealthy(String(localized: "检测关键词为空"))
+        }
+        let deadline = Date().addingTimeInterval(max(1, timeout))
+
+        // Explicit per-source checks may run while the source is disabled, so
+        // initialize it here when normal app startup has not done so yet. A
+        // previously failed script is not retried; its failure is reported.
+        if items[startIndex].state == .idle {
+            beginInitialization(for: sourceID)
+        }
+        if let task = initTasks[sourceID] {
+            await task.value
+        }
+        if Task.isCancelled { return .cancelled }
+        guard let index = items.firstIndex(where: { $0.id == sourceID }) else {
+            return .unhealthy(String(localized: "未找到该 JS 音源"))
+        }
+        let item = items[index]
+        switch item.state {
+        case .failed(let message):
+            return .unhealthy(String(localized: "初始化失败：\(message)"))
+        case .initializing:
+            return .transientFailure(String(localized: "音源尚未完成初始化"))
+        case .idle:
+            return .transientFailure(String(localized: "音源尚未完成初始化"))
+        case .ready:
+            break
+        }
+        guard runtimes[sourceID] != nil else {
+            return .transientFailure(String(localized: "音源尚未完成初始化"))
+        }
+
+        let platforms = item.supportedPlatforms
+        guard !platforms.isEmpty else {
+            return .unhealthy(String(localized: "该 JS 音源未声明可用的播放平台或音质"))
+        }
+
+        var sawTransient = false
+        var lastMessage: String?
+        var untested = false
+
+        for platform in platforms {
+            if Task.isCancelled { return .cancelled }
+            guard let declaration = item.declarations[platform],
+                  declaration.supportsMusicURL,
+                  !declaration.qualities.isEmpty else {
+                continue
+            }
+            if Date() >= deadline {
+                untested = true
+                break
+            }
+
+            let searchResults: [LXPlatformSearchItem]
+            do {
+                searchResults = try await LXPlatformSearch.search(
+                    platform: platform,
+                    query: trimmed,
+                    limit: 2
+                )
+            } catch is CancellationError {
+                return .cancelled
+            } catch {
+                if Task.isCancelled { return .cancelled }
+                let outcome = SourceProbeHeuristics.outcome(for: error)
+                if outcome.status == .cancelled { return .cancelled }
+                if outcome.status == .transientFailure { sawTransient = true }
+                let detail = outcome.message ?? error.localizedDescription
+                lastMessage = String(localized: "「\(platform.shortTitle)」检测失败：\(detail)")
+                continue
+            }
+            if Task.isCancelled { return .cancelled }
+            guard !searchResults.isEmpty else {
+                lastMessage = String(localized: "「\(platform.shortTitle)」搜索无结果")
+                continue
+            }
+
+            candidateLoop: for searchItem in searchResults.prefix(2) {
+                let payload = LXTrackPayload(
+                    platform: platform,
+                    songID: searchItem.songID,
+                    musicInfoJSON: searchItem.musicInfoJSON
+                )
+                for quality in declaration.qualities.sorted(by: <) {
+                    if Task.isCancelled { return .cancelled }
+                    if Date() >= deadline {
+                        untested = true
+                        break candidateLoop
+                    }
+                    do {
+                        let playback = try await resolve(
+                            lx: payload,
+                            quality: quality,
+                            restrictedTo: [sourceID],
+                            requireEnabled: false,
+                            recordPlaybackError: false
+                        )
+                        if Task.isCancelled { return .cancelled }
+                        if playback != nil {
+                            return .healthy(
+                                String(localized: "通过「\(platform.title)」验证")
+                            )
+                        }
+                        lastMessage = String(localized: "「\(platform.shortTitle)」无法解析")
+                    } catch is CancellationError {
+                        return .cancelled
+                    } catch {
+                        if Task.isCancelled { return .cancelled }
+                        let outcome = SourceProbeHeuristics.outcome(for: error)
+                        if outcome.status == .cancelled { return .cancelled }
+                        if outcome.status == .transientFailure { sawTransient = true }
+                        let detail = outcome.message ?? error.localizedDescription
+                        lastMessage = String(localized: "「\(platform.shortTitle)」检测失败：\(detail)")
+                    }
+                }
+            }
+            if untested { break }
+        }
+
+        if Task.isCancelled { return .cancelled }
+        if untested {
+            let timeoutMessage = String(localized: "检测超时，仍有平台未验证")
+            if let lastMessage {
+                return .transientFailure("\(lastMessage)；\(timeoutMessage)")
+            }
+            return .transientFailure(timeoutMessage)
+        }
+        if sawTransient {
+            return .transientFailure(lastMessage)
+        }
+        return .unhealthy(
+            lastMessage ?? String(localized: "所有已声明平台均无法解析")
+        )
     }
 
     private func setPlaybackError(_ error: Error, for id: UUID) {

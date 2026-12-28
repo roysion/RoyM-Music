@@ -6,6 +6,9 @@ struct LXSourcesView: View {
 
     @State private var showImport = false
     @State private var pendingDeletion: LXScriptItem?
+    @State private var isSelecting = false
+    @State private var selectedIDs: Set<UUID> = []
+    @State private var showBatchDeleteConfirm = false
 
     var body: some View {
         ZStack {
@@ -26,8 +29,16 @@ struct LXSourcesView: View {
                     } else {
                         SectionHeader(
                             title: "已导入脚本",
-                            subtitle: "列表顺序决定播放地址解析时的尝试优先级"
+                            subtitle: sectionSubtitle
                         )
+
+                        if isSelecting {
+                            SourceSelectionControlRow(
+                                allSelected: allSourcesSelected,
+                                selectedCount: selectedIDs.count,
+                                onToggleAll: { toggleSelectAll() }
+                            )
+                        }
 
                         ForEach(Array(lxSources.items.enumerated()), id: \.element.id) { index, item in
                             LXScriptCard(
@@ -35,7 +46,10 @@ struct LXSourcesView: View {
                                 priority: index + 1,
                                 isFirst: index == 0,
                                 isLast: index == lxSources.items.count - 1,
-                                onDelete: { pendingDeletion = item }
+                                isSelecting: isSelecting,
+                                isSelected: selectedIDs.contains(item.id),
+                                onDelete: { pendingDeletion = item },
+                                onToggleSelection: { toggleSelection(item.id) }
                             )
                         }
                     }
@@ -53,12 +67,35 @@ struct LXSourcesView: View {
                 .padding(.bottom, 28)
             }
             .scrollIndicators(.hidden)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if isSelecting {
+                    selectionBar
+                }
+            }
         }
         .navigationTitle("洛雪 JS 音源")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                if !lxSources.items.isEmpty {
+                    Button {
+                        toggleSelectionMode()
+                    } label: {
+                        Text(
+                            isSelecting
+                                ? String(localized: "完成")
+                                : String(localized: "选择")
+                        )
+                        .font(LXFont.body(14, weight: .medium))
+                    }
+                    .accessibilityLabel(
+                        isSelecting
+                            ? String(localized: "完成选择 JS 音源")
+                            : String(localized: "选择多个 JS 音源")
+                    )
+                }
+
                 Button {
                     Haptic.light()
                     showImport = true
@@ -67,6 +104,8 @@ struct LXSourcesView: View {
                         .font(.system(size: 17, weight: .semibold))
                 }
                 .accessibilityLabel("导入 JS 音源")
+                .disabled(isSelecting)
+                .opacity(isSelecting ? 0.4 : 1)
             }
         }
         .sheet(isPresented: $showImport) {
@@ -98,6 +137,98 @@ struct LXSourcesView: View {
                 Text("将删除「\(item.record.metadata.name)」及其运行环境。")
             }
         }
+        .onChange(of: lxSources.items.map(\.id)) { _, ids in
+            selectedIDs.formIntersection(Set(ids))
+            if ids.isEmpty {
+                isSelecting = false
+            }
+        }
+    }
+
+    // MARK: - Selection
+
+    private var sectionSubtitle: String {
+        if isSelecting {
+            return String(localized: "点击卡片选择多个脚本，已选择 \(selectedIDs.count) 个")
+        }
+        return String(localized: "列表顺序决定播放地址解析时的尝试优先级")
+    }
+
+    private var allSourcesSelected: Bool {
+        !lxSources.items.isEmpty
+            && lxSources.items.allSatisfy { selectedIDs.contains($0.id) }
+    }
+
+    private var selectionBar: some View {
+        SourceBatchDeleteBar(
+            selectedCount: selectedIDs.count,
+            deleteTitle: String(localized: "删除 \(selectedIDs.count) 个 JS 音源"),
+            deleteAccessibilityLabel: String(
+                localized: "删除所选的 \(selectedIDs.count) 个 JS 音源"
+            ),
+            onCancel: { exitSelectionMode() },
+            onDelete: { showBatchDeleteConfirm = true }
+        )
+        .confirmationDialog(
+            String(localized: "删除选中的 \(selectedIDs.count) 个 JS 音源？"),
+            isPresented: $showBatchDeleteConfirm,
+            titleVisibility: .visible
+        ) {
+            Button(
+                String(localized: "删除 \(selectedIDs.count) 个 JS 音源"),
+                role: .destructive
+            ) {
+                deleteSelectedSources()
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("将删除选中的 JS 音源及其运行环境。")
+        }
+    }
+
+    private func toggleSelectionMode() {
+        Haptic.light()
+        if isSelecting {
+            exitSelectionMode()
+        } else {
+            selectedIDs.removeAll()
+            isSelecting = true
+        }
+    }
+
+    private func exitSelectionMode() {
+        isSelecting = false
+        selectedIDs.removeAll()
+    }
+
+    private func toggleSelection(_ id: UUID) {
+        if selectedIDs.contains(id) {
+            selectedIDs.remove(id)
+        } else {
+            selectedIDs.insert(id)
+        }
+    }
+
+    private func toggleSelectAll() {
+        let all = Set(lxSources.items.map(\.id))
+        if selectedIDs == all {
+            selectedIDs.removeAll()
+        } else {
+            selectedIDs = all
+        }
+    }
+
+    private func deleteSelectedSources() {
+        let ids = lxSources.items.map(\.id).filter { selectedIDs.contains($0) }
+        guard !ids.isEmpty else { return }
+        let count = ids.count
+        Haptic.light()
+        lxSources.delete(ids: ids)
+        app.showToast(
+            String(localized: "已删除 \(count) 个 JS 音源"),
+            icon: "trash"
+        )
+        exitSelectionMode()
     }
 
     private var introCard: some View {
@@ -138,12 +269,18 @@ private struct LXScriptCard: View {
     @EnvironmentObject private var settings: SettingsStore
     @EnvironmentObject private var lxSources: LXSourceManager
     @EnvironmentObject private var app: AppModel
+    @EnvironmentObject private var sourceHealth: SourceHealthCenter
 
     let item: LXScriptItem
     let priority: Int
     let isFirst: Bool
     let isLast: Bool
+    let isSelecting: Bool
+    let isSelected: Bool
     let onDelete: () -> Void
+    let onToggleSelection: () -> Void
+
+    @State private var isExpanded = false
 
     private var platforms: [LXScriptPlatformSupport] {
         item.supportedPlatformSupports
@@ -254,15 +391,23 @@ private struct LXScriptCard: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 12) {
-                SourceIcon(symbol: "curlybraces", tint: LXPalette.warning, size: 46)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 10) {
+                if isSelecting {
+                    SourceSelectionIndicator(
+                        isSelected: isSelected,
+                        tint: settings.settings.accent.primary
+                    )
+                    .padding(.top, 2)
+                }
+
+                SourceIcon(symbol: "curlybraces", tint: LXPalette.warning, size: 42)
                     .opacity(item.record.enabled ? 1 : 0.5)
 
-                VStack(alignment: .leading, spacing: 5) {
+                VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
                         Text(item.record.metadata.name)
-                            .font(LXFont.body(16, weight: .semibold))
+                            .font(LXFont.body(15, weight: .semibold))
                             .foregroundStyle(LXPalette.textPrimary)
                             .lineLimit(1)
 
@@ -286,7 +431,7 @@ private struct LXScriptCard: View {
                         }
                     }
 
-                    HStack(spacing: 8) {
+                    FlowLayout(spacing: 6, lineSpacing: 6) {
                         CapsuleTag(
                             text: status.label,
                             icon: status.icon,
@@ -307,6 +452,9 @@ private struct LXScriptCard: View {
                                 tint: LXPalette.warning,
                                 filled: true
                             )
+                        }
+                        if let healthResult = sourceHealth.result(forLXSourceID: item.id) {
+                            SourceHealthBadge(result: healthResult)
                         }
                         if isBusy {
                             ProgressView()
@@ -330,99 +478,12 @@ private struct LXScriptCard: View {
 
                 Spacer(minLength: 4)
 
-                VStack(spacing: 12) {
-                    Toggle(
-                        "",
-                        isOn: Binding(
-                            get: {
-                                lxSources.items.first(where: { $0.id == item.id })?.record.enabled
-                                    ?? item.record.enabled
-                            },
-                            set: { newValue in
-                                guard newValue != item.record.enabled else { return }
-                                Haptic.selection()
-                                lxSources.setEnabled(newValue, for: item.id)
-                            }
-                        )
-                    )
-                    .labelsHidden()
-                    .tint(settings.settings.accent.primary)
-                    .scaleEffect(0.85)
-                    .accessibilityLabel(
-                        item.record.enabled
-                            ? String(localized: "停用 JS 音源 \(item.record.metadata.name)")
-                            : String(localized: "启用 JS 音源 \(item.record.metadata.name)")
-                    )
-
-                    Menu {
-                        Button {
-                            lxSources.move(item.id, by: -1)
-                        } label: {
-                            Label("提高优先级", systemImage: "arrow.up")
-                        }
-                        .disabled(isFirst)
-
-                        Button {
-                            lxSources.moveToTop(item.id)
-                        } label: {
-                            Label("置顶优先级", systemImage: "arrow.up.to.line")
-                        }
-                        .disabled(isFirst)
-
-                        Button {
-                            lxSources.move(item.id, by: 1)
-                        } label: {
-                            Label("降低优先级", systemImage: "arrow.down")
-                        }
-                        .disabled(isLast)
-
-                        Divider()
-
-                        if isRemoteSource {
-                            Button {
-                                runCheckForUpdates()
-                            } label: {
-                                Label(
-                                    updateMenuTitle,
-                                    systemImage: "arrow.triangle.2.circlepath"
-                                )
-                            }
-                            .disabled(isBusy)
-
-                            Divider()
-                        }
-
-                        Button {
-                            runPrimaryAction()
-                        } label: {
-                            Label(
-                                updateActionTitle,
-                                systemImage: isRemoteSource
-                                    ? "arrow.down.circle"
-                                    : "arrow.clockwise"
-                            )
-                        }
-                        .disabled(isBusy)
-
-                        Divider()
-
-                        Button(role: .destructive, action: onDelete) {
-                            Label("删除 JS 音源", systemImage: "trash")
-                        }
-                    } label: {
-                        Image(systemName: "ellipsis")
-                            .font(.system(size: 15, weight: .bold))
-                            .foregroundStyle(LXPalette.textTertiary)
-                            .frame(width: 30, height: 26)
-                            .contentShape(Rectangle())
-                    }
-                    .accessibilityLabel(
-                        String(localized: "\(item.record.metadata.name) 更多操作")
-                    )
+                if !isSelecting {
+                    trailingControls
                 }
             }
 
-            if !item.record.metadata.description.isEmpty {
+            if isExpanded, !isSelecting, !item.record.metadata.description.isEmpty {
                 Text(item.record.metadata.description)
                     .font(LXFont.caption(12))
                     .foregroundStyle(LXPalette.textSecondary)
@@ -431,41 +492,44 @@ private struct LXScriptCard: View {
                     .lineSpacing(2)
             }
 
-            VStack(alignment: .leading, spacing: 6) {
-                Text("支持平台")
-                    .font(LXFont.caption(10, weight: .semibold))
-                    .foregroundStyle(LXPalette.textTertiary)
+            if isExpanded, !isSelecting {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("支持平台")
+                        .font(LXFont.caption(10, weight: .semibold))
+                        .foregroundStyle(LXPalette.textTertiary)
 
-                if platforms.isEmpty {
-                    Text(platformsHint)
-                        .font(LXFont.caption(11))
-                        .foregroundStyle(LXPalette.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                } else {
-                    FlowLayout(spacing: 6, lineSpacing: 6) {
-                        ForEach(platforms) { support in
-                            CapsuleTag(
-                                text: "\(support.platform.shortTitle) \(support.qualityLabel)",
-                                icon: support.platform.symbolName,
-                                tint: LXPalette.textSecondary
-                            )
+                    if platforms.isEmpty {
+                        Text(platformsHint)
+                            .font(LXFont.caption(11))
+                            .foregroundStyle(LXPalette.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        FlowLayout(spacing: 6, lineSpacing: 6) {
+                            ForEach(platforms) { support in
+                                CapsuleTag(
+                                    text: "\(support.platform.shortTitle) \(support.qualityLabel)",
+                                    icon: support.platform.symbolName,
+                                    tint: LXPalette.textSecondary
+                                )
+                            }
                         }
-                    }
-                    .opacity(item.record.enabled ? 1 : 0.6)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(
-                        String(
-                            localized: "支持平台：\(platforms.map { "\($0.platform.title)（\($0.qualities.map { $0.shortLabel }.joined(separator: "/"))）" }.joined(separator: "、"))"
+                        .opacity(item.record.enabled ? 1 : 0.6)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(
+                            String(
+                                localized: "支持平台：\(platforms.map { "\($0.platform.title)（\($0.qualities.map { $0.shortLabel }.joined(separator: "/"))）" }.joined(separator: "、"))"
+                            )
                         )
-                    )
+                    }
                 }
             }
 
-            if isRemoteSource {
+            if isExpanded, !isSelecting, isRemoteSource {
                 updateCheckSection
             }
 
-            if let sourceURL = item.record.sourceURL, !sourceURL.isEmpty {
+            if isExpanded, !isSelecting,
+               let sourceURL = item.record.sourceURL, !sourceURL.isEmpty {
                 HStack(alignment: .top, spacing: 5) {
                     Image(systemName: "link")
                         .font(.system(size: 10, weight: .semibold))
@@ -479,7 +543,10 @@ private struct LXScriptCard: View {
                 .foregroundStyle(LXPalette.textTertiary)
             }
 
-            if let playbackError = item.lastPlaybackError, item.state == .ready, item.record.enabled {
+            if !isSelecting,
+               let playbackError = item.lastPlaybackError,
+               item.state == .ready,
+               item.record.enabled {
                 HStack(alignment: .top, spacing: 6) {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .font(.system(size: 11, weight: .semibold))
@@ -499,7 +566,7 @@ private struct LXScriptCard: View {
                     .lineLimit(4)
                     .fixedSize(horizontal: false, vertical: true)
 
-                if item.record.enabled {
+                if item.record.enabled, !isSelecting {
                     inlineRetryButton
                 }
             }
@@ -511,20 +578,144 @@ private struct LXScriptCard: View {
                     .lineLimit(4)
                     .fixedSize(horizontal: false, vertical: true)
 
-                if item.record.enabled {
+                if item.record.enabled, !isSelecting {
                     inlineRetryButton
                 }
             }
         }
-        .padding(16)
+        .padding(12)
         // Repeated cards use a cheap translucent fill instead of a live
         // material + shadow, which keeps long lists and scrolling responsive.
         .lxCard(
-            radius: 26,
+            radius: 22,
             color: LXPalette.card.opacity(0.94),
             shadow: false
         )
+        .overlay {
+            if isSelecting, isSelected {
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .strokeBorder(settings.settings.accent.primary, lineWidth: 2)
+            }
+        }
+        .contentShape(Rectangle())
+        .simultaneousGesture(
+            TapGesture().onEnded {
+                if isSelecting {
+                    onToggleSelection()
+                }
+            }
+        )
         .opacity(item.record.enabled ? 1 : 0.72)
+    }
+
+    private var trailingControls: some View {
+        VStack(spacing: 8) {
+            Toggle(
+                "",
+                isOn: Binding(
+                    get: {
+                        lxSources.items.first(where: { $0.id == item.id })?.record.enabled
+                            ?? item.record.enabled
+                    },
+                    set: { newValue in
+                        guard newValue != item.record.enabled else { return }
+                        Haptic.selection()
+                        lxSources.setEnabled(newValue, for: item.id)
+                    }
+                )
+            )
+            .labelsHidden()
+            .tint(settings.settings.accent.primary)
+            .scaleEffect(0.85)
+            .accessibilityLabel(
+                item.record.enabled
+                    ? String(localized: "停用 JS 音源 \(item.record.metadata.name)")
+                    : String(localized: "启用 JS 音源 \(item.record.metadata.name)")
+            )
+
+            Button {
+                Haptic.selection()
+                isExpanded.toggle()
+            } label: {
+                Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(LXPalette.textTertiary)
+                    .frame(width: 30, height: 22)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(
+                isExpanded
+                    ? String(localized: "收起 JS 音源 \(item.record.metadata.name) 详情")
+                    : String(localized: "展开 JS 音源 \(item.record.metadata.name) 详情")
+            )
+
+            Menu {
+                Button {
+                    lxSources.move(item.id, by: -1)
+                } label: {
+                    Label("提高优先级", systemImage: "arrow.up")
+                }
+                .disabled(isFirst)
+
+                Button {
+                    lxSources.moveToTop(item.id)
+                } label: {
+                    Label("置顶优先级", systemImage: "arrow.up.to.line")
+                }
+                .disabled(isFirst)
+
+                Button {
+                    lxSources.move(item.id, by: 1)
+                } label: {
+                    Label("降低优先级", systemImage: "arrow.down")
+                }
+                .disabled(isLast)
+
+                Divider()
+
+                if isRemoteSource {
+                    Button {
+                        runCheckForUpdates()
+                    } label: {
+                        Label(
+                            updateMenuTitle,
+                            systemImage: "arrow.triangle.2.circlepath"
+                        )
+                    }
+                    .disabled(isBusy)
+
+                    Divider()
+                }
+
+                Button {
+                    runPrimaryAction()
+                } label: {
+                    Label(
+                        updateActionTitle,
+                        systemImage: isRemoteSource
+                            ? "arrow.down.circle"
+                            : "arrow.clockwise"
+                    )
+                }
+                .disabled(isBusy)
+
+                Divider()
+
+                Button(role: .destructive, action: onDelete) {
+                    Label("删除 JS 音源", systemImage: "trash")
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(LXPalette.textTertiary)
+                    .frame(width: 30, height: 24)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel(
+                String(localized: "\(item.record.metadata.name) 更多操作")
+            )
+        }
     }
 
     @ViewBuilder

@@ -41,6 +41,7 @@ struct RoyMMusicApp: App {
                 .environmentObject(app.search)
                 .environmentObject(app.lyrics)
                 .environmentObject(app.updates)
+                .environmentObject(app.sourceHealth)
         }
     }
 }

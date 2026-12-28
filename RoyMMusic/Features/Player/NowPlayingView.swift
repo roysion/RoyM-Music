@@ -75,7 +75,7 @@ struct NowPlayingView: View {
         .scaleEffect(dismissScale)
         .opacity(dismissOpacity)
         .preferredColorScheme(.dark)
-        .background(
+        .modifier(
             EdgeSwipeBack(
                 isEnabled: settings.settings.playerEdgeSwipeBackEnabled,
                 onChanged: { translation, progress in
@@ -297,7 +297,12 @@ struct NowPlayingView: View {
     // MARK: - Gestures
 
     private var centerDragGesture: some Gesture {
-        DragGesture(minimumDistance: PlayerGestureMetrics.minimumDragDistance)
+        // The left-edge helper owns drags that begin in the edge strip, so
+        // read the start location in the same screen coordinates it uses.
+        DragGesture(
+            minimumDistance: PlayerGestureMetrics.minimumDragDistance,
+            coordinateSpace: .global
+        )
             .onChanged { value in
                 handleCenterDragChanged(value)
             }
@@ -307,7 +312,8 @@ struct NowPlayingView: View {
     }
 
     private func handleCenterDragChanged(_ value: DragGesture.Value) {
-        guard !isDismissing, !isEdgePanActive else { return }
+        guard !isDismissing, !isEdgePanActive,
+              !PlayerGestureMetrics.isLeftEdgeStart(value.startLocation.x) else { return }
 
         if centerDragAxis == nil {
             let translation = value.translation
@@ -368,6 +374,7 @@ struct NowPlayingView: View {
     }
 
     private func handleCenterDragEnded(_ value: DragGesture.Value) {
+        guard !PlayerGestureMetrics.isLeftEdgeStart(value.startLocation.x) else { return }
         let axis = centerDragAxis
         centerDragAxis = nil
         defer {
@@ -1391,19 +1398,6 @@ private struct PendingCardDirection {
 private enum CenterDragAxis: Equatable {
     case vertical
     case horizontal
-}
-
-private enum PlayerGestureMetrics {
-    static let minimumDragDistance: CGFloat = 24
-    static let minimumCommitDistance: CGFloat = 28
-    static let verticalCommitDistance: CGFloat = 88
-    static let horizontalCommitDistance: CGFloat = 88
-    static let verticalFlickDistance: CGFloat = 160
-    static let horizontalFlickDistance: CGFloat = 160
-    static let dismissVerticalCommitDistance: CGFloat = 96
-    static let dismissVerticalFlickDistance: CGFloat = 180
-    static let maxCardDrag: CGFloat = 320
-    static let pendingDirectionLifetime: TimeInterval = 1.5
 }
 
 private struct PlayerProgressSection: View {

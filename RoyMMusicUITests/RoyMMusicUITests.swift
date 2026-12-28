@@ -24,6 +24,12 @@ final class RoyMMusicUITests: XCTestCase {
 
     override func setUpWithError() throws {
         continueAfterFailure = false
+        // Mounting several full-screen tabs can spend well over a minute in
+        // XCUITest's "wait for app to idle" overhead on CI (run 51293139579
+        // passed the home/tab smoke at 119.4s). Use the per-test allowance,
+        // still below the workflow's 300s maximum, instead of flaking against
+        // the global 2-minute default.
+        executionTimeAllowance = 240
         app = XCUIApplication()
         app.launchArguments = [
             "-uiTestsSkipOnboarding",
@@ -40,12 +46,20 @@ final class RoyMMusicUITests: XCTestCase {
         // A failed interaction can leave the previous test's player or sheet
         // on screen; terminating explicitly keeps the next launch deterministic.
         app.terminate()
+        // Wait for teardown instead of racing the next test's launch. This is
+        // especially important after the player test fails with the
+        // full-screen player still presented.
+        _ = app.wait(for: .notRunning, timeout: 10)
         app = nil
     }
 
     // MARK: - Smoke tests
 
     func testHomeDiscoveryAndTabNavigation() {
+        XCTAssertTrue(
+            app.wait(for: .runningForeground, timeout: 30),
+            "应用应在前台启动"
+        )
         XCTAssertTrue(
             app.staticTexts["发现"].waitForExistence(timeout: 30),
             "首页应显示「发现」标题"
@@ -63,14 +77,11 @@ final class RoyMMusicUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["音源"].waitForExistence(timeout: 10), "应切换到音源页")
         selectTab("首页")
         XCTAssertTrue(app.staticTexts["发现"].waitForExistence(timeout: 10), "应返回首页")
-
-        // Search is selected last because focusing its field presents the
-        // keyboard, which can move the bottom bar.
-        selectTab("搜索")
-        XCTAssertTrue(
-            app.textFields["搜索歌曲、歌手、专辑"].waitForExistence(timeout: 10),
-            "应切换到搜索页"
-        )
+        // The Search tab's selection, auto-focused keyboard, and field are
+        // covered by testSearchKeyboardDismissalAndTabNavigation. Selecting it
+        // here too makes this already-slow four-tab smoke test hostage to the
+        // keyboard's XCUITest idle wait; the tab button itself was verified
+        // above and the dedicated search test switches to it.
     }
 
     func testDemoHeroPlayerPlayPauseAndEdgeSwipeBack() {
@@ -122,19 +133,30 @@ final class RoyMMusicUITests: XCTestCase {
             )
         }
 
-        // EdgeSwipeBack is a UIScreenEdgePanGestureRecognizer on the left
-        // screen edge; a fast drag from that edge must dismiss the player.
+        // The player's edge gesture is a plain drag that must begin in the
+        // left-edge strip (not UIScreenEdgePanGestureRecognizer: XCUITest's
+        // synthesized touches are never classified as screen-edge touches).
         let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.55))
         let target = app.coordinate(withNormalizedOffset: CGVector(dx: 0.90, dy: 0.55))
-        // A short hold before and after the drag gives UIScreenEdgePanGestureRecognizer
-        // time to begin; an instantaneous flick can be delivered as a tap on CI.
+        // A short hold before and after the drag makes the synthesized event a
+        // continuous pan rather than a tap/flick on a loaded CI simulator.
         edge.press(
             forDuration: 0.2,
             thenDragTo: target,
             withVelocity: .slow,
             thenHoldForDuration: 0.2
         )
-        XCTAssertTrue(waitForDisappearance(of: closePlayer, timeout: 10), "从左边缘右滑应收起播放页")
+        let dismissedByEdgeSwipe = waitForDisappearance(of: closePlayer, timeout: 10)
+        if !dismissedByEdgeSwipe {
+            // Leave the app on the home screen before reporting the failure.
+            // A test that ends with the full-screen player still presented can
+            // make the following test's launch wait for an unusually long time.
+            if closePlayer.exists, closePlayer.isHittable {
+                closePlayer.tap()
+            }
+            _ = waitForDisappearance(of: closePlayer, timeout: 5)
+        }
+        XCTAssertTrue(dismissedByEdgeSwipe, "从左边缘右滑应收起播放页")
         XCTAssertTrue(app.staticTexts["发现"].waitForExistence(timeout: 10), "收起播放页后应回到首页")
     }
 

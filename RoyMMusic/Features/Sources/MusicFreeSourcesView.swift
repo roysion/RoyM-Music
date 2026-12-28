@@ -15,6 +15,9 @@ struct MusicFreeSourcesView: View {
 
     @State private var showImport = false
     @State private var pendingDeletion: MusicFreeSourceItem?
+    @State private var isSelecting = false
+    @State private var selectedIDs: Set<UUID> = []
+    @State private var showBatchDeleteConfirm = false
 
     var body: some View {
         ZStack {
@@ -35,8 +38,16 @@ struct MusicFreeSourcesView: View {
                     } else {
                         SectionHeader(
                             title: "已导入插件",
-                            subtitle: "列表顺序决定搜索与播放地址解析时的尝试优先级"
+                            subtitle: sectionSubtitle
                         )
+
+                        if isSelecting {
+                            SourceSelectionControlRow(
+                                allSelected: allSourcesSelected,
+                                selectedCount: selectedIDs.count,
+                                onToggleAll: { toggleSelectAll() }
+                            )
+                        }
 
                         LazyVStack(alignment: .leading, spacing: 12) {
                             ForEach(
@@ -48,7 +59,10 @@ struct MusicFreeSourcesView: View {
                                     priority: index + 1,
                                     isFirst: index == 0,
                                     isLast: index == musicFreeSources.items.count - 1,
-                                    onDelete: { pendingDeletion = item }
+                                    isSelecting: isSelecting,
+                                    isSelected: selectedIDs.contains(item.id),
+                                    onDelete: { pendingDeletion = item },
+                                    onToggleSelection: { toggleSelection(item.id) }
                                 )
                             }
                         }
@@ -67,12 +81,35 @@ struct MusicFreeSourcesView: View {
                 .padding(.bottom, 28)
             }
             .scrollIndicators(.hidden)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if isSelecting {
+                    selectionBar
+                }
+            }
         }
         .navigationTitle("MusicFree 音源")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                if !musicFreeSources.items.isEmpty {
+                    Button {
+                        toggleSelectionMode()
+                    } label: {
+                        Text(
+                            isSelecting
+                                ? String(localized: "完成")
+                                : String(localized: "选择")
+                        )
+                        .font(LXFont.body(14, weight: .medium))
+                    }
+                    .accessibilityLabel(
+                        isSelecting
+                            ? String(localized: "完成选择 MusicFree 音源")
+                            : String(localized: "选择多个 MusicFree 音源")
+                    )
+                }
+
                 Button {
                     Haptic.light()
                     showImport = true
@@ -81,6 +118,8 @@ struct MusicFreeSourcesView: View {
                         .font(.system(size: 17, weight: .semibold))
                 }
                 .accessibilityLabel("导入 MusicFree 音源")
+                .disabled(isSelecting)
+                .opacity(isSelecting ? 0.4 : 1)
             }
         }
         .sheet(isPresented: $showImport) {
@@ -112,9 +151,101 @@ struct MusicFreeSourcesView: View {
                 Text("将删除「\(item.displayName)」及其运行环境。来自同一订阅的其他插件不受影响。")
             }
         }
+        .onChange(of: musicFreeSources.items.map(\.id)) { _, ids in
+            selectedIDs.formIntersection(Set(ids))
+            if ids.isEmpty {
+                isSelecting = false
+            }
+        }
         .task {
             await musicFreeSources.start()
         }
+    }
+
+    // MARK: - Selection
+
+    private var sectionSubtitle: String {
+        if isSelecting {
+            return String(localized: "点击卡片选择多个插件，已选择 \(selectedIDs.count) 个")
+        }
+        return String(localized: "列表顺序决定搜索与播放地址解析时的尝试优先级")
+    }
+
+    private var allSourcesSelected: Bool {
+        !musicFreeSources.items.isEmpty
+            && musicFreeSources.items.allSatisfy { selectedIDs.contains($0.id) }
+    }
+
+    private var selectionBar: some View {
+        SourceBatchDeleteBar(
+            selectedCount: selectedIDs.count,
+            deleteTitle: String(localized: "删除 \(selectedIDs.count) 个 MusicFree 音源"),
+            deleteAccessibilityLabel: String(
+                localized: "删除所选的 \(selectedIDs.count) 个 MusicFree 音源"
+            ),
+            onCancel: { exitSelectionMode() },
+            onDelete: { showBatchDeleteConfirm = true }
+        )
+        .confirmationDialog(
+            String(localized: "删除选中的 \(selectedIDs.count) 个 MusicFree 音源？"),
+            isPresented: $showBatchDeleteConfirm,
+            titleVisibility: .visible
+        ) {
+            Button(
+                String(localized: "删除 \(selectedIDs.count) 个 MusicFree 音源"),
+                role: .destructive
+            ) {
+                deleteSelectedSources()
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("将删除选中的 MusicFree 音源及其运行环境。来自同一订阅的其他插件不受影响。")
+        }
+    }
+
+    private func toggleSelectionMode() {
+        Haptic.light()
+        if isSelecting {
+            exitSelectionMode()
+        } else {
+            selectedIDs.removeAll()
+            isSelecting = true
+        }
+    }
+
+    private func exitSelectionMode() {
+        isSelecting = false
+        selectedIDs.removeAll()
+    }
+
+    private func toggleSelection(_ id: UUID) {
+        if selectedIDs.contains(id) {
+            selectedIDs.remove(id)
+        } else {
+            selectedIDs.insert(id)
+        }
+    }
+
+    private func toggleSelectAll() {
+        let all = Set(musicFreeSources.items.map(\.id))
+        if selectedIDs == all {
+            selectedIDs.removeAll()
+        } else {
+            selectedIDs = all
+        }
+    }
+
+    private func deleteSelectedSources() {
+        let ids = musicFreeSources.items.map(\.id).filter { selectedIDs.contains($0) }
+        guard !ids.isEmpty else { return }
+        let count = ids.count
+        Haptic.light()
+        musicFreeSources.delete(ids: ids)
+        app.showToast(
+            String(localized: "已删除 \(count) 个 MusicFree 音源"),
+            icon: "trash"
+        )
+        exitSelectionMode()
     }
 
     // MARK: - Intro
@@ -250,14 +381,19 @@ private struct MusicFreeSourceCard: View {
     @EnvironmentObject private var app: AppModel
     @EnvironmentObject private var settings: SettingsStore
     @EnvironmentObject private var musicFreeSources: MusicFreeSourceManager
+    @EnvironmentObject private var sourceHealth: SourceHealthCenter
 
     let item: MusicFreeSourceItem
     let priority: Int
     let isFirst: Bool
     let isLast: Bool
+    let isSelecting: Bool
+    let isSelected: Bool
     let onDelete: () -> Void
+    let onToggleSelection: () -> Void
 
     @State private var isRefreshing = false
+    @State private var isExpanded = false
 
     private var isEnabled: Bool {
         musicFreeSources.items.first(where: { $0.id == item.id })?.record.enabled
@@ -355,18 +491,25 @@ private struct MusicFreeSourceCard: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 12) {
-                SourceIcon(symbol: MusicFreeBrand.symbol, tint: MusicFreeBrand.tint, size: 46)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 10) {
+                if isSelecting {
+                    SourceSelectionIndicator(
+                        isSelected: isSelected,
+                        tint: settings.settings.accent.primary
+                    )
+                    .padding(.top, 2)
+                }
+
+                SourceIcon(symbol: MusicFreeBrand.symbol, tint: MusicFreeBrand.tint, size: 42)
                     .opacity(isEnabled ? 1 : 0.5)
 
-                VStack(alignment: .leading, spacing: 5) {
+                VStack(alignment: .leading, spacing: 4) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(item.displayName)
-                            .font(LXFont.body(16, weight: .semibold))
+                            .font(LXFont.body(15, weight: .semibold))
                             .foregroundStyle(LXPalette.textPrimary)
-                            .lineLimit(2)
-                            .fixedSize(horizontal: false, vertical: true)
+                            .lineLimit(1)
 
                         Text("P\(priority)")
                             .font(.system(size: 9, weight: .bold, design: .rounded))
@@ -380,8 +523,7 @@ private struct MusicFreeSourceCard: View {
                     Text(metadataSummary)
                         .font(LXFont.caption(11, weight: .semibold))
                         .foregroundStyle(LXPalette.textSecondary)
-                        .lineLimit(2)
-                        .fixedSize(horizontal: false, vertical: true)
+                        .lineLimit(1)
 
                     FlowLayout(spacing: 6, lineSpacing: 6) {
                         CapsuleTag(
@@ -397,6 +539,9 @@ private struct MusicFreeSourceCard: View {
                                 tint: LXPalette.textTertiary
                             )
                         }
+                        if let healthResult = sourceHealth.result(forMusicFreeSourceID: item.id) {
+                            SourceHealthBadge(result: healthResult)
+                        }
                         if isBusy {
                             ProgressView()
                                 .tint(LXPalette.textSecondary)
@@ -407,90 +552,12 @@ private struct MusicFreeSourceCard: View {
 
                 Spacer(minLength: 4)
 
-                VStack(spacing: 12) {
-                    Toggle(
-                        "",
-                        isOn: Binding(
-                            get: { isEnabled },
-                            set: { newValue in
-                                let current = musicFreeSources.items
-                                    .first(where: { $0.id == item.id })?
-                                    .record.enabled ?? item.record.enabled
-                                guard newValue != current else { return }
-                                Haptic.selection()
-                                musicFreeSources.setEnabled(newValue, for: item.id)
-                            }
-                        )
-                    )
-                    .labelsHidden()
-                    .tint(settings.settings.accent.primary)
-                    .scaleEffect(0.85)
-                    .accessibilityLabel(
-                        isEnabled
-                            ? String(localized: "停用 MusicFree 音源 \(item.displayName)")
-                            : String(localized: "启用 MusicFree 音源 \(item.displayName)")
-                    )
-
-                    Menu {
-                        Button {
-                            musicFreeSources.pin(item.id)
-                        } label: {
-                            Label("置顶优先级", systemImage: "arrow.up.to.line")
-                        }
-                        .disabled(isFirst)
-
-                        Button {
-                            musicFreeSources.move(item.id, by: -1)
-                        } label: {
-                            Label("提高优先级", systemImage: "arrow.up")
-                        }
-                        .disabled(isFirst)
-
-                        Button {
-                            musicFreeSources.move(item.id, by: 1)
-                        } label: {
-                            Label("降低优先级", systemImage: "arrow.down")
-                        }
-                        .disabled(isLast)
-
-                        Divider()
-
-                        // The manager only restarts idle or failed plugins; a
-                        // ready plugin has no force-reload API, so keep this
-                        // action unavailable instead of presenting a no-op.
-                        Button {
-                            Haptic.light()
-                            musicFreeSources.retry(item.id)
-                        } label: {
-                            Label(retryMenuTitle, systemImage: "arrow.clockwise")
-                        }
-                        .disabled(isBusy || !isEnabled || item.state == .ready)
-
-                        Button {
-                            refreshRemote()
-                        } label: {
-                            Label(refreshMenuTitle, systemImage: "arrow.down.circle")
-                        }
-                        .disabled(isBusy || remoteURL == nil)
-
-                        Divider()
-
-                        Button(role: .destructive, action: onDelete) {
-                            Label("删除 MusicFree 音源", systemImage: "trash")
-                        }
-                        .disabled(isRefreshing)
-                    } label: {
-                        Image(systemName: "ellipsis")
-                            .font(.system(size: 15, weight: .bold))
-                            .foregroundStyle(LXPalette.textTertiary)
-                            .frame(width: 30, height: 26)
-                            .contentShape(Rectangle())
-                    }
-                    .accessibilityLabel("\(item.displayName) 更多操作")
+                if !isSelecting {
+                    trailingControls
                 }
             }
 
-            if !item.record.metadata.description.isEmpty {
+            if isExpanded, !isSelecting, !item.record.metadata.description.isEmpty {
                 Text(item.record.metadata.description)
                     .font(LXFont.caption(12))
                     .foregroundStyle(LXPalette.textSecondary)
@@ -499,9 +566,12 @@ private struct MusicFreeSourceCard: View {
                     .lineSpacing(2)
             }
 
-            capabilities
+            if isExpanded, !isSelecting {
+                capabilities
+            }
 
-            if let sourceURL = item.record.sourceURL, !sourceURL.isEmpty {
+            if isExpanded, !isSelecting,
+               let sourceURL = item.record.sourceURL, !sourceURL.isEmpty {
                 HStack(alignment: .top, spacing: 5) {
                     Image(systemName: "link")
                         .font(.system(size: 10, weight: .semibold))
@@ -515,7 +585,8 @@ private struct MusicFreeSourceCard: View {
                 .foregroundStyle(LXPalette.textTertiary)
             }
 
-            if let playbackError = item.lastPlaybackError,
+            if !isSelecting,
+               let playbackError = item.lastPlaybackError,
                item.state == .ready,
                isEnabled {
                 HStack(alignment: .top, spacing: 6) {
@@ -542,7 +613,7 @@ private struct MusicFreeSourceCard: View {
                 }
                 .foregroundStyle(LXPalette.danger)
 
-                if isEnabled {
+                if isEnabled, !isSelecting {
                     Button {
                         Haptic.light()
                         musicFreeSources.retry(item.id)
@@ -565,9 +636,124 @@ private struct MusicFreeSourceCard: View {
                 }
             }
         }
-        .padding(16)
-        .lxCard(radius: 26, color: LXPalette.card.opacity(0.94), shadow: false)
+        .padding(12)
+        .lxCard(radius: 22, color: LXPalette.card.opacity(0.94), shadow: false)
+        .overlay {
+            if isSelecting, isSelected {
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .strokeBorder(settings.settings.accent.primary, lineWidth: 2)
+            }
+        }
+        .contentShape(Rectangle())
+        .simultaneousGesture(
+            TapGesture().onEnded {
+                if isSelecting {
+                    onToggleSelection()
+                }
+            }
+        )
         .opacity(isEnabled ? 1 : 0.72)
+    }
+
+    private var trailingControls: some View {
+        VStack(spacing: 8) {
+            Toggle(
+                "",
+                isOn: Binding(
+                    get: { isEnabled },
+                    set: { newValue in
+                        let current = musicFreeSources.items
+                            .first(where: { $0.id == item.id })?
+                            .record.enabled ?? item.record.enabled
+                        guard newValue != current else { return }
+                        Haptic.selection()
+                        musicFreeSources.setEnabled(newValue, for: item.id)
+                    }
+                )
+            )
+            .labelsHidden()
+            .tint(settings.settings.accent.primary)
+            .scaleEffect(0.85)
+            .accessibilityLabel(
+                isEnabled
+                    ? String(localized: "停用 MusicFree 音源 \(item.displayName)")
+                    : String(localized: "启用 MusicFree 音源 \(item.displayName)")
+            )
+
+            Button {
+                Haptic.selection()
+                isExpanded.toggle()
+            } label: {
+                Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(LXPalette.textTertiary)
+                    .frame(width: 30, height: 22)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(
+                isExpanded
+                    ? String(localized: "收起 MusicFree 音源 \(item.displayName) 详情")
+                    : String(localized: "展开 MusicFree 音源 \(item.displayName) 详情")
+            )
+
+            Menu {
+                Button {
+                    musicFreeSources.pin(item.id)
+                } label: {
+                    Label("置顶优先级", systemImage: "arrow.up.to.line")
+                }
+                .disabled(isFirst)
+
+                Button {
+                    musicFreeSources.move(item.id, by: -1)
+                } label: {
+                    Label("提高优先级", systemImage: "arrow.up")
+                }
+                .disabled(isFirst)
+
+                Button {
+                    musicFreeSources.move(item.id, by: 1)
+                } label: {
+                    Label("降低优先级", systemImage: "arrow.down")
+                }
+                .disabled(isLast)
+
+                Divider()
+
+                // The manager only restarts idle or failed plugins; a
+                // ready plugin has no force-reload API, so keep this
+                // action unavailable instead of presenting a no-op.
+                Button {
+                    Haptic.light()
+                    musicFreeSources.retry(item.id)
+                } label: {
+                    Label(retryMenuTitle, systemImage: "arrow.clockwise")
+                }
+                .disabled(isBusy || !isEnabled || item.state == .ready)
+
+                Button {
+                    refreshRemote()
+                } label: {
+                    Label(refreshMenuTitle, systemImage: "arrow.down.circle")
+                }
+                .disabled(isBusy || remoteURL == nil)
+
+                Divider()
+
+                Button(role: .destructive, action: onDelete) {
+                    Label("删除 MusicFree 音源", systemImage: "trash")
+                }
+                .disabled(isRefreshing)
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(LXPalette.textTertiary)
+                    .frame(width: 30, height: 24)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("\(item.displayName) 更多操作")
+        }
     }
 
     private var capabilities: some View {
@@ -692,6 +878,7 @@ private struct MusicFreeImportSheet: View {
     @EnvironmentObject private var app: AppModel
     @EnvironmentObject private var settings: SettingsStore
     @EnvironmentObject private var musicFreeSources: MusicFreeSourceManager
+    @EnvironmentObject private var sourceHealth: SourceHealthCenter
 
     @State private var mode: ImportMode = .subscription
     @State private var subscriptionURL = ""
@@ -830,10 +1017,13 @@ private struct MusicFreeImportSheet: View {
 
     @ViewBuilder
     private var outcomeContent: some View {
-        if let result = subscriptionResult {
-            subscriptionResultSection(result)
-        } else if let record = importedPlugin {
-            pluginSuccessSection(record)
+        VStack(alignment: .leading, spacing: 12) {
+            SourceHealthImportProgress()
+            if let result = subscriptionResult {
+                subscriptionResultSection(result)
+            } else if let record = importedPlugin {
+                pluginSuccessSection(record)
+            }
         }
     }
 
@@ -1615,6 +1805,9 @@ private struct MusicFreeImportSheet: View {
     private func present(_ result: MusicFreeSubscriptionImportResult) {
         subscriptionResult = result
         importedPlugin = nil
+        if result.succeededCount > 0 {
+            sourceHealth.startCheckAll()
+        }
         if result.failedCount == 0 {
             Haptic.success()
         } else {
@@ -1625,6 +1818,10 @@ private struct MusicFreeImportSheet: View {
     private func present(_ record: MusicFreeSourceRecord) {
         importedPlugin = record
         subscriptionResult = nil
+        sourceHealth.startCheckSource(
+            kind: .musicFree,
+            sourceID: record.id.uuidString
+        )
         Haptic.success()
     }
 

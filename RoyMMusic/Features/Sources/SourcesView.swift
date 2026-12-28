@@ -6,19 +6,26 @@ struct SourcesView: View {
     @EnvironmentObject private var registry: SourceRegistry
     @EnvironmentObject private var lxSources: LXSourceManager
     @EnvironmentObject private var musicFreeSources: MusicFreeSourceManager
+    @EnvironmentObject private var sourceHealth: SourceHealthCenter
 
     @State private var showAddSource = false
     @State private var showAddLXSource = false
     @State private var showMusicFreeSources = false
     @State private var showGuide = false
+    @State private var showHealthSheet = false
     @State private var pendingDeletion: MusicSourceConfig?
     @State private var showBuiltinRemovalConfirm = false
+    @State private var isSelecting = false
+    @State private var selectedSourceIDs: Set<String> = []
+    @State private var expandedSourceIDs: Set<String> = []
+    @State private var showBatchDeleteConfirm = false
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 22) {
                     header
+                    healthCard
                     lxSourcesCard
                     musicFreeSourcesCard
                     autoRouteCard
@@ -35,8 +42,18 @@ struct SourcesView: View {
                         LazyVStack(alignment: .leading, spacing: 12) {
                             SectionHeader(
                                 title: "我的音源",
-                                subtitle: registry.sources.count > 1 ? "长按或点击卡片菜单可调整优先级" : nil
+                                subtitle: jsonSectionSubtitle,
+                                actionTitle: isSelecting ? "完成" : "选择",
+                                action: { toggleSelectionMode() }
                             )
+
+                            if isSelecting {
+                                SourceSelectionControlRow(
+                                    allSelected: allJSONSourcesSelected,
+                                    selectedCount: selectedSourceIDs.count,
+                                    onToggleAll: { toggleSelectAllJSONSources() }
+                                )
+                            }
 
                             ForEach(Array(registry.sources.enumerated()), id: \.element.id) { index, source in
                                 sourceCard(source, index: index)
@@ -79,6 +96,11 @@ struct SourcesView: View {
                 .padding(.bottom, 26)
             }
             .scrollIndicators(.hidden)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if isSelecting {
+                    jsonSelectionBar
+                }
+            }
             .background(Color.clear)
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(isPresented: $showMusicFreeSources) {
@@ -92,6 +114,9 @@ struct SourcesView: View {
             }
             .sheet(isPresented: $showGuide) {
                 SourceGuideView()
+            }
+            .sheet(isPresented: $showHealthSheet) {
+                SourceHealthSheet()
             }
             .confirmationDialog(
                 "删除音源？",
@@ -132,8 +157,16 @@ struct SourcesView: View {
             } message: {
                 Text("删除后，示例曲目不再出现在搜索、首页推荐和歌单选择器中。已有收藏或歌单中的示例曲目仍会保留，可随时恢复。")
             }
+            .onChange(of: registry.sources.map(\.id)) { _, ids in
+                let valid = Set(ids)
+                selectedSourceIDs.formIntersection(valid)
+                if valid.isEmpty {
+                    isSelecting = false
+                }
+            }
             .task {
                 await registry.refreshHealth()
+                await autoCheckIfNeeded()
             }
         }
     }
@@ -152,6 +185,12 @@ struct SourcesView: View {
             }
             Spacer(minLength: 4)
             Menu {
+                Button {
+                    startHealthCheck()
+                } label: {
+                    Label("检测音源", systemImage: "waveform.path.ecg")
+                }
+                Divider()
                 Button {
                     showAddSource = true
                 } label: {
@@ -177,6 +216,166 @@ struct SourcesView: View {
             }
             .accessibilityLabel("添加或导入音源")
         }
+    }
+
+    // MARK: - Health check
+
+    private var healthCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .center, spacing: 10) {
+                SourceIcon(
+                    symbol: "waveform.path.ecg",
+                    tint: settings.settings.accent.primary,
+                    size: 40
+                )
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("检测音源")
+                        .font(LXFont.body(15, weight: .semibold))
+                        .foregroundStyle(LXPalette.textPrimary)
+                    Text(healthSubtitle)
+                        .font(LXFont.caption(11))
+                        .foregroundStyle(LXPalette.textSecondary)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Spacer(minLength: 4)
+
+                if sourceHealth.isChecking {
+                    Button {
+                        sourceHealth.cancel()
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "stop.circle")
+                                .font(.system(size: 11, weight: .semibold))
+                            Text("取消")
+                                .font(LXFont.caption(12, weight: .semibold))
+                        }
+                        .foregroundStyle(LXPalette.textPrimary)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(Capsule().fill(LXPalette.card.opacity(0.72)))
+                        .overlay(
+                            Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.8)
+                        )
+                    }
+                    .buttonStyle(PressableButtonStyle(scale: 0.96))
+                    .accessibilityLabel("取消检测音源")
+                } else {
+                    Button {
+                        startHealthCheck()
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "waveform.path.ecg")
+                                .font(.system(size: 11, weight: .bold))
+                            Text("检测音源")
+                                .font(LXFont.caption(12, weight: .semibold))
+                        }
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(Capsule().fill(settings.settings.accent.gradient))
+                        .overlay(
+                            Capsule().strokeBorder(Color.white.opacity(0.18), lineWidth: 0.8)
+                        )
+                    }
+                    .buttonStyle(PressableButtonStyle(scale: 0.96))
+                    .accessibilityLabel("检测音源")
+                }
+            }
+
+            if sourceHealth.isChecking {
+                ProgressView(
+                    value: sourceHealth.progress.total > 0
+                        ? sourceHealth.progress.fraction
+                        : 0
+                )
+                .tint(settings.settings.accent.primary)
+            }
+
+            if !sourceHealth.results.isEmpty {
+                HStack(spacing: 8) {
+                    Text(healthResultSummary)
+                        .font(LXFont.caption(11, weight: .semibold))
+                        .foregroundStyle(LXPalette.textSecondary)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    Spacer(minLength: 4)
+
+                    Button {
+                        showHealthSheet = true
+                    } label: {
+                        HStack(spacing: 3) {
+                            Text("查看结果")
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 9, weight: .bold))
+                        }
+                        .font(LXFont.caption(11, weight: .semibold))
+                        .foregroundStyle(LXPalette.textSecondary)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("查看音源检测结果")
+                }
+            }
+        }
+        .padding(14)
+        .lxGlass(radius: 24)
+    }
+
+    private var healthSubtitle: String {
+        if sourceHealth.isChecking {
+            if sourceHealth.progress.total > 0 {
+                return String(
+                    localized: "正在检测已启用的音源… 已完成 \(sourceHealth.progress.done)/\(sourceHealth.progress.total)"
+                )
+            }
+            return String(localized: "正在检测已启用的音源…")
+        }
+        if sourceHealth.results.isEmpty {
+            return String(localized: "检查已启用的音源能否正常搜索和解析，不可用音源可自动停用。")
+        }
+        return healthResultSummary
+    }
+
+    /// Aggregated result text used both in the card subtitle and result strip.
+    private var healthResultSummary: String {
+        let results = sourceHealth.results
+        guard !results.isEmpty else {
+            return String(localized: "尚无检测结果")
+        }
+        let healthy = results.filter { $0.status == .healthy }.count
+        let unhealthy = results.filter { $0.status == .unhealthy }.count
+        let transient = results.filter { $0.status == .transientFailure }.count
+        let unsupported = results.filter { $0.status == .unsupported }.count
+        return String(
+            localized: "健康 \(healthy) · 不可用 \(unhealthy) · 暂时失败 \(transient) · 不支持检测 \(unsupported)"
+        )
+    }
+
+    private func startHealthCheck() {
+        Haptic.light()
+        if !sourceHealth.isChecking {
+            sourceHealth.startCheckAll()
+        }
+        showHealthSheet = true
+    }
+
+    @MainActor
+    private func autoCheckIfNeeded() {
+        guard !ProcessInfo.processInfo.arguments.contains("-uiTestsDisableAnimations") else {
+            return
+        }
+        guard !SourceHealthAutoCheckSession.didAutoRunAll else { return }
+        guard sourceHealth.autoDisableFailures,
+              sourceHealth.results.isEmpty,
+              !sourceHealth.isChecking else {
+            return
+        }
+        SourceHealthAutoCheckSession.didAutoRunAll = true
+        sourceHealth.startCheckAll()
     }
 
     // MARK: - LX JS sources
@@ -478,36 +677,120 @@ struct SourcesView: View {
 
     private func sourceCard(_ source: MusicSourceConfig, index: Int) -> some View {
         let enabled = registry.isEnabled(source.id)
-        return HStack(alignment: .top, spacing: 10) {
-            NavigationLink {
-                SourceDetailView(sourceID: source.id)
-            } label: {
-                SourceCardMain(source: source, priority: index + 1, isEnabled: enabled)
-            }
-            .buttonStyle(.plain)
+        let health = sourceHealth.result(forJSONSourceID: source.id)
+        let isSelected = selectedSourceIDs.contains(source.id)
+        let isExpanded = expandedSourceIDs.contains(source.id)
 
-            VStack(spacing: 12) {
-                Toggle(
-                    "",
-                    isOn: Binding(
-                        get: { registry.isEnabled(source.id) },
-                        set: { newValue in
-                            guard newValue != registry.isEnabled(source.id) else { return }
-                            Haptic.selection()
-                            registry.toggleEnabled(source.id)
-                        }
-                    )
-                )
-                .labelsHidden()
-                .tint(settings.settings.accent.primary)
-                .scaleEffect(0.85)
+        return Group {
+            if isSelecting {
+                Button {
+                    Haptic.selection()
+                    toggleSelection(source.id)
+                } label: {
+                    HStack(alignment: .top, spacing: 10) {
+                        SourceSelectionIndicator(
+                            isSelected: isSelected,
+                            tint: settings.settings.accent.primary
+                        )
+                        .padding(.top, 2)
+
+                        SourceCardMain(
+                            source: source,
+                            priority: index + 1,
+                            isEnabled: enabled,
+                            health: health,
+                            isExpanded: isExpanded
+                        )
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
                 .accessibilityLabel(
-                    enabled
-                        ? String(localized: "停用音源 \(source.name)")
-                        : String(localized: "启用音源 \(source.name)")
+                    isSelected
+                        ? String(localized: "已选中音源 \(source.name)")
+                        : String(localized: "未选中音源 \(source.name)")
                 )
+            } else {
+                HStack(alignment: .top, spacing: 10) {
+                    NavigationLink {
+                        SourceDetailView(sourceID: source.id)
+                    } label: {
+                        SourceCardMain(
+                            source: source,
+                            priority: index + 1,
+                            isEnabled: enabled,
+                            health: health,
+                            isExpanded: isExpanded
+                        )
+                    }
+                    .buttonStyle(.plain)
 
-                Menu {
+                    VStack(spacing: 8) {
+                        Toggle(
+                            "",
+                            isOn: Binding(
+                                get: { registry.isEnabled(source.id) },
+                                set: { newValue in
+                                    guard newValue != registry.isEnabled(source.id) else { return }
+                                    Haptic.selection()
+                                    registry.toggleEnabled(source.id)
+                                }
+                            )
+                        )
+                        .labelsHidden()
+                        .tint(settings.settings.accent.primary)
+                        .scaleEffect(0.85)
+                        .accessibilityLabel(
+                            enabled
+                                ? String(localized: "停用音源 \(source.name)")
+                                : String(localized: "启用音源 \(source.name)")
+                        )
+
+                        Button {
+                            Haptic.selection()
+                            toggleExpanded(source.id)
+                        } label: {
+                            Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundStyle(LXPalette.textTertiary)
+                                .frame(width: 30, height: 22)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(
+                            isExpanded
+                                ? String(localized: "收起音源 \(source.name) 详情")
+                                : String(localized: "展开音源 \(source.name) 详情")
+                        )
+
+                        Menu {
+                            Button {
+                                registry.moveSource(id: source.id, by: -1)
+                            } label: {
+                                Label("提高优先级", systemImage: "arrow.up")
+                            }
+                            Button {
+                                registry.moveSource(id: source.id, by: 1)
+                            } label: {
+                                Label("降低优先级", systemImage: "arrow.down")
+                            }
+                            Divider()
+                            Button(role: .destructive) {
+                                pendingDeletion = source
+                            } label: {
+                                Label("删除音源", systemImage: "trash")
+                            }
+                        } label: {
+                            Image(systemName: "ellipsis")
+                                .font(.system(size: 15, weight: .bold))
+                                .foregroundStyle(LXPalette.textTertiary)
+                                .frame(width: 30, height: 24)
+                                .contentShape(Rectangle())
+                        }
+                        .accessibilityLabel("\(source.name) 更多操作")
+                    }
+                }
+                .contextMenu {
                     Button {
                         registry.moveSource(id: source.id, by: -1)
                     } label: {
@@ -524,35 +807,112 @@ struct SourcesView: View {
                     } label: {
                         Label("删除音源", systemImage: "trash")
                     }
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(LXPalette.textTertiary)
-                        .frame(width: 30, height: 26)
-                        .contentShape(Rectangle())
                 }
-                .accessibilityLabel("\(source.name) 更多操作")
             }
         }
-        .padding(16)
-        .lxCard(radius: 28, shadow: false)
-        .contextMenu {
-            Button {
-                registry.moveSource(id: source.id, by: -1)
-            } label: {
-                Label("提高优先级", systemImage: "arrow.up")
+        .padding(12)
+        .lxCard(radius: 22, shadow: false)
+        .overlay {
+            if isSelecting, isSelected {
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .strokeBorder(settings.settings.accent.primary, lineWidth: 2)
             }
-            Button {
-                registry.moveSource(id: source.id, by: 1)
-            } label: {
-                Label("降低优先级", systemImage: "arrow.down")
+        }
+    }
+
+    // MARK: - JSON selection
+
+    private var jsonSectionSubtitle: String? {
+        if isSelecting {
+            return String(localized: "点击卡片选择多个音源，已选择 \(selectedSourceIDs.count) 个")
+        }
+        return registry.sources.count > 1
+            ? String(localized: "长按或点击卡片菜单可调整优先级")
+            : nil
+    }
+
+    private var allJSONSourcesSelected: Bool {
+        !registry.sources.isEmpty
+            && registry.sources.allSatisfy { selectedSourceIDs.contains($0.id) }
+    }
+
+    private var jsonSelectionBar: some View {
+        SourceBatchDeleteBar(
+            selectedCount: selectedSourceIDs.count,
+            deleteTitle: String(localized: "删除 \(selectedSourceIDs.count) 个音源"),
+            deleteAccessibilityLabel: String(
+                localized: "删除所选的 \(selectedSourceIDs.count) 个音源"
+            ),
+            onCancel: { exitSelectionMode() },
+            onDelete: { showBatchDeleteConfirm = true }
+        )
+        .confirmationDialog(
+            String(localized: "删除选中的 \(selectedSourceIDs.count) 个音源？"),
+            isPresented: $showBatchDeleteConfirm,
+            titleVisibility: .visible
+        ) {
+            Button(
+                String(localized: "删除 \(selectedSourceIDs.count) 个音源"),
+                role: .destructive
+            ) {
+                deleteSelectedJSONSources()
             }
-            Divider()
-            Button(role: .destructive) {
-                pendingDeletion = source
-            } label: {
-                Label("删除音源", systemImage: "trash")
-            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("将删除选中的音源及其配置、线路和测速数据。已收藏或加入歌单的歌曲将无法从这些音源播放。")
+        }
+    }
+
+    private func toggleSelectionMode() {
+        Haptic.light()
+        if isSelecting {
+            exitSelectionMode()
+        } else {
+            selectedSourceIDs.removeAll()
+            isSelecting = true
+        }
+    }
+
+    private func exitSelectionMode() {
+        isSelecting = false
+        selectedSourceIDs.removeAll()
+    }
+
+    private func toggleSelection(_ id: String) {
+        if selectedSourceIDs.contains(id) {
+            selectedSourceIDs.remove(id)
+        } else {
+            selectedSourceIDs.insert(id)
+        }
+    }
+
+    private func toggleSelectAllJSONSources() {
+        let all = Set(registry.sources.map(\.id))
+        if selectedSourceIDs == all {
+            selectedSourceIDs.removeAll()
+        } else {
+            selectedSourceIDs = all
+        }
+    }
+
+    private func deleteSelectedJSONSources() {
+        let ids = registry.sources.map(\.id).filter { selectedSourceIDs.contains($0) }
+        guard !ids.isEmpty else { return }
+        let count = ids.count
+        Haptic.light()
+        registry.delete(ids: ids)
+        app.showToast(
+            String(localized: "已删除 \(count) 个音源"),
+            icon: "trash"
+        )
+        exitSelectionMode()
+    }
+
+    private func toggleExpanded(_ id: String) {
+        if expandedSourceIDs.contains(id) {
+            expandedSourceIDs.remove(id)
+        } else {
+            expandedSourceIDs.insert(id)
         }
     }
 
@@ -643,6 +1003,8 @@ private struct SourceCardMain: View {
     let source: MusicSourceConfig
     let priority: Int
     let isEnabled: Bool
+    let health: SourceHealthResult?
+    let isExpanded: Bool
 
     private struct HealthSummary {
         let reachable: Int
@@ -700,20 +1062,35 @@ private struct SourceCardMain: View {
         return LXPalette.success
     }
 
-    var body: some View {
-        let health = summary
-        let healthLabel = healthText(health)
-        let healthSymbol = healthIcon(health)
-        let healthColor = healthTint(health)
+    private var collapsedSummary: String {
+        let lineCount = String(localized: "\(source.mirrors.count) 条线路")
+        if let average = summary.average, isEnabled {
+            return String(localized: "\(lineCount) · 平均延迟 \(average) ms")
+        }
+        return lineCount
+    }
 
-        HStack(alignment: .top, spacing: 13) {
-            SourceIcon(symbol: source.iconSymbol, tint: tint, size: 50)
+    private var qualitySummary: String? {
+        guard !source.qualities.isEmpty else { return nil }
+        return String(
+            localized: "音质：\(source.qualities.map { $0.shortLabel }.joined(separator: " / "))"
+        )
+    }
+
+    var body: some View {
+        let mirrorHealth = summary
+        let healthLabel = healthText(mirrorHealth)
+        let healthSymbol = healthIcon(mirrorHealth)
+        let healthColor = healthTint(mirrorHealth)
+
+        HStack(alignment: .top, spacing: 11) {
+            SourceIcon(symbol: source.iconSymbol, tint: tint, size: 42)
                 .opacity(isEnabled ? 1 : 0.5)
 
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     Text(source.name)
-                        .font(LXFont.body(16, weight: .semibold))
+                        .font(LXFont.body(15, weight: .semibold))
                         .foregroundStyle(LXPalette.textPrimary)
                         .lineLimit(1)
                     Text("P\(priority)")
@@ -724,32 +1101,62 @@ private struct SourceCardMain: View {
                         .background(Capsule().fill(LXPalette.textTertiary.opacity(0.12)))
                 }
 
-                Text(
-                    source.summary.isEmpty
-                        ? String(localized: "未填写描述")
-                        : source.summary
-                )
-                    .font(LXFont.caption(12))
-                    .foregroundStyle(LXPalette.textSecondary)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
-
-                HStack(spacing: 6) {
+                HStack(spacing: 5) {
                     CapsuleTag(
                         text: healthLabel,
                         icon: healthSymbol,
                         tint: healthColor,
                         filled: true
                     )
-                    CapsuleTag(
-                        text: String(localized: "\(source.mirrors.count) 条线路"),
-                        icon: "network",
-                        tint: LXPalette.textSecondary
-                    )
+                    if let health {
+                        SourceHealthBadge(result: health)
+                    }
                 }
 
-                if let average = health.average, isEnabled {
-                    Text("平均延迟 \(average) ms · 共 \(source.qualities.map { $0.shortLabel }.joined(separator: " / "))")
+                if isExpanded {
+                    Text(
+                        source.summary.isEmpty
+                            ? String(localized: "未填写描述")
+                            : source.summary
+                    )
+                    .font(LXFont.caption(12))
+                    .foregroundStyle(LXPalette.textSecondary)
+                    .lineLimit(4)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                    if let average = mirrorHealth.average, isEnabled {
+                        Text(String(localized: "平均延迟 \(average) ms"))
+                            .font(LXFont.caption(10))
+                            .foregroundStyle(LXPalette.textTertiary)
+                    }
+
+                    Text(String(localized: "\(source.mirrors.count) 条线路"))
+                        .font(LXFont.caption(10))
+                        .foregroundStyle(LXPalette.textTertiary)
+
+                    if let qualitySummary {
+                        Text(qualitySummary)
+                            .font(LXFont.caption(10))
+                            .foregroundStyle(LXPalette.textTertiary)
+                            .lineLimit(2)
+                    }
+
+                    if let health,
+                       let message = health.errorMessage,
+                       !message.isEmpty {
+                        Text(AppLocalization.string(message))
+                            .font(LXFont.caption(10))
+                            .foregroundStyle(
+                                health.status == .unhealthy
+                                    ? LXPalette.danger
+                                    : LXPalette.warning
+                            )
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                } else {
+                    Text(collapsedSummary)
                         .font(LXFont.caption(10))
                         .foregroundStyle(LXPalette.textTertiary)
                         .lineLimit(1)

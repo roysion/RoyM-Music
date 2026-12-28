@@ -76,6 +76,7 @@ final class AppModel: ObservableObject {
     let lyrics: LyricsService
     let lyricsActivity: NowPlayingLyricsCoordinator
     let updates: UpdateManager
+    let sourceHealth: SourceHealthCenter
 
     private var cancellables: Set<AnyCancellable> = []
     private var toastTask: Task<Void, Never>?
@@ -87,6 +88,11 @@ final class AppModel: ObservableObject {
         registry.lxSources = lxSources
         let musicFreeSources = MusicFreeSourceManager()
         registry.musicFreeSources = musicFreeSources
+        let sourceHealth = SourceHealthCenter(
+            registry: registry,
+            lxSources: lxSources,
+            musicFreeSources: musicFreeSources
+        )
         let homeFeed = HomeFeedStore()
         let library = LibraryStore()
         let downloads = DownloadManager(registry: registry, settings: settings)
@@ -119,6 +125,7 @@ final class AppModel: ObservableObject {
         self.lyrics = lyrics
         self.lyricsActivity = lyricsActivity
         self.updates = updates
+        self.sourceHealth = sourceHealth
 
         player.$errorMessage
             .dropFirst()
@@ -183,6 +190,7 @@ final class AppModel: ObservableObject {
 
     func resetAllData() {
         toastTask?.cancel()
+        sourceHealth.reset()
         player.stop()
         player.clearAllPlaybackPreferences()
         downloads.reset()

@@ -8,6 +8,7 @@ struct AddSourceView: View {
     @EnvironmentObject private var app: AppModel
     @EnvironmentObject private var settings: SettingsStore
     @EnvironmentObject private var registry: SourceRegistry
+    @EnvironmentObject private var sourceHealth: SourceHealthCenter
 
     let editingSource: MusicSourceConfig?
 
@@ -701,6 +702,7 @@ struct AddSourceView: View {
                 icon: "antenna.radiowaves.left.and.right"
             )
             dismiss()
+            sourceHealth.startCheckSource(kind: .json, sourceID: saved.id)
             Task {
                 await registry.refreshHealth(force: true, sourceID: saved.id)
             }

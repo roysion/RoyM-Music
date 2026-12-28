@@ -50,6 +50,10 @@ final class MusicFreeSourceManager: ObservableObject {
         items.filter { $0.record.enabled && $0.state == .ready && $0.record.supportsMusicSearch }.count
     }
 
+    func isEnabled(_ id: UUID) -> Bool {
+        items.first(where: { $0.id == id })?.record.enabled ?? false
+    }
+
     var orderedScriptIDs: [UUID] {
         items.map(\.id)
     }
@@ -261,14 +265,25 @@ final class MusicFreeSourceManager: ObservableObject {
     }
 
     func delete(_ id: UUID) {
-        guard let index = items.firstIndex(where: { $0.id == id }) else { return }
-        initTokens.removeValue(forKey: id)
-        initTasks.removeValue(forKey: id)?.cancel()
-        if let runtime = runtimes.removeValue(forKey: id) {
-            runtime.dispose()
+        delete(ids: [id])
+    }
+
+    /// Deletes every selected plugin, cancelling its initialization, disposing
+    /// its runtime and removing its plugin storage. The list is persisted once.
+    func delete<S: Sequence>(ids: S) where S.Element == UUID {
+        let wanted = Set(ids)
+        guard !wanted.isEmpty else { return }
+        let removedIDs = items.map(\.id).filter { wanted.contains($0) }
+        guard !removedIDs.isEmpty else { return }
+        for id in removedIDs {
+            initTokens.removeValue(forKey: id)
+            initTasks.removeValue(forKey: id)?.cancel()
+            if let runtime = runtimes.removeValue(forKey: id) {
+                runtime.dispose()
+            }
+            DiskStore.remove("musicfree-storage-\(id.uuidString).json")
         }
-        items.remove(at: index)
-        DiskStore.remove("musicfree-storage-\(id.uuidString).json")
+        items.removeAll { wanted.contains($0.id) }
         persist()
     }
 
@@ -780,13 +795,29 @@ final class MusicFreeSourceManager: ObservableObject {
         payload: MusicFreeTrackPayload,
         quality: AudioQuality
     ) async throws -> ResolvedPlayback {
+        try await resolve(
+            payload: payload,
+            quality: quality,
+            requireEnabled: true,
+            recordPlaybackState: true
+        )
+    }
+
+    private func resolve(
+        payload: MusicFreeTrackPayload,
+        quality: AudioQuality,
+        requireEnabled: Bool,
+        recordPlaybackState: Bool
+    ) async throws -> ResolvedPlayback {
         guard let index = items.firstIndex(where: { $0.id == payload.scriptID }) else {
             throw MusicFreeSourceError.unavailable(String(localized: "MusicFree 音源"))
         }
         let item = items[index]
         let name = item.displayName
-        guard item.record.enabled else {
-            throw MusicFreeSourceError.disabled(name)
+        if requireEnabled {
+            guard item.record.enabled else {
+                throw MusicFreeSourceError.disabled(name)
+            }
         }
         guard item.state == .ready, let runtime = runtimes[payload.scriptID] else {
             throw MusicFreeSourceError.notReady(name, item.lastErrorDescription)
@@ -834,7 +865,9 @@ final class MusicFreeSourceManager: ObservableObject {
                         )
                         if let playback = validation.playback {
                             if Task.isCancelled { throw CancellationError() }
-                            markPlaybackSuccess(scriptID: payload.scriptID)
+                            if recordPlaybackState {
+                                markPlaybackSuccess(scriptID: payload.scriptID)
+                            }
                             return playback
                         }
                         lastError = validation.message
@@ -850,7 +883,9 @@ final class MusicFreeSourceManager: ObservableObject {
                 let validation = await Self.validateMedia(embedded, quality: quality, sourceName: name)
                 if let playback = validation.playback {
                     if Task.isCancelled { throw CancellationError() }
-                    markPlaybackSuccess(scriptID: payload.scriptID)
+                    if recordPlaybackState {
+                        markPlaybackSuccess(scriptID: payload.scriptID)
+                    }
                     return playback
                 }
                 lastError = validation.message
@@ -861,19 +896,150 @@ final class MusicFreeSourceManager: ObservableObject {
             let validation = await Self.validateMedia(embedded, quality: quality, sourceName: name)
             if let playback = validation.playback {
                 if Task.isCancelled { throw CancellationError() }
-                markPlaybackSuccess(scriptID: payload.scriptID)
+                if recordPlaybackState {
+                    markPlaybackSuccess(scriptID: payload.scriptID)
+                }
                 return playback
             }
             lastError = validation.message
         }
 
         if let lastError {
-            markPlaybackFailure(scriptID: payload.scriptID, message: lastError)
+            if recordPlaybackState {
+                markPlaybackFailure(scriptID: payload.scriptID, message: lastError)
+            }
             throw MusicFreeSourceError.playbackFailed(name, lastError)
         }
         let message = String(localized: "没有返回可用的播放地址")
-        markPlaybackFailure(scriptID: payload.scriptID, message: message)
+        if recordPlaybackState {
+            markPlaybackFailure(scriptID: payload.scriptID, message: message)
+        }
         throw MusicFreeSourceError.noMediaSource(name)
+    }
+
+    // MARK: - Source health probe
+
+    /// Probes one plugin through its real search + getMediaSource path. A
+    /// plugin that does not declare music search is reported as unsupported
+    /// instead of being disabled, and transient network errors are kept
+    /// separate from definitive failures.
+    func probe(
+        sourceID: UUID,
+        query: String,
+        timeout: TimeInterval = 35
+    ) async -> SourceProbeOutcome {
+        guard let startIndex = items.firstIndex(where: { $0.id == sourceID }) else {
+            return .unhealthy(String(localized: "未找到该 MusicFree 音源"))
+        }
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            return .unhealthy(String(localized: "检测关键词为空"))
+        }
+        let deadline = Date().addingTimeInterval(max(1, timeout))
+
+        // Explicit per-source checks may run while the plugin is disabled, so
+        // initialize it here when normal app startup has not done so yet.
+        if items[startIndex].state == .idle {
+            beginInitialization(for: sourceID)
+        }
+        if let task = initTasks[sourceID] {
+            await task.value
+        }
+        if Task.isCancelled { return .cancelled }
+        guard let index = items.firstIndex(where: { $0.id == sourceID }) else {
+            return .unhealthy(String(localized: "未找到该 MusicFree 音源"))
+        }
+        let item = items[index]
+        if case .failed(let message) = item.state {
+            return .unhealthy(String(localized: "初始化失败：\(message)"))
+        }
+        if item.state == .initializing {
+            return .transientFailure(String(localized: "音源尚未完成初始化"))
+        }
+        guard item.state == .ready, let runtime = runtimes[sourceID] else {
+            return .transientFailure(String(localized: "音源尚未完成初始化"))
+        }
+        guard item.record.supportsMusicSearch else {
+            return .unsupported(
+                String(localized: "该插件未声明支持音乐搜索，无法通过搜索检测")
+            )
+        }
+
+        let arguments: String
+        do {
+            arguments = try Self.argumentsJSON([trimmed, 1, "music"])
+        } catch {
+            return .unhealthy(error.localizedDescription)
+        }
+
+        let searchJSON: String
+        do {
+            searchJSON = try await runtime.invoke(
+                method: "search",
+                argumentsJSON: arguments,
+                timeout: 20
+            )
+        } catch is CancellationError {
+            return .cancelled
+        } catch {
+            if Task.isCancelled { return .cancelled }
+            return SourceProbeHeuristics.outcome(for: error)
+        }
+        if Task.isCancelled { return .cancelled }
+
+        let candidates: [TrackCandidate]
+        do {
+            candidates = try Self.searchCandidates(
+                from: searchJSON,
+                record: item.record,
+                limit: 3
+            )
+        } catch {
+            return SourceProbeHeuristics.outcome(forMessage: error.localizedDescription)
+        }
+        guard !candidates.isEmpty else {
+            return .unhealthy(String(localized: "搜索「\(trimmed)」没有返回结果"))
+        }
+
+        var sawTransient = false
+        var lastMessage: String?
+        for candidate in candidates.prefix(2) {
+            guard let payload = candidate.musicFree else { continue }
+            let available = qualities(for: payload)
+            let tiers = (available.isEmpty ? AudioQuality.allCases : available).sorted(by: <)
+            for quality in tiers {
+                if Task.isCancelled { return .cancelled }
+                if Date() >= deadline {
+                    return .transientFailure(
+                        lastMessage ?? String(localized: "音源检测超时")
+                    )
+                }
+                do {
+                    _ = try await resolve(
+                        payload: payload,
+                        quality: quality,
+                        requireEnabled: false,
+                        recordPlaybackState: false
+                    )
+                    if Task.isCancelled { return .cancelled }
+                    return .healthy()
+                } catch is CancellationError {
+                    return .cancelled
+                } catch {
+                    if Task.isCancelled { return .cancelled }
+                    let outcome = SourceProbeHeuristics.outcome(for: error)
+                    if outcome.status == .cancelled { return .cancelled }
+                    if outcome.status == .transientFailure { sawTransient = true }
+                    lastMessage = outcome.message
+                }
+            }
+        }
+        if sawTransient {
+            return .transientFailure(lastMessage)
+        }
+        return .unhealthy(
+            lastMessage ?? String(localized: "没有返回可用的播放地址")
+        )
     }
 
     private func markPlaybackSuccess(scriptID: UUID) {

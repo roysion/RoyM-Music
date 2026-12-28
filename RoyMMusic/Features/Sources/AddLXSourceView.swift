@@ -8,6 +8,7 @@ struct AddLXSourceView: View {
     @EnvironmentObject private var app: AppModel
     @EnvironmentObject private var settings: SettingsStore
     @EnvironmentObject private var lxSources: LXSourceManager
+    @EnvironmentObject private var sourceHealth: SourceHealthCenter
 
     @State private var mode: ImportMode = .url
     @State private var remoteURL = ""
@@ -601,6 +602,8 @@ struct AddLXSourceView: View {
                 .foregroundStyle(failureCount == 0 ? LXPalette.success : LXPalette.warning)
                 .fixedSize(horizontal: false, vertical: true)
 
+            SourceHealthImportProgress()
+
             LazyVStack(alignment: .leading, spacing: 10) {
                 ForEach(batchResultRows) { row in
                     HStack(alignment: .top, spacing: 8) {
@@ -816,6 +819,10 @@ struct AddLXSourceView: View {
                     String(localized: "已导入 JS 音源「\(record.metadata.name)」"),
                     icon: "curlybraces"
                 )
+                sourceHealth.startCheckSource(
+                    kind: .lx,
+                    sourceID: record.id.uuidString
+                )
                 dismiss()
             } catch {
                 pendingPreview = nil
@@ -983,6 +990,18 @@ struct AddLXSourceView: View {
         Task { @MainActor in
             defer { isImporting = false }
             let summary = await lxSources.importScripts(requests)
+            var importedIDs: [UUID] = []
+            for entry in summary.entries where entry.succeeded {
+                guard let name = entry.name,
+                      let id = lxSources.items.first(
+                          where: { $0.record.metadata.name == name }
+                      )?.id,
+                      !importedIDs.contains(id) else {
+                    continue
+                }
+                importedIDs.append(id)
+            }
+            triggerHealthChecks(for: importedIDs)
             var rows: [BatchImportRow] = []
             var importIndex = 0
             for entry in entries {
@@ -1062,6 +1081,21 @@ struct AddLXSourceView: View {
                     icon: "exclamationmark.triangle"
                 )
             }
+        }
+    }
+
+    /// Probes freshly imported scripts without blocking the import summary.
+    /// A single import rechecks just that script; a larger batch rechecks all
+    /// enabled sources so every newly imported entry is covered.
+    private func triggerHealthChecks(for ids: [UUID]) {
+        guard !ids.isEmpty else { return }
+        if ids.count == 1, let id = ids.first {
+            sourceHealth.startCheckSource(
+                kind: .lx,
+                sourceID: id.uuidString
+            )
+        } else {
+            sourceHealth.startCheckAll()
         }
     }
 
