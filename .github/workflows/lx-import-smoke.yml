@@ -36,6 +36,7 @@ jobs:
             RoyMMusic/Core/LXCrypto.swift \
             RoyMMusic/Models/Track.swift \
             RoyMMusic/Models/MusicFree.swift \
+            RoyMMusic/Models/LibraryModels.swift \
             RoyMMusic/Models/LXMusic.swift \
             RoyMMusic/Models/MusicSource.swift \
             RoyMMusic/Services/SourceClient.swift \
