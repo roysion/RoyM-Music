@@ -26600,6 +26600,630 @@
           }
         }
       }
+    },
+    "%@ · 最近检测于 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · Last checked %@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · 最近檢測於 %@"
+          }
+        }
+      }
+    },
+    "Cookie、Token 等值只保存在本机，并会在插件重新加载后通过 env.getUserVariables() 提供。部分 MusicFree 插件需要 Cookie 才能搜索或解析播放地址。修改后点击保存会重新加载插件；清空字段可移除对应变量。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cookie, Token, and other values are stored only on this device and provided through env.getUserVariables() when the plugin is reloaded. Some MusicFree plugins need a Cookie to search or resolve playback URLs. After editing, tapping Save reloads the plugin; clearing a field removes the corresponding variable."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cookie、Token 等值只儲存在本機，並會在外掛重新載入後通過 env.getUserVariables() 提供。部分 MusicFree 外掛需要 Cookie 才能搜尋或解析播放地址。修改後點選儲存會重新載入外掛；清空欄位可移除對應變數。"
+          }
+        }
+      }
+    },
+    "MusicFree 用户变量注入失败": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to inject MusicFree user variables"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MusicFree 使用者變數注入失敗"
+          }
+        }
+      }
+    },
+    "MusicFree 音源「%@」应用用户变量后初始化失败。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MusicFree source “%@” failed to initialize after applying user variables."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MusicFree 音源「%@」應用使用者變數後初始化失敗。"
+          }
+        }
+      }
+    },
+    "MusicFree 音源「%@」应用用户变量后初始化失败：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MusicFree source “%@” failed to initialize after applying user variables: %@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MusicFree 音源「%@」應用使用者變數後初始化失敗：%@"
+          }
+        }
+      }
+    },
+    "以下为最近一次检测保存的结果（最近检测于 %@）。重新检测可刷新。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Below are the results saved from the last check (last checked %@). Recheck to refresh."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "以下為最近一次檢測儲存的結果（最近檢測於 %@）。重新檢測可重新整理。"
+          }
+        }
+      }
+    },
+    "例如：晴天，周杰伦": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "For example: 晴天, 周杰伦"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "例如：晴天，周杰倫"
+          }
+        }
+      }
+    },
+    "保存关键词": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save keywords"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "儲存關鍵詞"
+          }
+        }
+      }
+    },
+    "保存并生效": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save and apply"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "儲存並生效"
+          }
+        }
+      }
+    },
+    "保存检测关键词": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save check keywords"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "儲存檢測關鍵詞"
+          }
+        }
+      }
+    },
+    "保存用户变量并重新加载插件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save user variables and reload plugin"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "儲存使用者變數並重新載入外掛"
+          }
+        }
+      }
+    },
+    "全部关键词（%@）检测失败；最后错误：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All keywords (%@) failed the check; last error: %@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全部關鍵詞（%@）檢測失敗；最後錯誤：%@"
+          }
+        }
+      }
+    },
+    "关键词会自动去重，超出上限的部分会被忽略。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keywords are deduplicated automatically; anything beyond the limit is ignored."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "關鍵詞會自動去重，超出上限的部分會被忽略。"
+          }
+        }
+      }
+    },
+    "已保存用户变量并重新加载插件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saved user variables and reloaded the plugin"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已儲存使用者變數並重新載入外掛"
+          }
+        }
+      }
+    },
+    "已保存用户变量，启用后生效": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saved user variables; they take effect when enabled"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已儲存使用者變數，啟用後生效"
+          }
+        }
+      }
+    },
+    "已测试关键词（%@）存在暂时性失败；最后错误：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tested keywords (%@) had temporary failures; last error: %@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已測試關鍵詞（%@）存在暫時性失敗；最後錯誤：%@"
+          }
+        }
+      }
+    },
+    "已设置": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已設定"
+          }
+        }
+      }
+    },
+    "已设置 %lld 个用户变量，共 %lld 个": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld of %lld user variables set"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已設定 %lld 個使用者變數，共 %lld 個"
+          }
+        }
+      }
+    },
+    "已设置 %lld/%lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld/%lld set"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已設定 %lld/%lld"
+          }
+        }
+      }
+    },
+    "当前插件没有通过 userVariables 声明 Cookie、Token 等可填写项。刷新或替换为声明了用户变量的插件版本后，可在这里填写。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This plugin doesn't declare fillable fields such as Cookie or Token through userVariables. Refresh it or replace it with a plugin version that declares user variables, then fill them in here."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "當前外掛沒有通過 userVariables 宣告 Cookie、Token 等可填寫項。重新整理或替換為宣告了使用者變數的外掛版本後，可在這裡填寫。"
+          }
+        }
+      }
+    },
+    "提示": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Note"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "提示"
+          }
+        }
+      }
+    },
+    "显示 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show %@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "顯示 %@"
+          }
+        }
+      }
+    },
+    "检测关键词": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check keywords"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "檢測關鍵詞"
+          }
+        }
+      }
+    },
+    "检测超时，已测试关键词（%@）存在暂时性失败；最后错误：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check timed out; tested keywords (%@) had temporary failures; last error: %@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "檢測超時，已測試關鍵詞（%@）存在暫時性失敗；最後錯誤：%@"
+          }
+        }
+      }
+    },
+    "检测超时，未能在时限内测试任何关键词": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check timed out before any keyword could be tested"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "檢測超時，未能在時限內測試任何關鍵詞"
+          }
+        }
+      }
+    },
+    "检测超时，未能在时限内测试全部 %lld 个关键词；最后错误：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check timed out before all %lld keywords could be tested; last error: %@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "檢測超時，未能在時限內測試全部 %lld 個關鍵詞；最後錯誤：%@"
+          }
+        }
+      }
+    },
+    "正在保存并重新加载…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saving and reloading…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在儲存並重新載入…"
+          }
+        }
+      }
+    },
+    "正在刷新上次检测结果；新结果会逐项替换，网络异常或超时不会自动停用音源。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refreshing the last check results; new results replace them one by one. Network errors or timeouts won't disable a source automatically."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在重新整理上次檢測結果；新結果會逐項替換，網路異常或超時不會自動停用音源。"
+          }
+        }
+      }
+    },
+    "此插件未声明用户变量": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This plugin doesn't declare user variables"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此外掛未宣告使用者變數"
+          }
+        }
+      }
+    },
+    "清空全部": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear all"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清空全部"
+          }
+        }
+      }
+    },
+    "清空全部用户变量": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear all user variables"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清空全部使用者變數"
+          }
+        }
+      }
+    },
+    "用户变量": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "User variables"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用者變數"
+          }
+        }
+      }
+    },
+    "用逗号、中文逗号、顿号、分号或换行分隔；按顺序逐个测试，任一关键词成功即视为健康。最多 %lld 个，留空使用默认关键词：%@。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Separate keywords with commas, Chinese commas, enumeration commas, semicolons, or line breaks. Keywords are tested in order, and any success makes the source healthy. Up to %lld; leave empty to use the default keywords: %@."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用逗號、中文逗號、頓號、分號或換行分隔；按順序逐個測試，任一關鍵詞成功即視為健康。最多 %lld 個，留空使用預設關鍵詞：%@。"
+          }
+        }
+      }
+    },
+    "粘贴 Cookie 或长文本": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paste Cookie or long text"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "貼上 Cookie 或長文本"
+          }
+        }
+      }
+    },
+    "设置 Cookie 等": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set Cookie, etc."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "設定 Cookie 等"
+          }
+        }
+      }
+    },
+    "请输入 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter %@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請輸入 %@"
+          }
+        }
+      }
+    },
+    "这些是插件声明的用户变量，会通过 env.getUserVariables() 提供。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "These are user variables declared by the plugin and provided through env.getUserVariables()."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這些是外掛宣告的使用者變數，會通過 env.getUserVariables() 提供。"
+          }
+        }
+      }
+    },
+    "隐藏 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hide %@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "隱藏 %@"
+          }
+        }
+      }
+    },
+    "音源当前已停用；保存只会更新变量，不会自动启用音源。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The source is currently disabled; saving only updates the variables and won't enable the source automatically."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音源當前已停用；儲存只會更新變數，不會自動啟用音源。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

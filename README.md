@@ -22,9 +22,9 @@ GitHub: [roysion/RoyM-Music](https://github.com/roysion/RoyM-Music) · [Actions]
 - **洛雪 JS 自定义源**：在本地 JavaScriptCore 中加载现成的 LX 自定义源 `.js` 脚本，支持从链接、粘贴或文件导入，启用 / 停用、排序、置顶和重新初始化。从链接导入且保留 `sourceURL` 的远程源会显示「更新配置并重新初始化」，点击后重新下载该地址的最新脚本，只有验证和初始化成功才替换；失败时继续使用旧配置并显示错误。另提供手动「检查更新」：先只下载并校验元数据，显示当前 / 远程版本、是否更新的差异，确认后再应用；检查状态不持久化，不会启动时自动替换。歌曲搜索由内置的六平台适配完成，脚本负责实现 `musicUrl` 动作。列表显示脚本名、版本、作者、支持平台、脚本大小、导入日期和最近一次初始化健康状态；支持多选批量删除与紧凑卡片；导入前先展示预览与警告，确认后才启用；支持多选批量导入并逐条报告结果。解析播放地址失败时，脚本卡片会显示最近一次失败，并在播放错误提示中给出排查提示。
 - **文件导入修复**：JS / JSON 音源与歌单导入改用通用数据文件类型，避免「文件」App 中部分 `.js` / `.json` / `.m3u` 因系统动态 UTI 而无法勾选、确认按钮不可用；选择后仍校验 UTF-8、大小与内容类型。
 - **多音源 / 多线路**：JSON 音源可以配置多条线路（不同域名或端口），支持粘贴、从 URL 导入、从文件导入；洛雪 JS、MusicFree 与 JSON 音源可以同时启用并互相作为备用候选。修复了每首歌只保留前 5 个候选导致新增洛雪源后 MusicFree 回退候选被挤掉的问题。
-- **MusicFree 音源**：新增独立的 MusicFree 插件运行时与订阅导入：支持 `{desc, plugins:[{name,url,version}]}`、root 数组、`{plugins:[...]}`、`{data:{plugins:[...]}}` 形式的订阅 JSON，也支持从链接 / 粘贴 / 文件导入单个 `.js` 插件。插件在本地 JavaScriptCore 中以 CommonJS 运行，提供 axios、Buffer、crypto-js 子集、qs、he、cheerio 子集、dayjs、fetch 等兼容层；搜索、取链、歌词接入全局搜索 / 播放 / 歌词链路，单个插件失败不影响订阅中的其他插件。支持启用 / 停用、排序与置顶、重试、刷新远程配置、删除及逐条导入结果；JSON、洛雪 JS、MusicFree 列表均支持多选批量删除。音源卡片默认采用紧凑布局，可展开查看完整说明、线路、平台和音质。
+- **MusicFree 音源**：新增独立的 MusicFree 插件运行时与订阅导入：支持 `{desc, plugins:[{name,url,version}]}`、root 数组、`{plugins:[...]}`、`{data:{plugins:[...]}}` 形式的订阅 JSON，也支持从链接 / 粘贴 / 文件导入单个 `.js` 插件。插件在本地 JavaScriptCore 中以 CommonJS 运行，提供 axios、Buffer、crypto-js 子集、qs、he、cheerio 子集、dayjs、fetch 等兼容层；搜索、取链、歌词接入全局搜索 / 播放 / 歌词链路，单个插件失败不影响订阅中的其他插件。支持启用 / 停用、排序与置顶、重试、刷新远程配置、删除及逐条导入结果；支持 MusicFree 用户变量（Cookie / Token 等）：在插件卡片菜单中填写、持久化并重新加载插件，通过 `env.getUserVariables()` 注入；JSON、洛雪 JS、MusicFree 列表均支持多选批量删除。音源卡片默认采用紧凑布局，可展开查看完整说明、线路、平台和音质。
 
-- **音源健康检测 / 自动停用**：音源页新增「检测音源」，使用真实搜索 + 取流/播放地址校验逐个验证已启用的 JSON、洛雪 JS、MusicFree 音源；检测结果分为健康 / 不可用 / 暂时失败 / 不支持检测 / 已取消。只有确认不可用且开启「自动停用不可用音源」时才会停用；网络异常、超时、取消或插件不支持搜索不会误停用。洛雪多平台源任一平台可播即视为健康，JSON 源按线路顺序最多尝试 3 条线路，MusicFree 插件按多个候选/音质验证。支持查看原因、重新检测、重新启用；打开音源页会每会话自动检测一次，导入成功后也会自动检测新音源。
+- **音源健康检测 / 自动停用**：音源页新增「检测音源」，使用真实搜索 + 取流/播放地址校验逐个验证已启用的 JSON、洛雪 JS、MusicFree 音源；检测关键词可配置（默认「晴天, 周杰伦」，逗号/顿号/分号/换行分隔，最多 5 个，任一关键词成功即健康），检测结果会持久化并在下次启动后显示最近检测时间；检测结果分为健康 / 不可用 / 暂时失败 / 不支持检测 / 已取消。只有确认不可用且开启「自动停用不可用音源」时才会停用；网络异常、超时、取消或插件不支持搜索不会误停用。洛雪多平台源任一平台可播即视为健康，JSON 源按线路顺序最多尝试 3 条线路，MusicFree 插件按多个候选/音质验证。支持查看原因、重新检测、重新启用；打开音源页会每会话自动检测一次，导入成功后也会自动检测新音源。
 - **自动最优线路**：启动 / 手动测速，按延迟与失败历史排序；单次请求失败自动回退下一条线路；失败数据会持续参与后续排序。可关闭自动选路并手动指定优先线路。
 - **播放地址校验与回退**：在真正交给 AVPlayer 前，先用一次小范围 Range 请求确认地址可读；遇到 HTTP 403/404/522、空响应或 HTML / JSON 错误页时，会继续尝试下一个脚本、音质或其他音源候选。
 - **完整播放体验**：播放 / 暂停、上一首 / 下一首、进度拖动、随机、列表循环 / 单曲循环、队列管理、后台音频、锁屏控制与 Now Playing；播放器支持在封面 / 标题区域上滑下一首、下滑上一首，切换时中心卡片按方向滑出滑入并显示相邻封面预览；从左边缘或封面 / 标题区域向右滑返回为跟手卡片式拖动，顶部栏可下滑收起；手势可在设置中单独关闭。
@@ -97,8 +97,8 @@ git push origin main
 先等 `iOS CI Build` 通过，再推版本标签：
 
 ```bash
-git tag v2.4.0
-git push origin v2.4.0
+git tag v2.5.0
+git push origin v2.5.0
 ```
 
 工作流会在 GitHub 上完成：
@@ -329,7 +329,8 @@ docs/             音源格式文档与 Instruments 性能基线说明
 
 - 只支持 **iOS 17+** 与 iPhone 竖屏。
 - 音源协议包括 HTTP JSON 与洛雪 JS 自定义源；不支持 DRM 或加密音频。
-- 洛雪 JS 运行时仅实现移动版协议的部分宿主 API 与 `musicUrl` 动作；不支持脚本歌词、本地音源、zlib、歌单导入、Scheme URL、脚本更新提醒等能力。MusicFree 运行时仅接入 `search`/`getMediaSource`/`getLyric`（音乐搜索/取流/歌词），不提供专辑、歌手、歌单、榜单、导入等插件动作；`env.getUserVariables()` 目前始终为空，无法在应用内填写 Cookie；部分插件依赖的浏览器 API / npm 包未实现，会在插件卡片显示初始化或调用错误。内置平台搜索接口属于非官方适配，可能随时失效。MusicFree 插件协议与部分依赖兼容层为独立实现，未实现完整浏览器 DOM、全部 npm 包与全部插件动作（仅接入音乐搜索 / 取流 / 歌词）；插件代码会按自身指定地址联网，请只导入可信来源。
+- 订阅中的汽水 MusicFree 插件（v1.9.82）搜索/取链仍返回 0（上游插件/接口问题，用本地 harness 直连也复现）；可用原生汽水音乐 / 墨澜洛雪源，或自行评估导入其他可用的汽水 MusicFree 插件。用户变量编辑无法修复该上游接口。
+- 洛雪 JS 运行时仅实现移动版协议的部分宿主 API 与 `musicUrl` 动作；不支持脚本歌词、本地音源、zlib、歌单导入、Scheme URL、脚本更新提醒等能力。MusicFree 运行时仅接入 `search`/`getMediaSource`/`getLyric`（音乐搜索/取流/歌词），不提供专辑、歌手、歌单、榜单、导入等插件动作；已支持在应用内填写 Cookie/Token 用户变量并在重新加载插件后注入；部分插件依赖的浏览器 API / npm 包未实现，会在插件卡片显示初始化或调用错误。内置平台搜索接口属于非官方适配，可能随时失效。MusicFree 插件协议与部分依赖兼容层为独立实现，未实现完整浏览器 DOM、全部 npm 包与全部插件动作（仅接入音乐搜索 / 取流 / 歌词）；插件代码会按自身指定地址联网，请只导入可信来源。
 - 搜索每源最多取前 20 条（可在实现中调整），解析时按 JSON、洛雪 JS、MusicFree 顺序尝试全部候选，不会截断备用音源。
 - 音频 URL 过期后的自动重试未实现：播放地址在每次开始播放时重新解析；若播放中途 URL 失效，需要重新点击播放。
 - 封面图片加载不携带音源自定义请求头，需要鉴权的封面会显示占位图。
@@ -364,8 +365,9 @@ docs/             音源格式文档与 Instruments 性能基线说明
 
 - 已通过 Swift 5.9 语法解析检查全部 94 个应用 Swift 文件（另含 2 个 Widget Extension Swift 文件）；
 - GitHub Actions 的 `iOS CI Build` 在 macOS 15 Intel Runner、Xcode 16.4、iOS Simulator 18.5 SDK 上，以 iOS 17.0 为部署目标完成完整 Debug 编译（包含全部 SwiftUI 视图、JavaScriptCore 运行时、CommonCrypto 加密辅助、六平台搜索适配与 WidgetKit Live Activity 扩展）；音频 Tap 的返回类型通过条件编译同时兼容 Xcode 15/16 与 Xcode 26 SDK；
-- v2.4.0 的 `iOS CI Build` 与 `Release IPA` 已通过；Release 工作流完成未签名 device archive、IPA 打包、扩展嵌入检查（`PlugIns/RoyMMusicWidgets.appex`）与发布；
-- v2.4.0 的 `Lyrics Smoke`、`Feature Logic Smoke`、`iOS CI Build` 与 `Release IPA` 已通过；`LX Registry Smoke` 最近一次因外部测试源返回 HTTP 429 失败（编译已通过，非本版功能错误）；`Chart Smoke` 已在 v1.5.2 通过。`iOS UI Tests` target 与工作流包含的 3 个用例在 v2.4.0 全部通过（左缘返回已改为 SwiftUI DragGesture；首页用例移除重复的搜索页步骤，测试执行时长上限提高到 240 秒）。
+- v2.5.0 的 `iOS CI Build` 与 `Release IPA` 已通过；Release 工作流完成未签名 device archive、IPA 打包、扩展嵌入检查（`PlugIns/RoyMMusicWidgets.appex`）与发布；
+- v2.5.0 的 `Lyrics Smoke`、`Feature Logic Smoke`、`iOS CI Build` 与 `Release IPA` 已通过；`LX Registry Smoke` 最近一次因外部测试源返回 HTTP 429 失败（编译已通过，非本版功能错误）；`Chart Smoke` 已在 v1.5.2 通过。`iOS UI Tests` target 与工作流包含的 3 个用例在 v2.5.0 全部通过（左缘返回已改为 SwiftUI DragGesture；首页用例移除重复的搜索页步骤，测试执行时长上限提高到 240 秒）。
+- 真机验证清单见 [`DEVICE_TEST_CHECKLIST.md`](DEVICE_TEST_CHECKLIST.md)：健康检测、自动停用、批量删除、紧凑卡片、用户变量、汽水 MusicFree 插件、左缘手势与后台播放；本环境无 iOS 真机，真机结论仍需用户执行后回填；
 - 运行 UI 测试时会通过 `-uiTestsDisableAnimations` 关闭 Aurora、轮播、加载指示器与播放指示器动画，以避免 XCUITest 等待应用 idle 超时；
 - `iOS CI Build` 还会运行 `Tests/LXRuntimeSmoke.swift`，在本地 JavaScriptCore 中验证 JS 桥接、Buffer / MD5、`lx.request` / `lx.on` / `lx.send`、定时器以及 `musicUrl` 解析路径；
 - 手动工作流 `LX Search Smoke` 覆盖内置平台搜索适配（含汽水）；`LX Import Smoke` 已用真实洛雪自定义源验证下载、元数据解析、初始化与五平台声明，并用测试脚本验证管理器搜索与播放地址解析；

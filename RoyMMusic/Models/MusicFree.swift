@@ -63,6 +63,100 @@ struct MusicFreeSourceMetadata: Codable, Hashable, Sendable {
     }
 }
 
+/// One user-fillable variable declared by a MusicFree plugin through
+/// `module.exports.userVariables`. Values are stored per plugin record and
+/// injected into the plugin runtime's `env.getUserVariables()`.
+struct MusicFreeUserVariable: Codable, Hashable, Identifiable, Sendable {
+    /// Identifier used as the key in `env.getUserVariables()`.
+    var key: String
+    /// Human-readable label shown in the editor.
+    var name: String
+    var hint: String?
+    /// Plugin-declared type, e.g. "string", "number", "boolean" or "password".
+    var type: String?
+    /// Explicit masking request from the plugin.
+    var secure: Bool?
+    /// Optional default value; used as an editor placeholder.
+    var defaultValue: String?
+
+    var id: String { key }
+
+    init(
+        key: String,
+        name: String? = nil,
+        hint: String? = nil,
+        type: String? = nil,
+        secure: Bool? = nil,
+        defaultValue: String? = nil
+    ) {
+        let trimmedKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.key = trimmedKey
+        let trimmedName = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        self.name = trimmedName.isEmpty ? trimmedKey : trimmedName
+        self.hint = hint
+        self.type = type
+        self.secure = secure
+        self.defaultValue = defaultValue
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case key, name, hint, type, secure, defaultValue
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let key = (try container.decodeIfPresent(String.self, forKey: .key) ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        self.key = key
+        let name = (try container.decodeIfPresent(String.self, forKey: .name) ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        self.name = name.isEmpty ? key : name
+        self.hint = try container.decodeIfPresent(String.self, forKey: .hint)
+        self.type = try container.decodeIfPresent(String.self, forKey: .type)
+        self.secure = try container.decodeIfPresent(Bool.self, forKey: .secure)
+        self.defaultValue = try container.decodeIfPresent(String.self, forKey: .defaultValue)
+    }
+
+    /// Label used by the editor and accessibility labels.
+    var displayName: String {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? key : trimmed
+    }
+
+    private var labelText: String {
+        [key, name].joined(separator: " ").lowercased()
+    }
+
+    private var searchableText: String {
+        [key, name, hint ?? ""].joined(separator: " ").lowercased()
+    }
+
+    /// Cookie-like values can be very long, so they get a multiline editor.
+    var prefersMultilineInput: Bool {
+        let loweredType = (type ?? "").lowercased()
+        if loweredType == "textarea" || loweredType == "multiline" || loweredType == "cookie" {
+            return true
+        }
+        return labelText.contains("cookie")
+    }
+
+    /// Token/password-like variables are masked unless the user reveals them.
+    var isSensitive: Bool {
+        if secure == true { return true }
+        let loweredType = (type ?? "").lowercased()
+        if ["password", "secret", "token", "secure"].contains(loweredType) { return true }
+        return ["cookie", "token", "authorization", "auth", "ticket", "secret", "password"].contains {
+            searchableText.contains($0)
+        }
+    }
+
+    /// Sensitive values that are not cookie-like use a single-line masked
+    /// field; multiline values use a vertical text field instead.
+    var usesSecureField: Bool {
+        isSensitive && !prefersMultilineInput
+    }
+}
+
 /// A persisted MusicFree plugin. `rawScript` is the complete CommonJS source.
 struct MusicFreeSourceRecord: Codable, Identifiable, Hashable, Sendable {
     var id: UUID
@@ -79,6 +173,10 @@ struct MusicFreeSourceRecord: Codable, Identifiable, Hashable, Sendable {
     var qualitys: [String]
     /// Function names exported by the plugin (search, getMediaSource, ...).
     var methodNames: [String]
+    /// Full `userVariables` descriptors exported by the plugin.
+    var userVariableDescriptors: [MusicFreeUserVariable]
+    /// User-filled values for those variables, keyed by `key`.
+    var userVariables: [String: String]
     /// Display name supplied by a MusicFree subscription, when there was one.
     var subscriptionName: String?
     /// The subscription URL this plugin was imported from, when applicable.
@@ -94,6 +192,8 @@ struct MusicFreeSourceRecord: Codable, Identifiable, Hashable, Sendable {
         supportedSearchTypes: [String] = [],
         qualitys: [String] = [],
         methodNames: [String] = [],
+        userVariableDescriptors: [MusicFreeUserVariable] = [],
+        userVariables: [String: String] = [:],
         subscriptionName: String? = nil,
         subscriptionURL: String? = nil
     ) {
@@ -106,6 +206,8 @@ struct MusicFreeSourceRecord: Codable, Identifiable, Hashable, Sendable {
         self.supportedSearchTypes = supportedSearchTypes
         self.qualitys = qualitys
         self.methodNames = methodNames
+        self.userVariableDescriptors = userVariableDescriptors
+        self.userVariables = userVariables
         self.subscriptionName = subscriptionName
         self.subscriptionURL = subscriptionURL
     }
@@ -113,7 +215,14 @@ struct MusicFreeSourceRecord: Codable, Identifiable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case id, metadata, rawScript, sourceURL, enabled, addedAt
         case supportedSearchTypes, qualitys, methodNames
+        case userVariableDescriptors, userVariables
         case subscriptionName, subscriptionURL
+    }
+
+    /// Legacy records only persisted the variable keys. Decode them separately
+    /// so they do not get re-encoded as a second source of truth.
+    private enum LegacyCodingKeys: String, CodingKey {
+        case userVariableKeys
     }
 
     init(from decoder: Decoder) throws {
@@ -128,6 +237,32 @@ struct MusicFreeSourceRecord: Codable, Identifiable, Hashable, Sendable {
         supportedSearchTypes = try container.decodeIfPresent([String].self, forKey: .supportedSearchTypes) ?? []
         qualitys = try container.decodeIfPresent([String].self, forKey: .qualitys) ?? []
         methodNames = try container.decodeIfPresent([String].self, forKey: .methodNames) ?? []
+        if let descriptors = try? container.decode(
+            [MusicFreeUserVariable].self,
+            forKey: .userVariableDescriptors
+        ) {
+            userVariableDescriptors = descriptors.filter { !$0.key.isEmpty }
+        } else {
+            userVariableDescriptors = []
+        }
+        if let values = try? container.decode([String: String].self, forKey: .userVariables) {
+            userVariables = values
+        } else {
+            userVariables = [:]
+        }
+        if userVariableDescriptors.isEmpty {
+            let legacyContainer = try decoder.container(keyedBy: LegacyCodingKeys.self)
+            let legacyKeys = (try? legacyContainer.decode([String].self, forKey: .userVariableKeys)) ?? []
+            let fallbackKeys = legacyKeys.isEmpty
+                ? userVariables.keys.sorted()
+                : legacyKeys
+            var seenKeys: Set<String> = []
+            userVariableDescriptors = fallbackKeys.compactMap { rawKey in
+                let key = rawKey.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !key.isEmpty, seenKeys.insert(key).inserted else { return nil }
+                return MusicFreeUserVariable(key: key)
+            }
+        }
         subscriptionName = try container.decodeIfPresent(String.self, forKey: .subscriptionName)
         subscriptionURL = try container.decodeIfPresent(String.self, forKey: .subscriptionURL)
     }
@@ -184,11 +319,21 @@ struct MusicFreeSourceItem: Identifiable, Equatable, Sendable {
     var displayName: String { record.displayName }
     var searchTypes: [String] { record.supportedSearchTypes }
     var qualitys: [String] { record.qualitys }
+    var userVariableDescriptors: [MusicFreeUserVariable] { record.userVariableDescriptors }
+    var userVariables: [String: String] { record.userVariables }
     var availableQualities: [AudioQuality] { record.availableQualities }
     var supportsMusicSearch: Bool { record.supportsMusicSearch }
     var enabled: Bool { record.enabled }
     var isReady: Bool { state == .ready }
     var isEnabled: Bool { record.enabled }
+    var hasUserVariables: Bool { !record.userVariableDescriptors.isEmpty }
+    var filledUserVariableCount: Int {
+        record.userVariableDescriptors.filter { descriptor in
+            let value = record.userVariables[descriptor.key]?
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return !value.isEmpty
+        }.count
+    }
     var lastErrorDescription: String? {
         if case .failed(let message) = state { return message }
         return lastError
@@ -219,6 +364,8 @@ struct MusicFreePluginManifest: Equatable, Sendable {
     var qualitys: [String]
     var methodNames: [String]
     var userVariableKeys: [String]
+    /// Full user variable descriptors exported by the plugin, in declared order.
+    var userVariables: [MusicFreeUserVariable] = []
 
     var metadata: MusicFreeSourceMetadata {
         MusicFreeSourceMetadata(
@@ -700,6 +847,7 @@ enum MusicFreeSourceError: LocalizedError {
     case qualityUnavailable(String, AudioQuality)
     case noMediaSource(String)
     case playbackFailed(String, String)
+    case variableUpdateFailed(String, String)
 
     var errorDescription: String? {
         switch self {
@@ -724,6 +872,11 @@ enum MusicFreeSourceError: LocalizedError {
             return String(localized: "MusicFree 音源「\(name)」没有返回可用的播放地址。")
         case .playbackFailed(let name, let reason):
             return String(localized: "MusicFree 音源「\(name)」解析播放地址失败：\(reason)")
+        case .variableUpdateFailed(let name, let message):
+            if message.isEmpty {
+                return String(localized: "MusicFree 音源「\(name)」应用用户变量后初始化失败。")
+            }
+            return String(localized: "MusicFree 音源「\(name)」应用用户变量后初始化失败：\(message)")
         }
     }
 }

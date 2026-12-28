@@ -136,6 +136,6 @@ struct UsageStatementView: View {
 
     private var appVersion: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
-        ?? "2.4.0"
+        ?? "2.5.0"
     }
 }

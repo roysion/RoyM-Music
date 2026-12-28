@@ -214,6 +214,7 @@ final class MusicFreeSourceManager: ObservableObject {
         record.supportedSearchTypes = manifest.supportedSearchTypes
         record.qualitys = manifest.qualitys
         record.methodNames = manifest.methodNames
+        record.userVariableDescriptors = manifest.userVariables
         items[index].record = record
         persist()
     }
@@ -244,6 +245,83 @@ final class MusicFreeSourceManager: ObservableObject {
     }
 
     // MARK: - Editing
+
+    /// Values currently stored for a plugin, keyed by the plugin's declared
+    /// `userVariables` keys.
+    func userVariables(for id: UUID) -> [String: String] {
+        items.first(where: { $0.id == id })?.record.userVariables ?? [:]
+    }
+
+    /// Persists the user's variables and reloads the plugin so the next
+    /// evaluation sees the new values through `env.getUserVariables()`.
+    ///
+    /// Disabled plugins are updated without being enabled; their runtime is
+    /// recreated when they are enabled again. Returns `true` when an enabled
+    /// plugin was reinitialized successfully. For enabled plugins, an
+    /// initialization failure is thrown after the values have been persisted.
+    @discardableResult
+    func setUserVariables(for id: UUID, values: [String: String]) async throws -> Bool {
+        guard let index = items.firstIndex(where: { $0.id == id }) else {
+            throw MusicFreeSourceError.notFound
+        }
+        let normalized = Self.normalizedUserVariables(values)
+
+        // Any pending initialization used the old record, so invalidate it
+        // before starting a fresh runtime with the updated values.
+        initTokens.removeValue(forKey: id)
+        initTasks.removeValue(forKey: id)?.cancel()
+        if let previousRuntime = runtimes.removeValue(forKey: id) {
+            previousRuntime.dispose()
+        }
+        items[index].record.userVariables = normalized
+        items[index].state = .idle
+        items[index].lastError = nil
+        items[index].lastPlaybackError = nil
+        persist()
+
+        guard items[index].record.enabled else { return false }
+        beginInitialization(for: id)
+        if let task = initTasks[id] {
+            await task.value
+        }
+        guard let current = items.first(where: { $0.id == id }) else {
+            throw MusicFreeSourceError.notFound
+        }
+        switch current.state {
+        case .failed(let message):
+            throw MusicFreeSourceError.variableUpdateFailed(current.displayName, message)
+        case .ready:
+            return true
+        case .initializing:
+            // A newer save superseded this one; wait for it and report its
+            // outcome rather than this call's stale state.
+            if let task = initTasks[id] {
+                await task.value
+            }
+            guard let latest = items.first(where: { $0.id == id }) else {
+                throw MusicFreeSourceError.notFound
+            }
+            if case .failed(let message) = latest.state {
+                throw MusicFreeSourceError.variableUpdateFailed(latest.displayName, message)
+            }
+            return latest.state == .ready
+        case .idle:
+            return false
+        }
+    }
+
+    nonisolated private static func normalizedUserVariables(
+        _ values: [String: String]
+    ) -> [String: String] {
+        var normalized: [String: String] = [:]
+        for (rawKey, rawValue) in values {
+            let key = rawKey.trimmingCharacters(in: .whitespacesAndNewlines)
+            let value = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !key.isEmpty, !value.isEmpty else { continue }
+            normalized[key] = value
+        }
+        return normalized
+    }
 
     func setEnabled(_ enabled: Bool, for id: UUID) {
         guard let index = items.firstIndex(where: { $0.id == id }) else { return }
@@ -564,7 +642,11 @@ final class MusicFreeSourceManager: ObservableObject {
 
         if let existingIndex {
             let existing = items[existingIndex]
-            if existing.id != record.id {
+            // Cookies/tokens must survive re-import, replacement and refreshes
+            // of the same plugin. Copy them before the replacement runtime is
+            // initialized so it sees the values from its first evaluation.
+            record.userVariables = existing.record.userVariables
+            if existing.id != record.id || !record.userVariables.isEmpty {
                 var adjusted = record
                 adjusted.id = existing.id
                 let replacement = MusicFreeScriptRuntime(record: adjusted)
@@ -1423,6 +1505,7 @@ final class MusicFreeSourceManager: ObservableObject {
                 supportedSearchTypes: manifest.supportedSearchTypes,
                 qualitys: manifest.qualitys,
                 methodNames: manifest.methodNames,
+                userVariableDescriptors: manifest.userVariables,
                 subscriptionName: subscriptionName,
                 subscriptionURL: subscriptionURL
             )

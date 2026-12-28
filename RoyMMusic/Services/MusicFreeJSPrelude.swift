@@ -4227,7 +4227,32 @@ enum MusicFreeJSPrelude {
   // Plugin environment
   // ---------------------------------------------------------------------
 
-  var userVariables = {};
+  function normalizeUserVariables(raw) {
+    var value = raw;
+    if (typeof value === 'string') {
+      try { value = JSON.parse(value); } catch (error) { value = null; }
+    }
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+    var out = {};
+    Object.keys(value).forEach(function (key) {
+      var item = value[key];
+      if (item === undefined || item === null) return;
+      if (typeof item === 'string') {
+        out[String(key)] = item;
+      } else if (typeof item === 'number' || typeof item === 'boolean') {
+        out[String(key)] = String(item);
+      } else {
+        try { out[String(key)] = JSON.stringify(item); } catch (error) {}
+      }
+    });
+    return out;
+  }
+
+  var userVariables = normalizeUserVariables(
+    typeof globalThis.__mfUserVariables !== 'undefined' && globalThis.__mfUserVariables !== null
+      ? globalThis.__mfUserVariables
+      : globalThis.__mfUserVariablesJSON
+  );
   globalThis.env = {
     getUserVariables: function () { return userVariables; },
     userVariables: userVariables,
@@ -4261,6 +4286,38 @@ enum MusicFreeJSPrelude {
     var out = [];
     value.forEach(function (item) {
       if (typeof item === 'string') out.push(item);
+    });
+    return out;
+  }
+
+  function pluginUserVariables(exported) {
+    var source = [];
+    if (exported && Array.isArray(exported.userVariables)) source = exported.userVariables;
+    var out = [];
+    var seen = {};
+    source.forEach(function (item) {
+      var descriptor = null;
+      if (typeof item === 'string') {
+        var directKey = item.trim();
+        if (directKey) descriptor = { key: directKey, name: directKey };
+      } else if (item && typeof item === 'object') {
+        if (item.key === undefined || item.key === null) return;
+        var key = String(item.key).trim();
+        if (!key) return;
+        var name = typeof item.name === 'string' ? item.name.trim() : '';
+        descriptor = { key: key, name: name || key };
+        if (typeof item.hint === 'string' && item.hint.trim()) descriptor.hint = item.hint;
+        if (typeof item.type === 'string' && item.type.trim()) descriptor.type = item.type;
+        if (item.secure === true) descriptor.secure = true;
+        if (typeof item.defaultValue === 'string') {
+          descriptor.defaultValue = item.defaultValue;
+        } else if (typeof item.defaultValue === 'number' || typeof item.defaultValue === 'boolean') {
+          descriptor.defaultValue = String(item.defaultValue);
+        }
+      }
+      if (!descriptor || Object.prototype.hasOwnProperty.call(seen, descriptor.key)) return;
+      seen[descriptor.key] = true;
+      out.push(descriptor);
     });
     return out;
   }
@@ -4315,6 +4372,7 @@ enum MusicFreeJSPrelude {
       Object.keys(exported).forEach(function (key) {
         if (typeof exported[key] === 'function') methods.push(key);
       });
+      var userVariableDescriptors = pluginUserVariables(exported);
       var descriptor = {
         platform: exported.platform,
         name: typeof exported.name === 'string' ? exported.name : '',
@@ -4326,9 +4384,8 @@ enum MusicFreeJSPrelude {
         supportedSearchType: stringArray(exported.supportedSearchType),
         qualitys: pluginQualityKeys(exported),
         methods: methods,
-        userVariableKeys: Array.isArray(exported.userVariables)
-          ? exported.userVariables.map(function (item) { return item && item.key !== undefined ? String(item.key) : null; }).filter(Boolean)
-          : []
+        userVariableKeys: userVariableDescriptors.map(function (item) { return item.key; }),
+        userVariables: userVariableDescriptors
       };
       return JSON.stringify(descriptor);
     } catch (error) {

@@ -4,7 +4,7 @@ import Combine
 // MARK: - Public result models
 
 /// The three families of playable sources the app can probe.
-enum SourceHealthKind: String, CaseIterable, Identifiable, Hashable, Sendable {
+enum SourceHealthKind: String, CaseIterable, Identifiable, Hashable, Sendable, Codable {
     case json
     case lx
     case musicFree
@@ -30,7 +30,7 @@ enum SourceHealthKind: String, CaseIterable, Identifiable, Hashable, Sendable {
 /// triggers an automatic disable. `unsupported` means the source cannot be
 /// probed through search (for example a MusicFree plugin that only resolves
 /// media) and is also never treated as a failure.
-enum SourceHealthStatus: String, Sendable, Equatable {
+enum SourceHealthStatus: String, Sendable, Equatable, Codable {
     case healthy
     case unhealthy
     case transientFailure
@@ -38,7 +38,7 @@ enum SourceHealthStatus: String, Sendable, Equatable {
     case cancelled
 }
 
-struct SourceHealthResult: Identifiable, Equatable, Sendable {
+struct SourceHealthResult: Identifiable, Equatable, Sendable, Codable {
     let kind: SourceHealthKind
     /// JSON source id, imported LX script UUID string, or MusicFree plugin UUID string.
     let sourceID: String
@@ -247,14 +247,19 @@ enum SourceProbeHeuristics {
 /// failures, cancellation and "unsupported search" never turn a source off.
 @MainActor
 final class SourceHealthCenter: ObservableObject {
-    static let defaultProbeQuery = "晴天"
+    static let defaultProbeQueries: [String] = ["晴天", "周杰伦"]
+    static let maxProbeQueries = 5
+    static let defaultProbeQuery = defaultProbeQueries.joined(separator: ", ")
     static let maxConcurrentProbes = 3
     static let retryDelayNanoseconds: UInt64 = 900_000_000
     private static let preferencesFileName = "source-health.json"
+    private static let resultsFileName = "source-health-results.json"
 
     @Published private(set) var isChecking = false
     @Published private(set) var progress = SourceHealthProgress()
     @Published private(set) var results: [SourceHealthResult] = []
+    /// Timestamp of the most recent write of the persisted result list.
+    @Published private(set) var lastResultsSavedAt: Date?
     /// Persisted setting. When on, definitive probe failures disable the source.
     @Published var autoDisableFailures: Bool {
         didSet {
@@ -262,8 +267,14 @@ final class SourceHealthCenter: ObservableObject {
             persistPreferences()
         }
     }
-    /// The song used for real search/resolve probes.
-    @Published var probeQuery: String
+    /// Editable text for the keywords used by real search/resolve probes.
+    /// Accepts comma / Chinese comma / semicolon / newline separated values.
+    @Published var probeQuery: String {
+        didSet {
+            guard oldValue != probeQuery else { return }
+            persistPreferences()
+        }
+    }
 
     let registry: SourceRegistry
     let lxSources: LXSourceManager
@@ -286,7 +297,20 @@ final class SourceHealthCenter: ObservableObject {
             from: SourceHealthCenter.preferencesFileName
         )
         self.autoDisableFailures = saved?.autoDisableFailures ?? true
-        self.probeQuery = SourceHealthCenter.defaultProbeQuery
+        self.probeQuery = SourceHealthCenter.normalizedProbeQueryText(saved?.probeQuery ?? "")
+        let loadedResults = DiskStore.load(
+            [SourceHealthResult].self,
+            from: SourceHealthCenter.resultsFileName
+        ) ?? []
+        self.results = loadedResults.filter { result in
+            SourceHealthCenter.sourcePresent(
+                kind: result.kind,
+                sourceID: result.sourceID,
+                registry: registry,
+                lxSources: lxSources,
+                musicFreeSources: musicFreeSources
+            )
+        }
     }
 
     // MARK: - Progress conveniences
@@ -299,9 +323,11 @@ final class SourceHealthCenter: ObservableObject {
     // MARK: - Check APIs
 
     /// Checks every enabled JSON, LX and MusicFree source. Results and progress
-    /// are published incrementally. A concurrent call is ignored.
+    /// are published incrementally; previously saved results stay visible and
+    /// are replaced per source as the check progresses. A concurrent call is
+    /// ignored.
     func checkAll() async {
-        guard let generation = beginCheck(resetResults: true) else { return }
+        guard let generation = beginCheck() else { return }
         await performCheckAll(generation: generation)
         finishCheck(generation: generation)
     }
@@ -309,7 +335,7 @@ final class SourceHealthCenter: ObservableObject {
     /// Starts a managed check of every enabled source and returns immediately.
     /// Use `cancel()` to stop it (RootView does this when the app backgrounds).
     func startCheckAll() {
-        guard let generation = beginCheck(resetResults: true) else { return }
+        guard let generation = beginCheck() else { return }
         checkTask = Task { [weak self] in
             guard let self else { return }
             await self.performCheckAll(generation: generation)
@@ -319,7 +345,7 @@ final class SourceHealthCenter: ObservableObject {
 
     /// Checks one source explicitly, even when it is currently disabled.
     func checkSource(kind: SourceHealthKind, sourceID: String) async {
-        guard let generation = beginCheck(resetResults: false) else { return }
+        guard let generation = beginCheck() else { return }
         guard let target = target(kind: kind, sourceID: sourceID) else {
             finishCheck(generation: generation)
             return
@@ -332,7 +358,7 @@ final class SourceHealthCenter: ObservableObject {
 
     /// Starts a managed single-source check and returns immediately.
     func startCheckSource(kind: SourceHealthKind, sourceID: String) {
-        guard let generation = beginCheck(resetResults: false) else { return }
+        guard let generation = beginCheck() else { return }
         guard let target = target(kind: kind, sourceID: sourceID) else {
             finishCheck(generation: generation)
             return
@@ -365,10 +391,48 @@ final class SourceHealthCenter: ObservableObject {
         progress = SourceHealthProgress()
         probeQuery = Self.defaultProbeQuery
         autoDisableFailures = true
+        lastResultsSavedAt = nil
         DiskStore.remove(Self.preferencesFileName)
+        DiskStore.remove(Self.resultsFileName)
     }
 
     // MARK: - Result lookup / source enablement
+
+    /// Parsed, de-duplicated and count-limited probe keywords, falling back to
+    /// the built-in defaults when the text is empty.
+    var probeQueries: [String] {
+        Self.parseProbeQueries(from: probeQuery)
+    }
+
+    /// Replaces the editable keyword text. The stored text is normalized to
+    /// the parsed list and persisted immediately.
+    func updateProbeQuery(_ text: String) {
+        let normalized = Self.normalizedProbeQueryText(text)
+        guard probeQuery != normalized else { return }
+        probeQuery = normalized
+    }
+
+    /// Results whose source still exists. Persisted results can outlive a
+    /// deleted source; those entries are hidden from the UI instead of
+    /// being shown as if they were still actionable.
+    var visibleResults: [SourceHealthResult] {
+        results.filter { sourceExists(kind: $0.kind, sourceID: $0.sourceID) }
+    }
+
+    /// Most recent `checkedAt` among currently visible results.
+    var lastCheckedAt: Date? {
+        visibleResults.map(\.checkedAt).max()
+    }
+
+    func sourceExists(kind: SourceHealthKind, sourceID: String) -> Bool {
+        Self.sourcePresent(
+            kind: kind,
+            sourceID: sourceID,
+            registry: registry,
+            lxSources: lxSources,
+            musicFreeSources: musicFreeSources
+        )
+    }
 
     func result(kind: SourceHealthKind, sourceID: String) -> SourceHealthResult? {
         results.first { $0.kind == kind && $0.sourceID == sourceID }
@@ -425,29 +489,32 @@ final class SourceHealthCenter: ObservableObject {
 
     private struct Preferences: Codable {
         var autoDisableFailures: Bool
+        var probeQuery: String?
 
-        init(autoDisableFailures: Bool = true) {
+        init(autoDisableFailures: Bool = true, probeQuery: String? = nil) {
             self.autoDisableFailures = autoDisableFailures
+            self.probeQuery = probeQuery
         }
 
         enum CodingKeys: String, CodingKey {
             case autoDisableFailures
+            case probeQuery
         }
 
         init(from decoder: Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
             autoDisableFailures = try container.decodeIfPresent(Bool.self, forKey: .autoDisableFailures) ?? true
+            probeQuery = try? container.decodeIfPresent(String.self, forKey: .probeQuery)
         }
     }
 
     /// Marks a check as running. Returns a generation token, or nil when
     /// another check already owns the center.
-    private func beginCheck(resetResults: Bool) -> Int? {
+    private func beginCheck() -> Int? {
         guard !isChecking else { return nil }
         isChecking = true
         runGeneration &+= 1
         cancellationRequested = false
-        if resetResults { results = [] }
         progress = SourceHealthProgress(done: 0, total: 0)
         return runGeneration
     }
@@ -456,6 +523,7 @@ final class SourceHealthCenter: ObservableObject {
         guard runGeneration == generation else { return }
         isChecking = false
         checkTask = nil
+        persistResults()
     }
 
     private func performCheckAll(generation: Int) async {
@@ -473,7 +541,7 @@ final class SourceHealthCenter: ObservableObject {
 
     private func run(targets: [Target], generation: Int) async {
         guard !targets.isEmpty else { return }
-        let query = normalizedProbeQuery
+        let queries = probeQueries
         var nextIndex = 0
         let initialCount = min(Self.maxConcurrentProbes, targets.count)
 
@@ -495,7 +563,7 @@ final class SourceHealthCenter: ObservableObject {
                     }
                     return await self.probeTarget(
                         target,
-                        query: query,
+                        queries: queries,
                         generation: generation
                     )
                 }
@@ -521,7 +589,7 @@ final class SourceHealthCenter: ObservableObject {
                         }
                         return await self.probeTarget(
                             target,
-                            query: query,
+                            queries: queries,
                             generation: generation
                         )
                     }
@@ -532,40 +600,146 @@ final class SourceHealthCenter: ObservableObject {
 
     private func probeTarget(
         _ target: Target,
-        query: String,
+        queries: [String],
         generation: Int
     ) async -> SourceHealthResult {
-        var outcome = await probeOnce(
-            target,
-            query: query,
-            timeout: timeout(for: target.kind, retry: false)
+        // The keywords are tried in order, but the whole target is bounded to
+        // two single-probe deadlines. That keeps the default two-keyword list
+        // fully testable while preventing a long keyword list from multiplying
+        // the check duration without limit.
+        let deadline = Date().addingTimeInterval(
+            timeout(for: target.kind, retry: false) * 2
         )
+        var testedQueries: [String] = []
+        var lastUnhealthyMessage: String?
+        var lastTransientMessage: String?
+        var lastTransientQuery: String?
+        var stoppedBeforeAllKeywords = false
 
-        if shouldStop(generation: generation) {
-            outcome = .cancelled
-        } else if outcome.status == .transientFailure {
-            // One bounded retry for transient network errors.
-            try? await Task.sleep(nanoseconds: Self.retryDelayNanoseconds)
+        for query in queries {
             if shouldStop(generation: generation) {
-                outcome = .cancelled
-            } else {
-                outcome = await probeOnce(
-                    target,
-                    query: query,
-                    timeout: timeout(for: target.kind, retry: true)
-                )
+                return healthResult(for: target, status: .cancelled, message: nil)
+            }
+            let remaining = deadline.timeIntervalSinceNow
+            guard remaining >= 1 else {
+                stoppedBeforeAllKeywords = true
+                break
+            }
+            let outcome = await probeOnce(
+                target,
+                query: query,
+                timeout: min(timeout(for: target.kind, retry: false), remaining)
+            )
+            if shouldStop(generation: generation) {
+                return healthResult(for: target, status: .cancelled, message: nil)
+            }
+            testedQueries.append(query)
+            switch outcome.status {
+            case .healthy:
+                return healthResult(for: target, status: .healthy, message: outcome.message)
+            case .unsupported:
+                return healthResult(for: target, status: .unsupported, message: outcome.message)
+            case .cancelled:
+                return healthResult(for: target, status: .cancelled, message: outcome.message)
+            case .unhealthy:
+                lastUnhealthyMessage = outcome.message
+            case .transientFailure:
+                lastTransientMessage = outcome.message
+                lastTransientQuery = query
+            }
+        }
+
+        // One bounded retry for a transient failure, only after every keyword
+        // has been tried and only while the target deadline still permits it.
+        if let retryQuery = lastTransientQuery,
+           !shouldStop(generation: generation) {
+            let retryDelay = TimeInterval(Self.retryDelayNanoseconds) / 1_000_000_000
+            if deadline.timeIntervalSinceNow > retryDelay + 2 {
+                try? await Task.sleep(nanoseconds: Self.retryDelayNanoseconds)
                 if shouldStop(generation: generation) {
-                    outcome = .cancelled
+                    return healthResult(for: target, status: .cancelled, message: nil)
+                }
+                let remaining = deadline.timeIntervalSinceNow
+                if remaining >= 1 {
+                    let outcome = await probeOnce(
+                        target,
+                        query: retryQuery,
+                        timeout: min(timeout(for: target.kind, retry: true), remaining)
+                    )
+                    if shouldStop(generation: generation) {
+                        return healthResult(for: target, status: .cancelled, message: nil)
+                    }
+                    switch outcome.status {
+                    case .healthy:
+                        return healthResult(for: target, status: .healthy, message: outcome.message)
+                    case .unsupported:
+                        return healthResult(for: target, status: .unsupported, message: outcome.message)
+                    case .cancelled:
+                        return healthResult(for: target, status: .cancelled, message: outcome.message)
+                    case .transientFailure:
+                        lastTransientMessage = outcome.message
+                    case .unhealthy:
+                        lastUnhealthyMessage = outcome.message
+                    }
                 }
             }
         }
 
-        return SourceHealthResult(
+        guard !testedQueries.isEmpty else {
+            return healthResult(
+                for: target,
+                status: .transientFailure,
+                message: String(localized: "检测超时，未能在时限内测试任何关键词")
+            )
+        }
+
+        let testedList = testedQueries.joined(separator: "、")
+        let missedKeywords = stoppedBeforeAllKeywords || testedQueries.count < queries.count
+
+        if let transientMessage = lastTransientMessage {
+            let message: String
+            if missedKeywords {
+                message = String(
+                    localized: "检测超时，已测试关键词（\(testedList)）存在暂时性失败；最后错误：\(transientMessage)"
+                )
+            } else {
+                message = String(
+                    localized: "已测试关键词（\(testedList)）存在暂时性失败；最后错误：\(transientMessage)"
+                )
+            }
+            return healthResult(for: target, status: .transientFailure, message: message)
+        }
+
+        let lastError = lastUnhealthyMessage ?? String(localized: "未知错误")
+        if missedKeywords {
+            return healthResult(
+                for: target,
+                status: .transientFailure,
+                message: String(
+                    localized: "检测超时，未能在时限内测试全部 \(queries.count) 个关键词；最后错误：\(lastError)"
+                )
+            )
+        }
+        return healthResult(
+            for: target,
+            status: .unhealthy,
+            message: String(
+                localized: "全部关键词（\(testedList)）检测失败；最后错误：\(lastError)"
+            )
+        )
+    }
+
+    private func healthResult(
+        for target: Target,
+        status: SourceHealthStatus,
+        message: String?
+    ) -> SourceHealthResult {
+        SourceHealthResult(
             kind: target.kind,
             sourceID: target.sourceID,
             name: target.name,
-            status: healthStatus(for: outcome.status),
-            message: outcome.message,
+            status: status,
+            message: message,
             checkedAt: Date(),
             autoDisabled: false
         )
@@ -634,15 +808,11 @@ final class SourceHealthCenter: ObservableObject {
         } else {
             results.append(result)
         }
+        persistResults()
     }
 
     private func removeResult(kind: SourceHealthKind, sourceID: String) {
         results.removeAll { $0.kind == kind && $0.sourceID == sourceID }
-    }
-
-    private var normalizedProbeQuery: String {
-        let trimmed = probeQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? Self.defaultProbeQuery : trimmed
     }
 
     private func timeout(for kind: SourceHealthKind, retry: Bool) -> TimeInterval {
@@ -653,16 +823,6 @@ final class SourceHealthCenter: ObservableObject {
             return retry ? 30 : 50
         case .musicFree:
             return retry ? 20 : 35
-        }
-    }
-
-    private func healthStatus(for status: SourceProbeStatus) -> SourceHealthStatus {
-        switch status {
-        case .healthy: return .healthy
-        case .unhealthy: return .unhealthy
-        case .transientFailure: return .transientFailure
-        case .unsupported: return .unsupported
-        case .cancelled: return .cancelled
         }
     }
 
@@ -724,8 +884,60 @@ final class SourceHealthCenter: ObservableObject {
 
     private func persistPreferences() {
         DiskStore.save(
-            Preferences(autoDisableFailures: autoDisableFailures),
+            Preferences(
+                autoDisableFailures: autoDisableFailures,
+                probeQuery: Self.normalizedProbeQueryText(probeQuery)
+            ),
             to: Self.preferencesFileName
         )
+    }
+
+    /// Results are written after every upsert and once a check ends, so a
+    /// relaunch can immediately present the last known health state.
+    private func persistResults() {
+        DiskStore.save(visibleResults, to: Self.resultsFileName)
+        lastResultsSavedAt = Date()
+    }
+
+    // MARK: - Keyword parsing & source existence
+
+    /// Splits the editable text on comma / Chinese comma / enumeration comma /
+    /// semicolon / newline, trims each keyword, removes duplicates and keeps at most
+    /// `maxProbeQueries`. An empty result falls back to `defaultProbeQueries`.
+    static func parseProbeQueries(from text: String) -> [String] {
+        let separators = CharacterSet(charactersIn: ",，;；、\n\r")
+        var seen: Set<String> = []
+        var keywords: [String] = []
+        for rawKeyword in text.components(separatedBy: separators) {
+            let keyword = rawKeyword.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !keyword.isEmpty, !seen.contains(keyword) else { continue }
+            seen.insert(keyword)
+            keywords.append(keyword)
+            if keywords.count >= maxProbeQueries { break }
+        }
+        return keywords.isEmpty ? defaultProbeQueries : keywords
+    }
+
+    static func normalizedProbeQueryText(_ text: String) -> String {
+        parseProbeQueries(from: text).joined(separator: ", ")
+    }
+
+    private static func sourcePresent(
+        kind: SourceHealthKind,
+        sourceID: String,
+        registry: SourceRegistry,
+        lxSources: LXSourceManager,
+        musicFreeSources: MusicFreeSourceManager
+    ) -> Bool {
+        switch kind {
+        case .json:
+            return registry.source(withID: sourceID) != nil
+        case .lx:
+            guard let id = UUID(uuidString: sourceID) else { return false }
+            return lxSources.items.contains { $0.id == id }
+        case .musicFree:
+            guard let id = UUID(uuidString: sourceID) else { return false }
+            return musicFreeSources.items.contains { $0.id == id }
+        }
     }
 }

@@ -263,6 +263,7 @@ struct SourceHealthSheet: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var settings: SettingsStore
     @EnvironmentObject private var sourceHealth: SourceHealthCenter
+    @State private var probeQueryDraft = ""
 
     /// Failed sources are shown first so the actionable results are on top.
     private let statusOrder: [SourceHealthStatus] = [
@@ -281,6 +282,7 @@ struct SourceHealthSheet: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 16) {
                         statusCard
+                        probeKeywordsCard
                         autoDisableCard
                         resultsContent
                     }
@@ -304,6 +306,12 @@ struct SourceHealthSheet: View {
         }
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
+        .onAppear {
+            probeQueryDraft = sourceHealth.probeQuery
+        }
+        .onChange(of: sourceHealth.probeQuery) { _, newValue in
+            probeQueryDraft = newValue
+        }
     }
 
     private var statusCard: some View {
@@ -383,7 +391,7 @@ struct SourceHealthSheet: View {
                             Image(systemName: "arrow.clockwise")
                                 .font(.system(size: 11, weight: .semibold))
                             Text(
-                                sourceHealth.results.isEmpty
+                                sourceHealth.visibleResults.isEmpty
                                     ? String(localized: "检测全部音源")
                                     : String(localized: "重新检测全部")
                             )
@@ -408,10 +416,10 @@ struct SourceHealthSheet: View {
                 }
             }
 
-            if !sourceHealth.results.isEmpty {
+            if !sourceHealth.visibleResults.isEmpty {
                 FlowLayout(spacing: 6, lineSpacing: 6) {
                     ForEach(statusOrder, id: \.rawValue) { status in
-                        let count = sourceHealth.results.filter { $0.status == status }.count
+                        let count = sourceHealth.visibleResults.filter { $0.status == status }.count
                         if count > 0 {
                             CapsuleTag(
                                 text: String(localized: "\(status.displayTitle) \(count)"),
@@ -431,10 +439,18 @@ struct SourceHealthSheet: View {
 
     private var statusSubtitle: String {
         if sourceHealth.isChecking {
+            if !sourceHealth.visibleResults.isEmpty {
+                return String(localized: "正在刷新上次检测结果；新结果会逐项替换，网络异常或超时不会自动停用音源。")
+            }
             return String(localized: "仅检测已启用的音源，网络异常或超时不会自动停用音源。")
         }
-        if sourceHealth.results.isEmpty {
+        if sourceHealth.visibleResults.isEmpty {
             return String(localized: "检查已启用的 JSON / 洛雪 JS / MusicFree 音源能否正常搜索和解析。")
+        }
+        if let lastChecked = sourceHealth.lastCheckedAt {
+            return String(
+                localized: "以下为最近一次检测保存的结果（最近检测于 \(lastChecked.formatted(date: .abbreviated, time: .shortened))）。重新检测可刷新。"
+            )
         }
         return String(localized: "可对任意音源重新检测，或重新检测全部已启用音源。")
     }
@@ -442,7 +458,7 @@ struct SourceHealthSheet: View {
     /// Counts of the currently visible results. When results are empty this
     /// falls back to a hint instead of "0".
     private var resultSummaryText: String {
-        let results = sourceHealth.results
+        let results = sourceHealth.visibleResults
         guard !results.isEmpty else {
             return String(localized: "尚无检测结果")
         }
@@ -475,9 +491,95 @@ struct SourceHealthSheet: View {
         .lxGlass(radius: 24)
     }
 
+    private var probeKeywordsCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Text("检测关键词")
+                    .font(LXFont.body(14, weight: .semibold))
+                    .foregroundStyle(LXPalette.textPrimary)
+
+                Spacer(minLength: 4)
+
+                Text("\(SourceHealthCenter.parseProbeQueries(from: probeQueryDraft).count)/\(SourceHealthCenter.maxProbeQueries)")
+                    .font(LXFont.caption(11, weight: .semibold))
+                    .foregroundStyle(LXPalette.textTertiary)
+                    .monospacedDigit()
+            }
+
+            TextField("例如：晴天，周杰伦", text: $probeQueryDraft, axis: .vertical)
+                .font(LXFont.body(14))
+                .foregroundStyle(LXPalette.textPrimary)
+                .lineLimit(2...4)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.done)
+                .onSubmit { saveProbeQuery() }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
+                .background {
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .fill(LXPalette.card.opacity(0.56))
+                }
+                .overlay {
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .strokeBorder(LXPalette.stroke, lineWidth: 0.8)
+                }
+                .accessibilityLabel(String(localized: "检测关键词"))
+
+            Text(
+                String(
+                    localized: "用逗号、中文逗号、顿号、分号或换行分隔；按顺序逐个测试，任一关键词成功即视为健康。最多 \(SourceHealthCenter.maxProbeQueries) 个，留空使用默认关键词：\(SourceHealthCenter.defaultProbeQueries.joined(separator: "、"))。"
+                )
+            )
+            .font(LXFont.caption(11))
+            .foregroundStyle(LXPalette.textTertiary)
+            .fixedSize(horizontal: false, vertical: true)
+            .lineSpacing(2)
+
+            HStack(spacing: 8) {
+                Text("关键词会自动去重，超出上限的部分会被忽略。")
+                    .font(LXFont.caption(10))
+                    .foregroundStyle(LXPalette.textTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Spacer(minLength: 4)
+
+                Button {
+                    Haptic.light()
+                    saveProbeQuery()
+                } label: {
+                    Text("保存关键词")
+                        .font(LXFont.caption(12, weight: .semibold))
+                        .foregroundStyle(LXPalette.textPrimary)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .background(Capsule().fill(LXPalette.card.opacity(0.72)))
+                        .overlay(
+                            Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.8)
+                        )
+                }
+                .buttonStyle(PressableButtonStyle(scale: 0.96))
+                .disabled(!hasUnsavedProbeQuery)
+                .opacity(hasUnsavedProbeQuery ? 1 : 0.45)
+                .accessibilityLabel(String(localized: "保存检测关键词"))
+            }
+        }
+        .padding(16)
+        .lxGlass(radius: 24)
+    }
+
+    private var hasUnsavedProbeQuery: Bool {
+        SourceHealthCenter.normalizedProbeQueryText(probeQueryDraft) != sourceHealth.probeQuery
+    }
+
+    private func saveProbeQuery() {
+        sourceHealth.updateProbeQuery(probeQueryDraft)
+        probeQueryDraft = sourceHealth.probeQuery
+    }
+
     @ViewBuilder
     private var resultsContent: some View {
-        if sourceHealth.results.isEmpty {
+        if sourceHealth.visibleResults.isEmpty {
             EmptyStateView(
                 icon: "waveform.path.ecg",
                 title: "还没有检测结果",
@@ -490,7 +592,7 @@ struct SourceHealthSheet: View {
             )
         } else {
             ForEach(statusOrder, id: \.rawValue) { status in
-                let results = sourceHealth.results.filter { $0.status == status }
+                let results = sourceHealth.visibleResults.filter { $0.status == status }
                 if !results.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
                         HStack(spacing: 6) {
@@ -625,7 +727,7 @@ private struct SourceHealthResultRow: View {
 
             Text(
                 String(
-                    localized: "检测于 \(result.checkedAt.formatted(date: .omitted, time: .shortened))"
+                    localized: "检测于 \(result.checkedAt.formatted(date: .abbreviated, time: .shortened))"
                 )
             )
             .font(LXFont.caption(10))

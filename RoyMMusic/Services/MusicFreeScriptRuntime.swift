@@ -242,6 +242,26 @@ final class MusicFreeScriptRuntime: @unchecked Sendable {
         context.setObject(bridge, forKeyedSubscript: "__mfNative" as NSString)
         context.setObject(Self.appVersion as NSString, forKeyedSubscript: "__mfAppVersion" as NSString)
         context.setObject(Self.language as NSString, forKeyedSubscript: "__mfLang" as NSString)
+        if let variablesJSON = Self.userVariablesJSON(record.userVariables) {
+            // Pass the user's values as data rather than interpolating them
+            // into source, so large cookies/tokens cannot break evaluation.
+            // The prelude reads this object when it creates env.userVariables.
+            context.setObject(
+                variablesJSON as NSString,
+                forKeyedSubscript: "__mfUserVariablesJSON" as NSString
+            )
+            context.exception = nil
+            _ = context.evaluateScript(
+                "globalThis.__mfUserVariables = JSON.parse(globalThis.__mfUserVariablesJSON);"
+            )
+            if let exception = context.exception {
+                let message = exception.toString()
+                    ?? String(localized: "MusicFree 用户变量注入失败")
+                self.context = nil
+                self.virtualMachine = nil
+                return message
+            }
+        }
         context.exception = nil
         _ = context.evaluateScript(MusicFreeJSPrelude.source)
         if let exception = context.exception {
@@ -278,6 +298,14 @@ final class MusicFreeScriptRuntime: @unchecked Sendable {
         if platform == "本地" {
             throw MusicFreeImportError.reservedPlatform(platform)
         }
+        let parsedVariables = parseUserVariables(dictionary["userVariables"])
+        let declaredKeys = stringArray(dictionary["userVariableKeys"])
+        let effectiveVariables = parsedVariables.isEmpty
+            ? declaredKeys.map { MusicFreeUserVariable(key: $0) }
+            : parsedVariables
+        let userVariableKeys = declaredKeys.isEmpty
+            ? effectiveVariables.map(\.key)
+            : declaredKeys
         let manifest = MusicFreePluginManifest(
             platform: platform,
             name: string(dictionary["name"]),
@@ -289,7 +317,8 @@ final class MusicFreeScriptRuntime: @unchecked Sendable {
             supportedSearchTypes: stringArray(dictionary["supportedSearchType"]),
             qualitys: stringArray(dictionary["qualitys"]),
             methodNames: stringArray(dictionary["methods"]),
-            userVariableKeys: stringArray(dictionary["userVariableKeys"])
+            userVariableKeys: userVariableKeys,
+            userVariables: effectiveVariables
         )
         guard !manifest.methodNames.isEmpty else {
             throw MusicFreeImportError.noPluginMethods
@@ -310,6 +339,67 @@ final class MusicFreeScriptRuntime: @unchecked Sendable {
         guard let array = value as? [Any] else { return [] }
         return array.compactMap { ($0 as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
+    }
+
+    private static func parseUserVariables(_ value: Any?) -> [MusicFreeUserVariable] {
+        guard let array = value as? [Any] else { return [] }
+        var result: [MusicFreeUserVariable] = []
+        var seen: Set<String> = []
+        for raw in array {
+            let descriptor: MusicFreeUserVariable?
+            if let key = raw as? String {
+                let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
+                descriptor = trimmed.isEmpty ? nil : MusicFreeUserVariable(key: trimmed)
+            } else if let dictionary = raw as? [String: Any] {
+                let key = string(dictionary["key"])
+                guard !key.isEmpty else { continue }
+                descriptor = MusicFreeUserVariable(
+                    key: key,
+                    name: nonEmptyString(dictionary["name"]),
+                    hint: nonEmptyString(dictionary["hint"]),
+                    type: nonEmptyString(dictionary["type"]),
+                    secure: bool(dictionary["secure"]),
+                    defaultValue: scalarString(dictionary["defaultValue"])
+                )
+            } else {
+                descriptor = nil
+            }
+            guard let descriptor, seen.insert(descriptor.key).inserted else { continue }
+            result.append(descriptor)
+        }
+        return result
+    }
+
+    private static func bool(_ value: Any?) -> Bool? {
+        if let flag = value as? Bool { return flag }
+        if let number = value as? NSNumber { return number.boolValue }
+        if let text = value as? String {
+            switch text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+            case "true", "1", "yes":
+                return true
+            case "false", "0", "no":
+                return false
+            default:
+                return nil
+            }
+        }
+        return nil
+    }
+
+    private static func scalarString(_ value: Any?) -> String? {
+        if let text = value as? String {
+            return text.isEmpty ? nil : text
+        }
+        if let number = value as? NSNumber {
+            return number.stringValue
+        }
+        return nil
+    }
+
+    private static func userVariablesJSON(_ values: [String: String]) -> String? {
+        let data = (try? JSONSerialization.data(withJSONObject: values, options: []))
+            ?? Data("{}".utf8)
+        return String(data: data, encoding: .utf8)
     }
 
     // MARK: - Invoking plugin methods

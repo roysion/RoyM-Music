@@ -294,7 +294,7 @@ struct SourcesView: View {
                 .tint(settings.settings.accent.primary)
             }
 
-            if !sourceHealth.results.isEmpty {
+            if !sourceHealth.visibleResults.isEmpty {
                 HStack(spacing: 8) {
                     Text(healthResultSummary)
                         .font(LXFont.caption(11, weight: .semibold))
@@ -334,15 +334,20 @@ struct SourcesView: View {
             }
             return String(localized: "正在检测已启用的音源…")
         }
-        if sourceHealth.results.isEmpty {
+        if sourceHealth.visibleResults.isEmpty {
             return String(localized: "检查已启用的音源能否正常搜索和解析，不可用音源可自动停用。")
         }
-        return healthResultSummary
+        guard let lastChecked = sourceHealth.lastCheckedAt else {
+            return healthResultSummary
+        }
+        return String(
+            localized: "\(healthResultSummary) · 最近检测于 \(lastChecked.formatted(date: .abbreviated, time: .shortened))"
+        )
     }
 
     /// Aggregated result text used both in the card subtitle and result strip.
     private var healthResultSummary: String {
-        let results = sourceHealth.results
+        let results = sourceHealth.visibleResults
         guard !results.isEmpty else {
             return String(localized: "尚无检测结果")
         }
@@ -369,9 +374,7 @@ struct SourcesView: View {
             return
         }
         guard !SourceHealthAutoCheckSession.didAutoRunAll else { return }
-        guard sourceHealth.autoDisableFailures,
-              sourceHealth.results.isEmpty,
-              !sourceHealth.isChecking else {
+        guard !sourceHealth.isChecking else {
             return
         }
         SourceHealthAutoCheckSession.didAutoRunAll = true

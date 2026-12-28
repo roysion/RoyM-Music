@@ -394,6 +394,7 @@ private struct MusicFreeSourceCard: View {
 
     @State private var isRefreshing = false
     @State private var isExpanded = false
+    @State private var showUserVariables = false
 
     private var isEnabled: Bool {
         musicFreeSources.items.first(where: { $0.id == item.id })?.record.enabled
@@ -480,6 +481,20 @@ private struct MusicFreeSourceCard: View {
         isRefreshing
             ? String(localized: "正在刷新远程配置…")
             : String(localized: "刷新远程配置")
+    }
+
+    private var userVariablesMenuTitle: String {
+        let hasCookie = item.userVariableDescriptors.contains { descriptor in
+            [descriptor.key, descriptor.name, descriptor.hint ?? ""]
+                .joined(separator: " ")
+                .lowercased()
+                .contains("cookie")
+        }
+        let base = hasCookie
+            ? String(localized: "设置 Cookie 等")
+            : String(localized: "用户变量")
+        let filled = item.filledUserVariableCount
+        return filled > 0 ? "\(base) (\(filled))" : base
     }
 
     private var metadataSummary: String {
@@ -653,6 +668,9 @@ private struct MusicFreeSourceCard: View {
             }
         )
         .opacity(isEnabled ? 1 : 0.72)
+        .sheet(isPresented: $showUserVariables) {
+            MusicFreeUserVariablesSheet(sourceID: item.id)
+        }
     }
 
     private var trailingControls: some View {
@@ -738,6 +756,14 @@ private struct MusicFreeSourceCard: View {
                     Label(refreshMenuTitle, systemImage: "arrow.down.circle")
                 }
                 .disabled(isBusy || remoteURL == nil)
+
+                Button {
+                    Haptic.light()
+                    showUserVariables = true
+                } label: {
+                    Label(userVariablesMenuTitle, systemImage: "key.horizontal")
+                }
+                .disabled(isRefreshing)
 
                 Divider()
 
@@ -866,6 +892,448 @@ private struct MusicFreeSourceCard: View {
                     String(localized: "刷新 MusicFree 音源失败：\(error.localizedDescription)"),
                     icon: "exclamationmark.triangle"
                 )
+            }
+        }
+    }
+}
+
+// MARK: - User variables sheet
+
+/// Editor for the Cookie/Token-like variables a MusicFree plugin declares
+/// through `module.exports.userVariables`.
+private struct MusicFreeUserVariablesSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var app: AppModel
+    @EnvironmentObject private var musicFreeSources: MusicFreeSourceManager
+    @EnvironmentObject private var sourceHealth: SourceHealthCenter
+
+    let sourceID: UUID
+
+    @State private var values: [String: String] = [:]
+    @State private var revealedKeys: Set<String> = []
+    @State private var loaded = false
+    @State private var isSaving = false
+    @State private var errorMessage: String?
+
+    private var item: MusicFreeSourceItem? {
+        musicFreeSources.item(withID: sourceID)
+    }
+
+    private var descriptors: [MusicFreeUserVariable] {
+        item?.userVariableDescriptors ?? []
+    }
+
+    private var filledCount: Int {
+        descriptors.filter { descriptor in
+            isFilled(descriptor.key)
+        }.count
+    }
+
+    private var isEnabled: Bool {
+        item?.record.enabled ?? false
+    }
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                AuroraBackground()
+
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 16) {
+                        headerCard
+
+                        if descriptors.isEmpty {
+                            emptyCard
+                        } else {
+                            variableList
+                            clearButton
+                        }
+
+                        hintCard
+
+                        if let errorMessage {
+                            errorCard(errorMessage)
+                        }
+
+                        PrimaryButton(
+                            title: isSaving
+                                ? String(localized: "正在保存并重新加载…")
+                                : String(localized: "保存并生效"),
+                            icon: "checkmark.circle",
+                            expand: true
+                        ) {
+                            save()
+                        }
+                        .disabled(isSaving || descriptors.isEmpty)
+                        .opacity(descriptors.isEmpty ? 0.45 : 1)
+                        .accessibilityLabel("保存用户变量并重新加载插件")
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.top, 8)
+                    .padding(.bottom, 26)
+                }
+                .scrollIndicators(.hidden)
+                .scrollDismissesKeyboard(.interactively)
+            }
+            .navigationTitle("用户变量")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(.hidden, for: .navigationBar)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("取消") {
+                        dismiss()
+                    }
+                    .font(LXFont.body(14, weight: .medium))
+                    .disabled(isSaving)
+                }
+            }
+        }
+        .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
+        .interactiveDismissDisabled(isSaving)
+        .onAppear {
+            loadIfNeeded()
+        }
+    }
+
+    private var headerCard: some View {
+        HStack(alignment: .top, spacing: 12) {
+            SourceIcon(symbol: "key.horizontal.fill", tint: MusicFreeBrand.tint, size: 44)
+
+            VStack(alignment: .leading, spacing: 5) {
+                Text(item?.displayName ?? String(localized: "MusicFree 音源"))
+                    .font(LXFont.body(16, weight: .semibold))
+                    .foregroundStyle(LXPalette.textPrimary)
+                    .lineLimit(2)
+
+                Text("这些是插件声明的用户变量，会通过 env.getUserVariables() 提供。")
+                    .font(LXFont.caption(12))
+                    .foregroundStyle(LXPalette.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .lineSpacing(2)
+
+                HStack(spacing: 6) {
+                    CapsuleTag(
+                        text: String(localized: "已设置 \(filledCount)/\(descriptors.count)"),
+                        icon: "checkmark.circle",
+                        tint: filledCount > 0 ? LXPalette.success : LXPalette.textTertiary
+                    )
+                    if !isEnabled {
+                        CapsuleTag(
+                            text: "已停用",
+                            icon: "pause.circle.fill",
+                            tint: LXPalette.textTertiary
+                        )
+                    }
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(
+                    String(
+                        localized: "已设置 \(filledCount) 个用户变量，共 \(descriptors.count) 个"
+                    )
+                )
+            }
+        }
+        .padding(16)
+        .lxGlass(radius: 24)
+    }
+
+    private var emptyCard: some View {
+        VStack(spacing: 10) {
+            Image(systemName: "key.slash")
+                .font(.system(size: 22, weight: .semibold))
+                .foregroundStyle(LXPalette.textTertiary)
+            Text("此插件未声明用户变量")
+                .font(LXFont.body(14, weight: .semibold))
+                .foregroundStyle(LXPalette.textPrimary)
+            Text("当前插件没有通过 userVariables 声明 Cookie、Token 等可填写项。刷新或替换为声明了用户变量的插件版本后，可在这里填写。")
+                .font(LXFont.caption(12))
+                .foregroundStyle(LXPalette.textSecondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .lineSpacing(2)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(20)
+        .lxCard(radius: 24, color: LXPalette.card.opacity(0.94), shadow: false)
+    }
+
+    private var variableList: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ForEach(descriptors) { variable in
+                variableField(variable)
+            }
+        }
+    }
+
+    private func variableField(_ variable: MusicFreeUserVariable) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(variable.displayName)
+                    .font(LXFont.body(14, weight: .semibold))
+                    .foregroundStyle(LXPalette.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Text(variable.key)
+                    .font(LXFont.mono(10))
+                    .foregroundStyle(LXPalette.textTertiary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+
+                Spacer(minLength: 4)
+
+                if isFilled(variable.key) {
+                    CapsuleTag(
+                        text: "已设置",
+                        icon: "checkmark.circle.fill",
+                        tint: LXPalette.success,
+                        filled: true
+                    )
+                }
+            }
+
+            if let hint = variable.hint?.lxTrimmed, !hint.isEmpty {
+                Text(AppLocalization.string(hint))
+                    .font(LXFont.caption(11))
+                    .foregroundStyle(LXPalette.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .lineSpacing(2)
+            }
+
+            inputField(for: variable)
+        }
+        .padding(12)
+        .background {
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .fill(LXPalette.card.opacity(0.62))
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(LXPalette.stroke, lineWidth: 0.8)
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    @ViewBuilder
+    private func inputField(for variable: MusicFreeUserVariable) -> some View {
+        let fieldPlaceholder = placeholder(for: variable)
+        let text = binding(for: variable)
+
+        if variable.prefersMultilineInput {
+            TextField(fieldPlaceholder, text: text, axis: .vertical)
+                .font(LXFont.mono(12))
+                .foregroundStyle(LXPalette.textPrimary)
+                .lineLimit(2...6)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .background(inputBackground)
+                .overlay(inputBorder)
+                .accessibilityLabel("\(variable.displayName)（\(variable.key)）")
+        } else if variable.usesSecureField {
+            HStack(spacing: 8) {
+                Group {
+                    if revealedKeys.contains(variable.key) {
+                        TextField(fieldPlaceholder, text: text)
+                    } else {
+                        SecureField(fieldPlaceholder, text: text)
+                    }
+                }
+                .font(LXFont.mono(12))
+                .foregroundStyle(LXPalette.textPrimary)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+
+                Button {
+                    Haptic.selection()
+                    if revealedKeys.contains(variable.key) {
+                        revealedKeys.remove(variable.key)
+                    } else {
+                        revealedKeys.insert(variable.key)
+                    }
+                } label: {
+                    Image(
+                        systemName: revealedKeys.contains(variable.key) ? "eye.slash" : "eye"
+                    )
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(LXPalette.textSecondary)
+                        .frame(width: 28, height: 28)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(
+                    revealedKeys.contains(variable.key)
+                        ? String(localized: "隐藏 \(variable.displayName)")
+                        : String(localized: "显示 \(variable.displayName)")
+                )
+            }
+            .padding(.leading, 12)
+            .padding(.trailing, 6)
+            .frame(minHeight: 40)
+            .background(inputBackground)
+            .overlay(inputBorder)
+            .accessibilityElement(children: .contain)
+        } else {
+            TextField(fieldPlaceholder, text: text)
+                .font(LXFont.mono(12))
+                .foregroundStyle(LXPalette.textPrimary)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .background(inputBackground)
+                .overlay(inputBorder)
+                .accessibilityLabel("\(variable.displayName)（\(variable.key)）")
+        }
+    }
+
+    private var inputBackground: some View {
+        RoundedRectangle(cornerRadius: 14, style: .continuous)
+            .fill(LXPalette.card.opacity(0.56))
+    }
+
+    private var inputBorder: some View {
+        RoundedRectangle(cornerRadius: 14, style: .continuous)
+            .strokeBorder(LXPalette.stroke, lineWidth: 0.8)
+    }
+
+    private var clearButton: some View {
+        Button {
+            Haptic.light()
+            for descriptor in descriptors {
+                values[descriptor.key] = ""
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "xmark.circle")
+                    .font(.system(size: 11, weight: .semibold))
+                Text("清空全部")
+                    .font(LXFont.caption(12, weight: .semibold))
+            }
+            .foregroundStyle(LXPalette.danger)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(Capsule().fill(LXPalette.card.opacity(0.72)))
+            .overlay(Capsule().strokeBorder(LXPalette.stroke, lineWidth: 0.8))
+        }
+        .buttonStyle(PressableButtonStyle(scale: 0.96))
+        .disabled(filledCount == 0 || isSaving)
+        .opacity(filledCount == 0 ? 0.45 : 1)
+        .accessibilityLabel("清空全部用户变量")
+    }
+
+    private var hintCard: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 5) {
+                Image(systemName: "info.circle")
+                    .font(.system(size: 10, weight: .semibold))
+                Text("提示")
+                    .font(LXFont.caption(10, weight: .semibold))
+            }
+            .foregroundStyle(LXPalette.textTertiary)
+
+            Text("Cookie、Token 等值只保存在本机，并会在插件重新加载后通过 env.getUserVariables() 提供。部分 MusicFree 插件需要 Cookie 才能搜索或解析播放地址。修改后点击保存会重新加载插件；清空字段可移除对应变量。")
+                .font(LXFont.caption(11))
+                .foregroundStyle(LXPalette.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .lineSpacing(3)
+
+            if !isEnabled {
+                Text("音源当前已停用；保存只会更新变量，不会自动启用音源。")
+                    .font(LXFont.caption(11))
+                    .foregroundStyle(LXPalette.warning)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .lineSpacing(2)
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .lxCard(radius: 20, color: LXPalette.card.opacity(0.78), shadow: false)
+    }
+
+    private func errorCard(_ message: String) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 12, weight: .semibold))
+                .padding(.top, 1)
+            Text(AppLocalization.string(message))
+                .font(LXFont.caption(11))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .foregroundStyle(LXPalette.danger)
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .fill(LXPalette.danger.opacity(0.1))
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func isFilled(_ key: String) -> Bool {
+        let value = values[key]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return !value.isEmpty
+    }
+
+    private func binding(for variable: MusicFreeUserVariable) -> Binding<String> {
+        Binding(
+            get: { values[variable.key] ?? "" },
+            set: { newValue in values[variable.key] = newValue }
+        )
+    }
+
+    private func placeholder(for variable: MusicFreeUserVariable) -> String {
+        if let defaultValue = variable.defaultValue, !defaultValue.isEmpty {
+            return defaultValue
+        }
+        if variable.prefersMultilineInput {
+            return String(localized: "粘贴 Cookie 或长文本")
+        }
+        return String(localized: "请输入 \(variable.key)")
+    }
+
+    private func loadIfNeeded() {
+        guard !loaded else { return }
+        loaded = true
+        values = item?.record.userVariables ?? [:]
+    }
+
+    private func save() {
+        guard !isSaving else { return }
+        isSaving = true
+        errorMessage = nil
+        Haptic.light()
+        let valuesToSave = values
+        let wasEnabled = isEnabled
+        Task { @MainActor in
+            defer { isSaving = false }
+            do {
+                let reinitialized = try await musicFreeSources.setUserVariables(
+                    for: sourceID,
+                    values: valuesToSave
+                )
+                if reinitialized, wasEnabled {
+                    sourceHealth.startCheckSource(
+                        kind: .musicFree,
+                        sourceID: sourceID.uuidString
+                    )
+                    Haptic.success()
+                    app.showToast(
+                        String(localized: "已保存用户变量并重新加载插件"),
+                        icon: "key.horizontal"
+                    )
+                } else {
+                    Haptic.success()
+                    app.showToast(
+                        String(localized: "已保存用户变量，启用后生效"),
+                        icon: "key.horizontal"
+                    )
+                }
+                dismiss()
+            } catch {
+                Haptic.warning()
+                errorMessage = error.localizedDescription
             }
         }
     }
