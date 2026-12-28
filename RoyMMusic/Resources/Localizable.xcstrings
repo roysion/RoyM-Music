@@ -27224,6 +27224,86 @@
           }
         }
       }
+    },
+    "无法生成汽水音乐地址": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unable to build Soda Music URL"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法生成汽水音樂地址"
+          }
+        }
+      }
+    },
+    "汽水音乐没有返回可用的播放地址": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Soda Music didn't return a usable playback URL"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "汽水音樂沒有返回可用的播放地址"
+          }
+        }
+      }
+    },
+    "汽水音乐返回 HTTP %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Soda Music returned HTTP %lld"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "汽水音樂返回 HTTP %lld"
+          }
+        }
+      }
+    },
+    "汽水音乐返回了无法解析的数据": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Soda Music returned unparseable data"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "汽水音樂返回了無法解析的資料"
+          }
+        }
+      }
+    },
+    "这首歌缺少汽水音乐歌曲 ID": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This song is missing the Soda Music track ID"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這首歌缺少汽水音樂歌曲 ID"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

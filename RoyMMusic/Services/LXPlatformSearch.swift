@@ -951,16 +951,25 @@ enum LXPlatformSearch {
     /// Soda plugin. `search_source=qishui` selects the Soda catalogue. The API
     /// returns the display artist/uploader in `author_info.name`, the cover in
     /// `cover_url`, and the duration in seconds.
-    private static func searchQs(
+    ///
+    /// `page` is 1-based. The upstream cursor is expressed as
+    /// `real_offset = (page - 1) * limit`; the built-in LX adapter always asks
+    /// for the first page, while the MusicFree native fallback can reuse the
+    /// same mapping for later pages.
+    static func searchQs(
         query: String,
+        page: Int = 1,
         limit: Int
     ) async throws -> [LXPlatformSearchItem] {
-        let page = 1
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return [] }
+        let count = max(1, min(limit, 50))
+        let pageIndex = max(1, page)
         let params = [
-            ("keyword", query),
+            ("keyword", trimmed),
             ("search_type", "music"),
-            ("limit", "\(limit)"),
-            ("real_offset", "\((page - 1) * limit)"),
+            ("limit", "\(count)"),
+            ("real_offset", "\((pageIndex - 1) * count)"),
             ("search_source", "qishui")
         ]
         guard let url = makeURL(
@@ -989,7 +998,7 @@ enum LXPlatformSearch {
         var results: [LXPlatformSearchItem] = []
         var seen: Set<String> = []
         for raw in rawItems {
-            guard results.count < limit, let item = raw as? [String: Any] else { continue }
+            guard results.count < count, let item = raw as? [String: Any] else { continue }
             guard let songID = nonEmpty(string(item["item_id"])),
                   seen.insert(songID).inserted else { continue }
             let title = decodeHTML(string(item["title"]) ?? "")

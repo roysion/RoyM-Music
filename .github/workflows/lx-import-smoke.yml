@@ -48,6 +48,7 @@ jobs:
             RoyMMusic/Services/SourceHealthCenter.swift \
             RoyMMusic/Services/SourceRegistry.swift \
             RoyMMusic/Services/DemoLibrary.swift \
+            RoyMMusic/Services/SodaNative.swift \
             RoyMMusic/Services/MusicFreeSourceManager.swift \
             RoyMMusic/Services/MusicFreeScriptRuntime.swift \
             RoyMMusic/Services/MusicFreeJSPrelude.swift \

@@ -706,10 +706,11 @@ final class MusicFreeSourceManager: ObservableObject {
             return MusicFreeSearchOutcome(candidates: [], failures: [])
         }
         let perSourceLimit = max(1, limit)
+        let runtimeSnapshot = runtimes
 
         let batches = await withTaskGroup(of: MusicFreeSearchBatch.self) { group in
             for (order, item) in snapshot.enumerated() {
-                guard let runtime = runtimes[item.id] else { continue }
+                guard let runtime = runtimeSnapshot[item.id] else { continue }
                 let record = item.record
                 group.addTask {
                     await Self.searchOne(
@@ -758,13 +759,13 @@ final class MusicFreeSourceManager: ObservableObject {
         order: Int
     ) async -> MusicFreeSearchBatch {
         do {
-            let arguments = try argumentsJSON([query, page, "music"])
-            let json = try await runtime.invoke(
-                method: "search",
-                argumentsJSON: arguments,
-                timeout: 25
+            let candidates = try await searchCandidates(
+                runtime: runtime,
+                record: record,
+                query: query,
+                page: page,
+                limit: limit
             )
-            let candidates = try searchCandidates(from: json, record: record, limit: limit)
             return MusicFreeSearchBatch(
                 sourceID: record.registrySourceID,
                 sourceName: record.displayName,
@@ -781,6 +782,15 @@ final class MusicFreeSourceManager: ObservableObject {
                 errorMessage: nil
             )
         } catch {
+            if Task.isCancelled {
+                return MusicFreeSearchBatch(
+                    sourceID: record.registrySourceID,
+                    sourceName: record.displayName,
+                    order: order,
+                    candidates: [],
+                    errorMessage: nil
+                )
+            }
             return MusicFreeSearchBatch(
                 sourceID: record.registrySourceID,
                 sourceName: record.displayName,
@@ -789,6 +799,84 @@ final class MusicFreeSourceManager: ObservableObject {
                 errorMessage: error.localizedDescription
             )
         }
+    }
+
+    /// Runs the plugin search and, for a qishui plugin that returned nothing or
+    /// failed, retries with the native Soda adapter. Non-empty plugin results
+    /// are returned unchanged and are never supplemented or overridden.
+    nonisolated private static func searchCandidates(
+        runtime: MusicFreeScriptRuntime,
+        record: MusicFreeSourceRecord,
+        query: String,
+        page: Int,
+        limit: Int,
+        timeout: TimeInterval = 25
+    ) async throws -> [TrackCandidate] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return [] }
+        let nativeFallback = SodaNative.isEligible(record)
+
+        do {
+            let arguments = try argumentsJSON([query, page, "music"])
+            let json = try await runtime.invoke(
+                method: "search",
+                argumentsJSON: arguments,
+                timeout: timeout
+            )
+            if Task.isCancelled { throw CancellationError() }
+            let candidates = try searchCandidates(
+                from: json,
+                record: record,
+                limit: limit
+            )
+            if !candidates.isEmpty || !nativeFallback {
+                return candidates
+            }
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            if Task.isCancelled { throw CancellationError() }
+            guard nativeFallback else { throw error }
+        }
+
+        return try await nativeSearchCandidates(
+            record: record,
+            query: trimmed,
+            page: page,
+            limit: limit
+        )
+    }
+
+    nonisolated private static func nativeSearchCandidates(
+        record: MusicFreeSourceRecord,
+        query: String,
+        page: Int,
+        limit: Int
+    ) async throws -> [TrackCandidate] {
+        let tracks = try await SodaNative.search(query: query, page: page, limit: limit)
+        if Task.isCancelled { throw CancellationError() }
+        let rawItems: [[String: Any]] = tracks.map { track in
+            var item: [String: Any] = [
+                "id": track.id,
+                "title": track.title,
+                "artist": track.artist,
+                "platform": record.metadata.platform,
+                "qualities": SodaNative.supportedQualityKeys
+            ]
+            if !track.album.isEmpty { item["album"] = track.album }
+            if let artwork = track.artwork, !artwork.isEmpty {
+                item["artwork"] = artwork
+            }
+            if let duration = track.duration, duration.isFinite, duration > 0 {
+                item["duration"] = duration
+            }
+            return item
+        }
+        return searchCandidates(
+            fromItems: rawItems,
+            record: record,
+            limit: limit
+        )
     }
 
     nonisolated private static func searchCandidates(
@@ -813,6 +901,18 @@ final class MusicFreeSourceManager: ObservableObject {
             throw MusicFreeRuntimeError.invalidResult
         }
 
+        return searchCandidates(
+            fromItems: rawItems,
+            record: record,
+            limit: limit
+        )
+    }
+
+    nonisolated private static func searchCandidates(
+        fromItems rawItems: [Any],
+        record: MusicFreeSourceRecord,
+        limit: Int
+    ) -> [TrackCandidate] {
         var candidates: [TrackCandidate] = []
         var seenIDs: Set<String> = []
         for rawItem in rawItems {
@@ -910,6 +1010,7 @@ final class MusicFreeSourceManager: ObservableObject {
             throw MusicFreeSourceError.invalidItem
         }
 
+        let nativeFallback = SodaNative.isEligible(item.record)
         let itemQualityKeys = MusicFreeQualityMapper.itemQualityKeys(from: itemDictionary)
         let availableQualities = item.record.qualitys + itemQualityKeys
         var rawQualities = MusicFreeQualityMapper.preferredRawQualities(
@@ -918,9 +1019,15 @@ final class MusicFreeSourceManager: ObservableObject {
         )
         if rawQualities.isEmpty {
             if MusicFreeQualityMapper.hasRecognizedQuality(availableQualities) {
-                throw MusicFreeSourceError.qualityUnavailable(name, quality)
+                // The plugin does not offer this tier. A qishui plugin still
+                // gets the native Soda fallback below, which can serve its
+                // best available AAC stream.
+                if !nativeFallback {
+                    throw MusicFreeSourceError.qualityUnavailable(name, quality)
+                }
+            } else {
+                rawQualities = [MusicFreeQualityMapper.officialQuality(for: quality)]
             }
-            rawQualities = [MusicFreeQualityMapper.officialQuality(for: quality)]
         }
 
         var methods = Set(item.record.methodNames)
@@ -986,6 +1093,50 @@ final class MusicFreeSourceManager: ObservableObject {
             lastError = validation.message
         }
 
+        // Only after every plugin-provided path has failed do we ask native
+        // Soda for a stream. The returned quality reflects what Soda actually
+        // serves, so lossless requests never masquerade as lossless.
+        if nativeFallback, let trackID = Self.trackID(from: itemDictionary) {
+            do {
+                let stream = try await SodaNative.resolveStream(
+                    trackID: trackID,
+                    quality: quality
+                )
+                if Task.isCancelled { throw CancellationError() }
+                let media = MusicFreeResolvedMedia(
+                    urlString: stream.url.absoluteString,
+                    headers: stream.headers
+                )
+                let validation = await Self.validateMedia(
+                    media,
+                    quality: stream.quality,
+                    sourceName: name
+                )
+                if let playback = validation.playback {
+                    if Task.isCancelled { throw CancellationError() }
+                    if recordPlaybackState {
+                        markPlaybackSuccess(scriptID: payload.scriptID)
+                    }
+                    return playback
+                }
+                lastError = validation.message
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                if Task.isCancelled { throw CancellationError() }
+                if recordPlaybackState {
+                    markPlaybackFailure(
+                        scriptID: payload.scriptID,
+                        message: error.localizedDescription
+                    )
+                }
+                // Keep the native error type (URLError / SodaNativeError) so the
+                // health heuristics can classify timeouts and HTTP 5xx as
+                // transient instead of definitively disabling the source.
+                throw error
+            }
+        }
+
         if let lastError {
             if recordPlaybackState {
                 markPlaybackFailure(scriptID: payload.scriptID, message: lastError)
@@ -1047,18 +1198,14 @@ final class MusicFreeSourceManager: ObservableObject {
             )
         }
 
-        let arguments: String
+        let candidates: [TrackCandidate]
         do {
-            arguments = try Self.argumentsJSON([trimmed, 1, "music"])
-        } catch {
-            return .unhealthy(error.localizedDescription)
-        }
-
-        let searchJSON: String
-        do {
-            searchJSON = try await runtime.invoke(
-                method: "search",
-                argumentsJSON: arguments,
+            candidates = try await Self.searchCandidates(
+                runtime: runtime,
+                record: item.record,
+                query: trimmed,
+                page: 1,
+                limit: 3,
                 timeout: 20
             )
         } catch is CancellationError {
@@ -1068,17 +1215,6 @@ final class MusicFreeSourceManager: ObservableObject {
             return SourceProbeHeuristics.outcome(for: error)
         }
         if Task.isCancelled { return .cancelled }
-
-        let candidates: [TrackCandidate]
-        do {
-            candidates = try Self.searchCandidates(
-                from: searchJSON,
-                record: item.record,
-                limit: 3
-            )
-        } catch {
-            return SourceProbeHeuristics.outcome(forMessage: error.localizedDescription)
-        }
         guard !candidates.isEmpty else {
             return .unhealthy(String(localized: "搜索「\(trimmed)」没有返回结果"))
         }
@@ -1140,11 +1276,7 @@ final class MusicFreeSourceManager: ObservableObject {
     func lyrics(for payload: MusicFreeTrackPayload) async -> ParsedLyrics? {
         guard let item = items.first(where: { $0.id == payload.scriptID }),
               item.record.enabled,
-              item.state == .ready,
-              let runtime = runtimes[payload.scriptID] else {
-            return nil
-        }
-        if !item.record.methodNames.isEmpty, !item.record.methodNames.contains("getLyric") {
+              item.state == .ready else {
             return nil
         }
         guard let itemData = payload.itemJSON.data(using: .utf8),
@@ -1152,14 +1284,43 @@ final class MusicFreeSourceManager: ObservableObject {
               let itemDictionary = itemValue as? [String: Any] else {
             return nil
         }
+
+        let supportsLyric = item.record.methodNames.isEmpty
+            || item.record.methodNames.contains("getLyric")
+        if supportsLyric, let runtime = runtimes[payload.scriptID] {
+            do {
+                let arguments = try Self.argumentsJSON([itemDictionary])
+                let json = try await runtime.invoke(
+                    method: "getLyric",
+                    argumentsJSON: arguments,
+                    timeout: 12
+                )
+                if let parsed = Self.parseLyrics(json: json), !parsed.isEmpty {
+                    return parsed
+                }
+            } catch is CancellationError {
+                return nil
+            } catch {
+                // Fall through to the native Soda lyric endpoint below.
+            }
+            if Task.isCancelled { return nil }
+        }
+
+        guard SodaNative.isEligible(item.record),
+              let trackID = Self.trackID(from: itemDictionary) else {
+            return nil
+        }
         do {
-            let arguments = try Self.argumentsJSON([itemDictionary])
-            let json = try await runtime.invoke(
-                method: "getLyric",
-                argumentsJSON: arguments,
-                timeout: 12
+            guard let native = try await SodaNative.lyrics(trackID: trackID) else {
+                return nil
+            }
+            let parsed = LyricParser.parse(
+                lrc: native.lrc,
+                translation: native.translation
             )
-            return Self.parseLyrics(json: json)
+            return parsed.isEmpty ? nil : parsed
+        } catch is CancellationError {
+            return nil
         } catch {
             return nil
         }
@@ -1198,6 +1359,15 @@ final class MusicFreeSourceManager: ObservableObject {
         // values that clearly represent more than a day are treated as ms.
         let seconds = raw > 86_400 ? raw / 1000.0 : raw
         return seconds
+    }
+
+    nonisolated private static func trackID(from item: [String: Any]) -> String? {
+        guard let id = scalarString(item["id"])?
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+            !id.isEmpty else {
+            return nil
+        }
+        return id
     }
 
     private static func mediaSource(

@@ -109,6 +109,7 @@
 		AD69D703DF04F39ACA5585F4 /* ShareCardPresenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = A405DD3F59913AD45A913B53 /* ShareCardPresenter.swift */; };
 		AD4EF2287F98ECDC7A9BE954 /* ShareCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7AA5D6BAACC9E85569CEAF0 /* ShareCardView.swift */; };
 		A01A21EA1FAB412174BDD04D /* SharePresenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC62E59CB469AD117552877D /* SharePresenter.swift */; };
+		AA6DDB34C479C1EDA6D6101C /* SodaNative.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF6636B72EE74E8C5AA5872E /* SodaNative.swift */; };
 		A17BE6AC6618BFC8ACDB6952 /* SourceClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00C816ABE065FCAF7989D17 /* SourceClient.swift */; };
 		A8CAF55F2B0925FB11E7DE1B /* SourceDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE78BDDEF47228369895F43A /* SourceDetailView.swift */; };
 		AFA6A9DB228B98B834765806 /* SourceGuideView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A103D5FF13E4BCB81B9E7E34 /* SourceGuideView.swift */; };
@@ -265,6 +266,7 @@
 		A405DD3F59913AD45A913B53 /* ShareCardPresenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareCardPresenter.swift; sourceTree = "<group>"; };
 		A7AA5D6BAACC9E85569CEAF0 /* ShareCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareCardView.swift; sourceTree = "<group>"; };
 		AC62E59CB469AD117552877D /* SharePresenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharePresenter.swift; sourceTree = "<group>"; };
+		AF6636B72EE74E8C5AA5872E /* SodaNative.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SodaNative.swift; sourceTree = "<group>"; };
 		A00C816ABE065FCAF7989D17 /* SourceClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SourceClient.swift; sourceTree = "<group>"; };
 		AE78BDDEF47228369895F43A /* SourceDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SourceDetailView.swift; sourceTree = "<group>"; };
 		A103D5FF13E4BCB81B9E7E34 /* SourceGuideView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SourceGuideView.swift; sourceTree = "<group>"; };
@@ -411,6 +413,7 @@
 				AC2D48079D3AD08866840B46 /* PlaybackStreamValidator.swift */,
 				A7443C86BDDA8207CD1A8854 /* SearchService.swift */,
 				A21A4D97DC1BB58570363220 /* SettingsStore.swift */,
+				AF6636B72EE74E8C5AA5872E /* SodaNative.swift */,
 				A00C816ABE065FCAF7989D17 /* SourceClient.swift */,
 				A90DCE4FB3709DD16B8A420E /* SourceHealthCenter.swift */,
 				A27F8B78F3B39F83C7B94522 /* SourceRegistry.swift */,
@@ -869,6 +872,7 @@
 				AD69D703DF04F39ACA5585F4 /* ShareCardPresenter.swift in Sources */,
 				AD4EF2287F98ECDC7A9BE954 /* ShareCardView.swift in Sources */,
 				A01A21EA1FAB412174BDD04D /* SharePresenter.swift in Sources */,
+				AA6DDB34C479C1EDA6D6101C /* SodaNative.swift in Sources */,
 				A17BE6AC6618BFC8ACDB6952 /* SourceClient.swift in Sources */,
 				A8CAF55F2B0925FB11E7DE1B /* SourceDetailView.swift in Sources */,
 				AFA6A9DB228B98B834765806 /* SourceGuideView.swift in Sources */,
@@ -1056,7 +1060,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 2.5.0;
+				MARKETING_VERSION = 2.6.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.roym.music;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -1084,7 +1088,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 2.5.0;
+				MARKETING_VERSION = 2.6.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.roym.music;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -1112,7 +1116,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 2.5.0;
+				MARKETING_VERSION = 2.6.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.roym.music.widgets;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -1141,7 +1145,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 2.5.0;
+				MARKETING_VERSION = 2.6.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.roym.music.widgets;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -1167,7 +1171,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				MARKETING_VERSION = 2.5.0;
+				MARKETING_VERSION = 2.6.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.roym.music.uitests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -1194,7 +1198,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				MARKETING_VERSION = 2.5.0;
+				MARKETING_VERSION = 2.6.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.roym.music.uitests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
