@@ -365,10 +365,10 @@ docs/             音源格式文档与 Instruments 性能基线说明
 - 已通过 Swift 5.9 语法解析检查全部 94 个应用 Swift 文件（另含 2 个 Widget Extension Swift 文件）；
 - GitHub Actions 的 `iOS CI Build` 在 macOS 15 Intel Runner、Xcode 16.4、iOS Simulator 18.5 SDK 上，以 iOS 17.0 为部署目标完成完整 Debug 编译（包含全部 SwiftUI 视图、JavaScriptCore 运行时、CommonCrypto 加密辅助、六平台搜索适配与 WidgetKit Live Activity 扩展）；音频 Tap 的返回类型通过条件编译同时兼容 Xcode 15/16 与 Xcode 26 SDK；
 - v2.4.0 的 `iOS CI Build` 与 `Release IPA` 已通过；Release 工作流完成未签名 device archive、IPA 打包、扩展嵌入检查（`PlugIns/RoyMMusicWidgets.appex`）与发布；
-- v2.4.0 的 `Lyrics Smoke`、`Feature Logic Smoke`、`LX Registry Smoke`、`iOS CI Build` 与 `Release IPA` 已通过；`Chart Smoke` 已在 v1.5.2 通过。`iOS UI Tests` target 与工作流包含全部 3 个用例，首页 / 标签用例已通过；播放器与搜索用例的完整套件仍在排查 XCUITest 等待 idle 问题，未作为本次发布门槛。
+- v2.4.0 的 `Lyrics Smoke`、`Feature Logic Smoke`、`iOS CI Build` 与 `Release IPA` 已通过；`LX Registry Smoke` 最近一次因外部测试源返回 HTTP 429 失败（编译已通过，非本版功能错误）；`Chart Smoke` 已在 v1.5.2 通过。`iOS UI Tests` target 与工作流包含的 3 个用例在 v2.4.0 全部通过（左缘返回已改为 SwiftUI DragGesture；首页用例移除重复的搜索页步骤，测试执行时长上限提高到 240 秒）。
 - 运行 UI 测试时会通过 `-uiTestsDisableAnimations` 关闭 Aurora、轮播、加载指示器与播放指示器动画，以避免 XCUITest 等待应用 idle 超时；
 - `iOS CI Build` 还会运行 `Tests/LXRuntimeSmoke.swift`，在本地 JavaScriptCore 中验证 JS 桥接、Buffer / MD5、`lx.request` / `lx.on` / `lx.send`、定时器以及 `musicUrl` 解析路径；
-- 手动工作流 `LX Search Smoke` 已实际验证五个平台的搜索接口；`LX Import Smoke` 已用真实洛雪自定义源验证下载、元数据解析、初始化与五平台声明，并用测试脚本验证管理器搜索与播放地址解析；
+- 手动工作流 `LX Search Smoke` 覆盖内置平台搜索适配（含汽水）；`LX Import Smoke` 已用真实洛雪自定义源验证下载、元数据解析、初始化与五平台声明，并用测试脚本验证管理器搜索与播放地址解析；
 - 手动工作流 `LX Registry Smoke` 已用合成洛雪脚本验证 SourceRegistry 的搜索与播放解析、坏播放地址自动回退到下一个脚本、首页推荐从导入音源自动更新、示例音源的删除 / 恢复与持久化；
 - 手动工作流 `LX Source Probe` 已用真实洛雪脚本验证：`doubao` 11.11 与 `fish` 1.10.0 可在五个平台解析并通过 Range 请求拿到真实音频；`changqing` 1.3.0 解析出的代理地址返回 HTTP 522，`qingliang` 2.1.0 部分平台返回 403 / 超时；
 - 手动工作流 `Lyrics Smoke` 已实测 LRCLIB 精确查找（`晴天`）与标题搜索回退（`屋顶` / 周杰伦、温岚、吴宗宪），并验证旧 `settings.json` 迁移、在线歌词开关、音频工作台范围钳制、自定义预设与歌词新设置的往返；
