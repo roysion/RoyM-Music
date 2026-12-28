@@ -224,7 +224,7 @@ struct OnboardingView: View {
                         icon: "antenna.radiowaves.left.and.right",
                         tint: Color(hex: "#38BDF8"),
                         title: "多音源聚合",
-                        detail: "JSON 音源与洛雪 JS 自定义源统一搜索，自动测速选路，失败时切换备用线路。"
+                        detail: "JSON 音源、洛雪 JS 自定义源与 MusicFree 插件统一搜索，自动测速选路，失败时切换备用线路。"
                     )
                     onboardingDivider
                     OnboardingFeatureRow(

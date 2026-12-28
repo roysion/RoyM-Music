@@ -27304,6 +27304,502 @@
           }
         }
       }
+    },
+    "%@ · 导入 JSON / 洛雪 JS / MusicFree 音源后即可播放": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · Import a JSON / LX JS / MusicFree source to play"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · 匯入 JSON / 洛雪 JS / MusicFree 音源後即可播放"
+          }
+        }
+      }
+    },
+    "%@ · 聚合结果": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · Aggregate results"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · 聚合結果"
+          }
+        }
+      }
+    },
+    "JSON 音源、洛雪 JS 自定义源与 MusicFree 插件统一搜索，自动测速选路，失败时切换备用线路。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search JSON sources, LX JS custom sources, and MusicFree plugins together with automatic latency-based routing and fallback lines."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "JSON 音源、洛雪 JS 自定義源與 MusicFree 外掛統一搜尋，自動測速選路，失敗時切換備用線路。"
+          }
+        }
+      }
+    },
+    "MusicFree 音源搜索超时": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MusicFree source search timed out"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MusicFree 音源搜尋超時"
+          }
+        }
+      }
+    },
+    "「%@」在内置示例音源中没有结果。添加 JSON 音源、导入洛雪 JS 自定义源或 MusicFree 插件后，可以搜索更完整的曲库。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No results for “%@” in the built-in demo source. Add a JSON source, import an LX JS custom source, or add a MusicFree plugin to search a fuller library."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%@」在內建示例音源中沒有結果。新增 JSON 音源、匯入洛雪 JS 自定義源或 MusicFree 外掛後，可以搜尋更完整的曲庫。"
+          }
+        }
+      }
+    },
+    "「%@」没有结果。添加 JSON 音源、导入洛雪 JS 自定义源或 MusicFree 插件后，可以搜索更完整的曲库。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No results for “%@”. Add a JSON source, import an LX JS custom source, or add a MusicFree plugin to search a fuller library."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%@」沒有結果。新增 JSON 音源、匯入洛雪 JS 自定義源或 MusicFree 外掛後，可以搜尋更完整的曲庫。"
+          }
+        }
+      }
+    },
+    "导入兼容洛雪协议的 .js 自定义源，应用会用内置的六平台（含汽水）搜索提供歌曲，再由脚本解析播放地址。支持一次选择多个文件批量导入。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import .js custom sources compatible with the LX protocol. The app uses built-in six-platform search (including Soda) for songs, and scripts resolve playback URLs. Multiple files can be selected for batch import."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "匯入相容洛雪協議的 .js 自定義源，應用會用內建的六平臺（含汽水）搜尋提供歌曲，再由指令碼解析播放地址。支持一次選擇多個檔案批次匯入。"
+          }
+        }
+      }
+    },
+    "导入现成的 .js 自定义源，搜索由内置六平台（含汽水）接口提供，播放地址由脚本解析。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import ready-made .js custom sources; search is handled by built-in six-platform APIs (including Soda), and scripts resolve playback URLs."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "匯入現成的 .js 自定義源，搜尋由內建六平臺（含汽水）介面提供，播放地址由指令碼解析。"
+          }
+        }
+      }
+    },
+    "尚未导入可播放该平台的音源（JSON / 洛雪 JS / MusicFree） · 可查看榜单，导入后即可播放": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No JSON / LX JS / MusicFree source that can play this platform has been imported yet · You can view the chart and play after importing one"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尚未匯入可播放該平臺的音源（JSON / 洛雪 JS / MusicFree） · 可檢視榜單，匯入後即可播放"
+          }
+        }
+      }
+    },
+    "应用不内置音乐内容、音乐平台账号或受版权保护的内容。为了支持洛雪 JS 自定义源，应用内置了面向酷我、酷狗、QQ音乐、网易云音乐、咪咕音乐和汽水音乐的搜索适配，仅用于获取歌曲信息并辅助脚本解析播放地址；这些适配只会在用户导入并启用声明支持对应平台的洛雪 JS 音源时使用。MusicFree 插件由使用者导入，其搜索、取流与歌词请求由插件代码发起；汽水 MusicFree 插件在自身接口失败时可能使用应用内置的汽水搜索 / 取流 / 歌词回退。线上音源由使用者自行导入、配置并启用。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The app doesn't include music content, music platform accounts, or copyrighted content. To support LX JS custom sources, it includes search adapters for Kuwo, Kugou, QQ Music, NetEase Cloud Music, Migu Music, and Soda Music to retrieve song info and help scripts resolve playback URLs; these adapters are used only when you import and enable an LX JS source that declares support for the platform. MusicFree plugins are imported by users, and their search, stream, and lyric requests are made by plugin code; a MusicFree plugin for Soda may use the app's built-in Soda search / stream / lyric fallback when its own API fails. Online sources are imported, configured, and enabled by users."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "應用不內建音樂內容、音樂平臺帳號或受版權保護的內容。為了支持洛雪 JS 自定義源，應用內建了面向酷我、酷狗、QQ音樂、網易雲音樂、咪咕音樂和汽水音樂的搜尋適配，僅用於獲取歌曲資訊並輔助指令碼解析播放地址；這些適配只會在使用者匯入並啟用宣告支持對應平臺的洛雪 JS 音源時使用。MusicFree 外掛由使用者匯入，其搜尋、取流與歌詞請求由外掛程式碼發起；汽水 MusicFree 外掛在自身介面失敗時可能使用應用內建的汽水搜尋 / 取流 / 歌詞回退。線上音源由使用者自行匯入、配置並啟用。"
+          }
+        }
+      }
+    },
+    "搜索超时": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search timed out"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "搜尋超時"
+          }
+        }
+      }
+    },
+    "播放失败": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Playback failed"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "播放失敗"
+          }
+        }
+      }
+    },
+    "播放失败 · 切换音源": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Playback failed · Switch source"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "播放失敗 · 切換音源"
+          }
+        }
+      }
+    },
+    "播放失败 · 重试": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Playback failed · Retry"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "播放失敗 · 重試"
+          }
+        }
+      }
+    },
+    "播放失败，切换音源": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Playback failed. Switch source"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "播放失敗，切換音源"
+          }
+        }
+      }
+    },
+    "播放失败，重试": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Playback failed. Retry"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "播放失敗，重試"
+          }
+        }
+      }
+    },
+    "收藏、歌单、播放记录、JSON 音源配置、洛雪 JS 脚本内容、MusicFree 插件与订阅内容、MusicFree 用户变量（Cookie / Token 等）、下载文件与本地导入的音乐只保存在当前设备。删除应用会同时删除这些数据。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Favorites, playlists, play history, JSON source configs, LX JS script contents, MusicFree plugin and subscription content, MusicFree user variables (Cookie / Token, etc.), downloads, and locally imported music are stored only on this device. Deleting the app deletes this data too."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "收藏、歌單、播放記錄、JSON 音源配置、洛雪 JS 指令碼內容、MusicFree 外掛與訂閱內容、MusicFree 使用者變數（Cookie / Token 等）、下載檔案與本地匯入的音樂只儲存在當前裝置。刪除應用會同時刪除這些資料。"
+          }
+        }
+      }
+    },
+    "洛雪 JS 自定义源与 MusicFree 插件在本地 JavaScriptCore 中运行，脚本 / 插件可以向其代码指定的网络地址发起请求。请只导入来源可信的脚本与插件；脚本 / 插件产生的数据请求与行为由作者和使用者负责。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LX JS custom sources and MusicFree plugins run in a local JavaScriptCore environment, and scripts / plugins can make network requests to addresses specified in their code. Import only scripts and plugins from trusted sources; the script / plugin author and user are responsible for data requests and behavior."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "洛雪 JS 自定義源與 MusicFree 外掛在本地 JavaScriptCore 中執行，指令碼 / 外掛可以向其程式碼指定的網路地址發起請求。請只匯入來源可信的指令碼與外掛；指令碼 / 外掛產生的資料請求與行為由作者和使用者負責。"
+          }
+        }
+      }
+    },
+    "洛雪 JS 音源搜索超时": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LX JS source search timed out"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "洛雪 JS 音源搜尋超時"
+          }
+        }
+      }
+    },
+    "添加 JSON 音源、导入洛雪 JS 音源或 MusicFree 插件后即可搜索完整曲库": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add a JSON source, import an LX JS source, or add a MusicFree plugin to search the full library"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新增 JSON 音源、匯入洛雪 JS 音源或 MusicFree 外掛後即可搜尋完整曲庫"
+          }
+        }
+      }
+    },
+    "添加 JSON 音源、导入洛雪 JS 音源或 MusicFree 插件后，首页会自动更新今日精选和为你推荐。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add a JSON source, import an LX JS source, or add a MusicFree plugin, and Today's picks and recommendations will update automatically."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新增 JSON 音源、匯入洛雪 JS 音源或 MusicFree 外掛後，首頁會自動更新今日精選和為你推薦。"
+          }
+        }
+      }
+    },
+    "网络请求会在搜索、播放、下载、测速与获取歌词时发送到你添加或启用的音源：JSON 音源地址、洛雪 JS 音源脚本代码指定的地址、MusicFree 插件与订阅指定的地址，以及内置的酷我、酷狗、QQ音乐、网易云音乐、咪咕音乐和汽水音乐搜索接口（仅在启用了声明支持对应平台的洛雪 JS 音源时使用）。导入、初始化或解析播放地址时，JS 脚本与 MusicFree 插件也可能按其代码向指定地址发起请求，并可能读取你在应用内填写的 MusicFree 用户变量（Cookie / Token 等）。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Network requests for search, playback, downloads, speed tests, and lyrics go to sources you add or enable: JSON source URLs, URLs specified by LX JS source scripts, URLs specified by MusicFree plugins and subscriptions, and the built-in search APIs for Kuwo, Kugou, QQ Music, NetEase Cloud Music, Migu Music, and Soda Music (only used when an enabled LX JS source declares support for the platform). When importing, initializing, or resolving playback URLs, JS scripts and MusicFree plugins may also send requests to URLs specified in their code and may read MusicFree user variables you enter in the app (Cookie / Token, etc.)."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "網路請求會在搜尋、播放、下載、測速與獲取歌詞時傳送到你新增或啟用的音源：JSON 音源地址、洛雪 JS 音源指令碼程式碼指定的地址、MusicFree 外掛與訂閱指定的地址，以及內建的酷我、酷狗、QQ音樂、網易雲音樂、咪咕音樂和汽水音樂搜尋介面（僅在啟用了宣告支持對應平臺的洛雪 JS 音源時使用）。匯入、初始化或解析播放地址時，JS 指令碼與 MusicFree 外掛也可能按其程式碼向指定地址發起請求，並可能讀取你在應用內填寫的 MusicFree 使用者變數（Cookie / Token 等）。"
+          }
+        }
+      }
+    },
+    "聚合榜只使用在线音源的真实搜索结果，不包含内置示例曲目。添加 JSON 音源、导入洛雪 JS 自定义源或 MusicFree 插件后即可生成。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aggregate charts use only real search results from online sources, excluding built-in demo tracks. Add a JSON source, import an LX JS custom source, or add a MusicFree plugin to generate one."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "聚合榜只使用線上音源的真實搜尋結果，不包含內建示例曲目。新增 JSON 音源、匯入洛雪 JS 自定義源或 MusicFree 外掛後即可生成。"
+          }
+        }
+      }
+    },
+    "脚本只负责把歌曲转换成播放地址；歌曲搜索由应用内置的酷我、酷狗、QQ音乐、网易云音乐、咪咕音乐和汽水音乐接口完成。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scripts only convert songs into playback URLs; song search is handled by the app's built-in Kuwo, Kugou, QQ Music, NetEase Cloud Music, Migu Music, and Soda Music APIs."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "指令碼只負責把歌曲轉換成播放地址；歌曲搜尋由應用內建的酷我、酷狗、QQ音樂、網易雲音樂、咪咕音樂和汽水音樂介面完成。"
+          }
+        }
+      }
+    },
+    "轻点选择其他音源": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap to choose another source"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "輕點選擇其他音源"
+          }
+        }
+      }
+    },
+    "轻点重试或选择其他音源": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap to retry or choose another source"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "輕點重試或選擇其他音源"
+          }
+        }
+      }
+    },
+    "还没有可用的在线音源。添加 JSON 音源、导入洛雪 JS 自定义源或 MusicFree 插件后即可生成聚合榜。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No online sources available yet. Add a JSON source, import an LX JS custom source, or add a MusicFree plugin to generate the aggregate chart."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "還沒有可用的線上音源。新增 JSON 音源、匯入洛雪 JS 自定義源或 MusicFree 外掛後即可生成聚合榜。"
+          }
+        }
+      }
+    },
+    "音源配置包含名称与 id、若干条线路、支持的音质，以及 search / stream / lyric 三个接口模板。可选配置 health 接口用于测速。保存时只做格式校验，不联网；保存后会自动测速并开始选路。洛雪 JS 自定义源与 MusicFree 插件使用另一种协议，请在「音源」页对应入口导入。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A source config includes a name and id, several lines, supported qualities, and search/stream/lyric API templates. An optional health API is used for speed tests. Saving only validates the format without network requests; it then tests speeds and begins routing automatically. LX JS custom sources and MusicFree plugins use a different protocol; import them from the corresponding entries on the Sources page."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音源配置包含名稱與 id、若干條線路、支持的音質，以及 search / stream / lyric 三個介面模板。可選配置 health 介面用於測速。儲存時只做格式校驗，不聯網；儲存後會自動測速並開始選路。洛雪 JS 自定義源與 MusicFree 外掛使用另一種協議，請在「音源」頁對應入口匯入。"
+          }
+        }
+      }
+    },
+    "音频加载超时，请重试。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audio loading timed out. Try again."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音訊載入超時，請重試。"
+          }
+        }
+      }
+    },
+    "（已尝试 %@ 等多个音源；若搜索正常但无法播放，通常是音源自身的解析接口不可用）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "(Tried multiple sources such as %@; if search works but playback fails, the source's own resolver is usually unavailable)"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "（已嘗試 %@ 等多個音源；若搜尋正常但無法播放，通常是音源自身的解析介面不可用）"
+          }
+        }
+      }
+    },
+    "《%@》没有可用的音源，请先在「音源」中导入或启用 JSON / 洛雪 JS / MusicFree 音源。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No available source for “%@”. Import or enable JSON / LX JS / MusicFree sources in Sources first."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "《%@》沒有可用的音源，請先在「音源」中匯入或啟用 JSON / 洛雪 JS / MusicFree 音源。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

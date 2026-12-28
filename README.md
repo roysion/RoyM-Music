@@ -25,6 +25,10 @@ GitHub: [roysion/RoyM-Music](https://github.com/roysion/RoyM-Music) · [Actions]
 - **MusicFree 音源**：新增独立的 MusicFree 插件运行时与订阅导入：支持 `{desc, plugins:[{name,url,version}]}`、root 数组、`{plugins:[...]}`、`{data:{plugins:[...]}}` 形式的订阅 JSON，也支持从链接 / 粘贴 / 文件导入单个 `.js` 插件。插件在本地 JavaScriptCore 中以 CommonJS 运行，提供 axios、Buffer、crypto-js 子集、qs、he、cheerio 子集、dayjs、fetch 等兼容层；搜索、取链、歌词接入全局搜索 / 播放 / 歌词链路，单个插件失败不影响订阅中的其他插件；对声明汽水平台的 MusicFree 插件增加原生 Soda 搜索 / 取流 / 歌词回退，因此订阅里上游搜索返回 0 的 `qishui-source` 插件现在也能正常搜索和播放。支持启用 / 停用、排序与置顶、重试、刷新远程配置、删除及逐条导入结果；支持 MusicFree 用户变量（Cookie / Token 等）：在插件卡片菜单中填写、持久化并重新加载插件，通过 `env.getUserVariables()` 注入；JSON、洛雪 JS、MusicFree 列表均支持多选批量删除。音源卡片默认采用紧凑布局，可展开查看完整说明、线路、平台和音质。
 
 - **音源健康检测 / 自动停用**：音源页新增「检测音源」，使用真实搜索 + 取流/播放地址校验逐个验证已启用的 JSON、洛雪 JS、MusicFree 音源；检测关键词可配置（默认「晴天, 周杰伦」，逗号/顿号/分号/换行分隔，最多 5 个，任一关键词成功即健康），检测结果会持久化并在下次启动后显示最近检测时间；检测结果分为健康 / 不可用 / 暂时失败 / 不支持检测 / 已取消。只有确认不可用且开启「自动停用不可用音源」时才会停用；网络异常、超时、取消或插件不支持搜索不会误停用。洛雪多平台源任一平台可播即视为健康，JSON 源按线路顺序最多尝试 3 条线路，MusicFree 插件按多个候选/音质验证。支持查看原因、重新检测、重新启用；打开音源页会每会话自动检测一次，导入成功后也会自动检测新音源。
+
+- **榜单播放回退**：官方榜单曲目不再只认洛雪 JS 音源。播放时会按歌名 / 歌手在已启用的 JSON 音源与匹配的 MusicFree 插件中搜索候选（并保留榜单歌曲 ID 的直连回退），按 JSON → 洛雪 JS → MusicFree 顺序尝试；JSON 音源支持汽水时，汽水榜单可直接播放。榜单页提示同步改为 JSON / 洛雪 JS / MusicFree，不再只提示洛雪 JS。搜索结果与合成候选会缓存，音源变更后失效。
+- **播放界面切换音源**：播放页音源标签可展开选择 JSON / 洛雪 JS / MusicFree 候选；播放失败时失败标签本身可展开「重试 / 自动选择音源 / 候选音源 / 管理音源」。AVPlayer 解析成功但播放失败或加载超时（20 秒看门狗）会自动尝试下一个候选，最多自动切换 4 次，全部失败才提示错误；用户手动保存的音源偏好不会被自动切换清除。
+- **搜索与加载优化**：JSON、洛雪 JS、MusicFree 三类音源并发搜索，并分别设置超时（单 JSON 源 10 秒、洛雪 / MusicFree 各 12 秒），坏线路不会把搜索卡住；播放加载有 20 秒超时看门狗；空聚合榜不再缓存 10 分钟；榜单缓存随音源变更刷新；搜索条数设置已接入实际搜索请求。
 - **自动最优线路**：启动 / 手动测速，按延迟与失败历史排序；单次请求失败自动回退下一条线路；失败数据会持续参与后续排序。可关闭自动选路并手动指定优先线路。
 - **播放地址校验与回退**：在真正交给 AVPlayer 前，先用一次小范围 Range 请求确认地址可读；遇到 HTTP 403/404/522、空响应或 HTML / JSON 错误页时，会继续尝试下一个脚本、音质或其他音源候选。
 - **完整播放体验**：播放 / 暂停、上一首 / 下一首、进度拖动、随机、列表循环 / 单曲循环、队列管理、后台音频、锁屏控制与 Now Playing；播放器支持在封面 / 标题区域上滑下一首、下滑上一首，切换时中心卡片按方向滑出滑入并显示相邻封面预览；从左边缘或封面 / 标题区域向右滑返回为跟手卡片式拖动，顶部栏可下滑收起；手势可在设置中单独关闭。
@@ -97,8 +101,8 @@ git push origin main
 先等 `iOS CI Build` 通过，再推版本标签：
 
 ```bash
-git tag v2.6.0
-git push origin v2.6.0
+git tag v2.7.0
+git push origin v2.7.0
 ```
 
 工作流会在 GitHub 上完成：
@@ -341,7 +345,7 @@ docs/             音源格式文档与 Instruments 性能基线说明
 - 旧版本升级（设置文件没有 `onboardingCompleted` 字段）不再强制显示新手引导；新安装、点击“重新查看新手引导”或重置所有数据后会显示。
 - 应用界面文案提供简体中文 / 繁體中文 / English 三套，设置中可切换；Demo 曲名 / 艺人 / JSON 示例 / 平台原始数据与内部查询关键词保持原样，避免影响搜索与演示内容。
 - JS 音源导入预览会初始化脚本一次，确认导入时再次初始化并校验；批量导入对每个文件各执行这两步，耗时约 2N 次初始化。最近初始化状态是进程内状态，重启后由启动初始化重新写入。
-- 官方排行榜的播放需要安装支持对应平台的洛雪 JS 自定义源；聚合榜使用当前已启用音源。缺少对应官方分类（例如官方经典榜）或官方接口失败时，应用会用聚合结果回退并在界面上标注。汽水音乐目前只映射热歌榜与新歌榜，飙升榜与经典榜使用聚合回退。
+- 官方排行榜的播放会优先使用已启用的 JSON 音源、洛雪 JS 音源与 MusicFree 插件；榜单曲目在需要时会按歌名 / 歌手搜索匹配 JSON / MusicFree 候选，并支持播放界面手动切换与失败时自动切换音源。JSON 音源不声明平台，榜单页会在任意 JSON 音源启用时显示“可播放”，实际播放前会按歌曲搜索匹配；匹配不到时尝试用榜单歌曲 ID 直连该 JSON 源。聚合榜使用当前已启用音源。缺少对应官方分类（例如官方经典榜）或官方接口失败时，应用会用聚合结果回退并在界面上标注。汽水音乐目前只映射热歌榜与新歌榜，飙升榜与经典榜使用聚合回退。
 - 音效（EQ / 混响 / 3D / 均衡）依赖 `AVPlayerItem.audioMix` 与 `MTAudioProcessingTap`；如果某个音源不支持音频处理，会回退为未处理播放。交叉淡入淡出需要预加载下一首；若预加载来不及，会回退为普通切换并可能出现短暂加载。以上音频链路仍需在真机上验证。
 - 上下滑动切歌手势作用在封面 / 标题区域；全屏歌词中的纵向滑动仍用于滚动歌词。
 - 预缓存只保留当前队列接下来的 3 首和上一首，不下载完整音频到磁盘；切换来源 / 音质 / 音效或修改队列会重新预解析，缓存不跨重启保留。队列持久化恢复后不会自动播放，需要点击继续。
@@ -364,8 +368,9 @@ docs/             音源格式文档与 Instruments 性能基线说明
 
 - 已通过 Swift 5.9 语法解析检查全部 95 个应用 Swift 文件（另含 2 个 Widget Extension Swift 文件）；
 - GitHub Actions 的 `iOS CI Build` 在 macOS 15 Intel Runner、Xcode 16.4、iOS Simulator 18.5 SDK 上，以 iOS 17.0 为部署目标完成完整 Debug 编译（包含全部 SwiftUI 视图、JavaScriptCore 运行时、CommonCrypto 加密辅助、六平台搜索适配与 WidgetKit Live Activity 扩展）；音频 Tap 的返回类型通过条件编译同时兼容 Xcode 15/16 与 Xcode 26 SDK；
-- v2.6.0 的 `iOS CI Build` 与 `Release IPA` 已通过；Release 工作流完成未签名 device archive、IPA 打包、扩展嵌入检查（`PlugIns/RoyMMusicWidgets.appex`）与发布；
-- v2.6.0 的 `Lyrics Smoke`、`Feature Logic Smoke`、`iOS CI Build` 与 `Release IPA` 已通过；`LX Registry Smoke` 最近一次因外部测试源返回 HTTP 429 失败（编译已通过，非本版功能错误）；`Chart Smoke` 已在 v1.5.2 通过。`iOS UI Tests` target 与工作流包含的 3 个用例在 v2.6.0 全部通过（左缘返回已改为 SwiftUI DragGesture；首页用例移除重复的搜索页步骤，测试执行时长上限提高到 300 秒）。
+- v2.7.0 的 `iOS CI Build` 与 `Release IPA` 已通过；Release 工作流完成未签名 device archive、IPA 打包、扩展嵌入检查（`PlugIns/RoyMMusicWidgets.appex`）与发布；
+- v2.7.0 的 `Lyrics Smoke`、`Feature Logic Smoke`、`iOS CI Build` 与 `Release IPA` 已通过；`LX Registry Smoke` 最近一次因外部测试源返回 HTTP 429 失败（编译已通过，非本版功能错误）；`Chart Smoke` 已在 v1.5.2 通过。`iOS UI Tests` target 与工作流包含的 3 个用例在 v2.7.0 全部通过（左缘返回已改为 SwiftUI DragGesture；首页用例移除重复的搜索页步骤，测试执行时长上限提高到 300 秒）。
+- v2.7.0 的榜单 JSON/MusicFree 候选合成、播放源切换、AVPlayer 失败自动回退、加载看门狗与搜索并发超时已通过构建与解析检查；真实 JSON 源匹配与播放需在真机按清单验证；
 - v2.6.0 的 MusicFree 汽水回退已用真实接口验证：原生搜索 3 条、128k/320k 取流、Range 206、歌词 LRC；订阅 `qishui-source` 插件搜索/取流失败时自动走回退；
 - 真机验证清单见 [`DEVICE_TEST_CHECKLIST.md`](DEVICE_TEST_CHECKLIST.md)：健康检测、自动停用、批量删除、紧凑卡片、用户变量、汽水 MusicFree 插件、左缘手势与后台播放；本环境无 iOS 真机，真机结论仍需用户执行后回填；
 - 运行 UI 测试时会通过 `-uiTestsDisableAnimations` 关闭 Aurora、轮播、加载指示器与播放指示器动画，以避免 XCUITest 等待应用 idle 超时；

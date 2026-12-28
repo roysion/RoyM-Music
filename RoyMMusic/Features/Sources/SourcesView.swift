@@ -402,7 +402,7 @@ struct SourcesView: View {
                                 tint: LXPalette.warning
                             )
                         }
-                        Text("导入现成的 .js 自定义源，搜索由内置五平台接口提供，播放地址由脚本解析。")
+                        Text("导入现成的 .js 自定义源，搜索由内置六平台（含汽水）接口提供，播放地址由脚本解析。")
                             .font(LXFont.caption(12))
                             .foregroundStyle(LXPalette.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)

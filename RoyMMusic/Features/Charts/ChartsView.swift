@@ -74,21 +74,22 @@ struct ChartsView: View {
         isSelectionSettled ? store.entries : []
     }
 
-    /// Reloads when the selection changes, and also when online sources change
-    /// while an aggregate-backed slot is visible.
+    /// Reloads when the selection changes and when online sources change, so
+    /// aggregate slots and the Home snapshot can follow the new playability.
+    /// Official results are served from `ChartStore`'s cache on source changes.
     private var requestKey: String {
-        if currentBoard.usesAggregate {
-            return "\(source.rawValue)|\(category.rawValue)|\(registry.homeSourceSignature)"
-        }
-        return "\(source.rawValue)|\(category.rawValue)"
+        "\(source.rawValue)|\(category.rawValue)|\(registry.homeSourceSignature)"
     }
 
-    /// Official chart tracks resolve through the LX custom source for the same
-    /// platform. Without such a script the board is still useful to browse, but
-    /// the UI should say why playback may not work yet.
+    /// Official chart tracks resolve through an enabled LX adapter, an enabled
+    /// JSON source or a matching MusicFree plugin. JSON/MusicFree routes are
+    /// synthesized even when an LX adapter exists, so a script that fails at
+    /// musicUrl time can still fall back. Without any of them the board is
+    /// still useful to browse, but the UI should say why playback may not
+    /// work yet.
     private var platformPlaybackAvailable: Bool {
         guard let platform = source.platform else { return true }
-        return registry.lxSources?.qualities(for: platform).isEmpty == false
+        return registry.canPlayPlatform(platform)
     }
 
     // MARK: - Header
@@ -135,11 +136,14 @@ struct ChartsView: View {
                 )
                 : String(localized: "还没有可用的在线音源")
         }
-        if currentBoard.usesAggregate || store.isFallback {
+        if store.isFallback {
             return String(localized: "\(source.title) · 聚合回退")
         }
+        if currentBoard.usesAggregate {
+            return String(localized: "\(source.title) · 聚合结果")
+        }
         if !platformPlaybackAvailable {
-            return String(localized: "\(source.title) · 导入洛雪 JS 音源后即可播放")
+            return String(localized: "\(source.title) · 导入 JSON / 洛雪 JS / MusicFree 音源后即可播放")
         }
         return String(localized: "平台官方榜单 · 点击歌曲即可播放")
     }
@@ -345,7 +349,7 @@ struct ChartsView: View {
         }
         if !platformPlaybackAvailable {
             return String(
-                localized: "尚未导入支持该平台的洛雪 JS 音源 · 可查看榜单，导入后即可播放"
+                localized: "尚未导入可播放该平台的音源（JSON / 洛雪 JS / MusicFree） · 可查看榜单，导入后即可播放"
             )
         }
         return String(localized: "平台官方榜单 · 点击歌曲即可播放")
@@ -435,7 +439,7 @@ struct ChartsView: View {
         if source == .aggregate {
             if registry.onlineSourceCount == 0 {
                 return String(
-                    localized: "聚合榜只使用在线音源的真实搜索结果，不包含内置示例曲目。添加 JSON 音源或导入洛雪 JS 自定义源后即可生成。"
+                    localized: "聚合榜只使用在线音源的真实搜索结果，不包含内置示例曲目。添加 JSON 音源、导入洛雪 JS 自定义源或 MusicFree 插件后即可生成。"
                 )
             }
             return String(localized: "本次搜索没有找到歌曲，可以下拉刷新或稍后再试。")

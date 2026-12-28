@@ -716,6 +716,9 @@ struct NowPlayingView: View {
             }
             return source
         }
+        if player.errorMessage != nil {
+            return String(localized: "播放失败")
+        }
         return player.isLoading ? String(localized: "正在解析线路…") : "—"
     }
 
@@ -767,7 +770,7 @@ struct NowPlayingView: View {
 
         if player.errorMessage != nil {
             Button {
-                player.togglePlayPause()
+                player.retryCurrentTrack()
             } label: {
                 Label("重试播放", systemImage: "arrow.clockwise")
             }
@@ -923,13 +926,8 @@ struct NowPlayingView: View {
     @ViewBuilder
     private func chipsRow(_ track: Track) -> some View {
         HStack(spacing: 6) {
-            if player.errorMessage != nil {
-                CapsuleTag(
-                    text: "播放失败 · 点击播放键重试",
-                    icon: "exclamationmark.triangle.fill",
-                    tint: Color(hex: "#FF6B7A"),
-                    filled: true
-                )
+            if let errorMessage = player.errorMessage {
+                failureChips(track: track, errorMessage: errorMessage)
             } else if let source = player.activeSourceName {
                 let sourceOptions = player.sourceOptions(for: track)
                 let savedPreference = player.savedPreference(for: track)
@@ -952,25 +950,13 @@ struct NowPlayingView: View {
                             Divider()
                         }
                         ForEach(sourceOptions) { option in
-                            Button {
-                                player.switchCurrentSource(to: option.candidate)
-                                Haptic.selection()
-                            } label: {
-                                let label = sourceOptionLabel(option)
-                                if option.isSaved || (!hasSavedSource && option.isCurrent) {
-                                    Label(
-                                        label,
-                                        systemImage: "checkmark"
-                                    )
-                                } else {
-                                    Text(label)
-                                }
-                            }
+                            sourceOptionButton(option, hasSavedSource: hasSavedSource)
                         }
                     } label: {
                         sourceTag
                     }
                     .accessibilityLabel("音源 \(source)，点击切换")
+                    .accessibilityHint("轻点选择其他音源")
                 } else {
                     sourceTag
                 }
@@ -1065,6 +1051,118 @@ struct NowPlayingView: View {
         }
         .frame(height: 24)
         .lineLimit(1)
+    }
+
+    /// Failure state: keep the error visible and turn the tag into a menu that
+    /// can retry, switch back to automatic routing, or pick any candidate
+    /// source. Works even when resolution failed and `activeSourceName` is nil.
+    @ViewBuilder
+    private func failureChips(track: Track, errorMessage: String) -> some View {
+        let sourceOptions = player.sourceOptions(for: track)
+        let hasSavedSource = player.savedPreference(for: track)?.sourceID != nil
+        let primaryID = track.primaryCandidate?.id
+        if track.kind == .remote {
+            Menu {
+                Text(errorMessage)
+                    .font(.footnote)
+                    .lineLimit(3)
+                Divider()
+                Button {
+                    player.retryCurrentTrack()
+                    Haptic.selection()
+                } label: {
+                    Label("重试", systemImage: "arrow.clockwise")
+                }
+                Button {
+                    player.reloadCurrentTrackUsingAutomaticSource()
+                    Haptic.selection()
+                } label: {
+                    Label("自动选择音源", systemImage: "arrow.triangle.2.circlepath")
+                }
+                if !sourceOptions.isEmpty {
+                    Divider()
+                    ForEach(sourceOptions) { option in
+                        sourceOptionButton(
+                            option,
+                            hasSavedSource: hasSavedSource,
+                            isPrimary: option.id == primaryID,
+                            marksCurrent: true
+                        )
+                    }
+                }
+                Divider()
+                Button {
+                    app.selectedTab = .sources
+                    dismiss()
+                } label: {
+                    Label("管理音源", systemImage: "slider.horizontal.3")
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    CapsuleTag(
+                        text: sourceOptions.isEmpty
+                            ? "播放失败 · 重试"
+                            : "播放失败 · 切换音源",
+                        icon: "exclamationmark.triangle.fill",
+                        tint: Color(hex: "#FF6B7A"),
+                        filled: true
+                    )
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(Color.white.opacity(0.55))
+                }
+            }
+            .accessibilityLabel(
+                sourceOptions.isEmpty
+                    ? String(localized: "播放失败，重试")
+                    : String(localized: "播放失败，切换音源")
+            )
+            .accessibilityHint(String(localized: "轻点重试或选择其他音源"))
+        } else {
+            Button {
+                player.retryCurrentTrack()
+                Haptic.selection()
+            } label: {
+                CapsuleTag(
+                    text: "播放失败 · 重试",
+                    icon: "exclamationmark.triangle.fill",
+                    tint: Color(hex: "#FF6B7A"),
+                    filled: true
+                )
+            }
+            .buttonStyle(PressableButtonStyle())
+            .accessibilityLabel(String(localized: "播放失败，重试"))
+        }
+    }
+
+    /// One candidate row for the source menus. Unavailable candidates are
+    /// disabled and marked so the user can tell why they cannot be chosen.
+    @ViewBuilder
+    private func sourceOptionButton(
+        _ option: PlaybackSourceOption,
+        hasSavedSource: Bool,
+        isPrimary: Bool = false,
+        marksCurrent: Bool = false
+    ) -> some View {
+        let isUnavailable = !player.isSourceAvailable(option.candidate)
+        Button {
+            if isPrimary {
+                player.retryCurrentTrack()
+            } else {
+                player.switchCurrentSource(to: option.candidate)
+            }
+            Haptic.selection()
+        } label: {
+            let label = isUnavailable
+                ? "\(sourceOptionLabel(option)) · \(String(localized: "不可用"))"
+                : sourceOptionLabel(option)
+            if option.isSaved || option.isCurrent && (!hasSavedSource || marksCurrent) {
+                Label(label, systemImage: "checkmark")
+            } else {
+                Text(label)
+            }
+        }
+        .disabled(isUnavailable)
     }
 
     private func availableQualities(for track: Track) -> [AudioQuality] {

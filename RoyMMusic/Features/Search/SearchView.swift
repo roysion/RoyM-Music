@@ -347,7 +347,7 @@ struct SearchView: View {
                         .foregroundStyle(LXPalette.textPrimary)
                     Text(
                         online == 0
-                            ? String(localized: "添加 JSON 音源或导入洛雪 JS 音源后即可搜索完整曲库")
+                            ? String(localized: "添加 JSON 音源、导入洛雪 JS 音源或 MusicFree 插件后即可搜索完整曲库")
                             : routeSummary
                     )
                         .font(LXFont.caption(11))
@@ -854,7 +854,7 @@ struct SearchView: View {
                 icon: "antenna.radiowaves.left.and.right",
                 title: "还没有可用音源",
                 message: String(
-                    localized: "「\(query.lxTrimmed)」没有结果。添加 JSON 音源，或导入洛雪 JS 自定义源后，可以搜索更完整的曲库。"
+                    localized: "「\(query.lxTrimmed)」没有结果。添加 JSON 音源、导入洛雪 JS 自定义源或 MusicFree 插件后，可以搜索更完整的曲库。"
                 ),
                 actionTitle: "去添加音源",
                 action: { app.selectedTab = .sources }
@@ -864,7 +864,7 @@ struct SearchView: View {
                 icon: "music.note.list",
                 title: "示例音源中没有结果",
                 message: String(
-                    localized: "「\(query.lxTrimmed)」在内置示例音源中没有结果。添加 JSON 音源或导入洛雪 JS 自定义源后，可以搜索更完整的曲库。"
+                    localized: "「\(query.lxTrimmed)」在内置示例音源中没有结果。添加 JSON 音源、导入洛雪 JS 自定义源或 MusicFree 插件后，可以搜索更完整的曲库。"
                 ),
                 actionTitle: "去添加音源",
                 action: { app.selectedTab = .sources }
@@ -962,7 +962,7 @@ struct SearchView: View {
             didSearch = true
             isFailuresExpanded = false
 
-            let outcome = await search.search(query: trimmed)
+            let outcome = await search.search(query: trimmed, limitPerSource: settings.settings.searchLimit)
 
             guard !Task.isCancelled, searchToken == token, query.lxTrimmed == trimmed else { return }
             results = outcome.tracks

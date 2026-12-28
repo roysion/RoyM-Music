@@ -62,7 +62,7 @@ final class MusicFreeSourceManager: ObservableObject {
     /// available MusicFree sources changes.
     var sourceSignature: String {
         items.filter { $0.record.enabled && $0.state == .ready }
-            .map { $0.record.metadata.platform }
+            .map { "\($0.id.uuidString):\($0.record.metadata.platform)" }
             .joined(separator: ",")
     }
 

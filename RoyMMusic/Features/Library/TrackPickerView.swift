@@ -253,7 +253,7 @@ struct TrackPickerView: View {
             results = []
             failureCount = 0
 
-            let outcome = await search.search(query: trimmed)
+            let outcome = await search.search(query: trimmed, limitPerSource: settings.settings.searchLimit)
 
             guard !Task.isCancelled, searchToken == token, query.lxTrimmed == trimmed else { return }
             results = outcome.tracks

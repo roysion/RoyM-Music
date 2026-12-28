@@ -127,9 +127,27 @@ enum SourceRequestBuilder {
         variables: [String: String],
         escaping: (String) -> String
     ) -> String {
-        var result = template
-        for key in variables.keys.sorted(by: { $0.count > $1.count }) {
-            result = result.replacingOccurrences(of: "{\(key)}", with: escaping(variables[key] ?? ""))
+        // Single pass: values that themselves contain "{id}" must not be
+        // substituted again by a later key.
+        let pattern = "\\{([^{}]+)\\}"
+        guard let regex = try? NSRegularExpression(pattern: pattern) else {
+            return template
+        }
+        let ns = template as NSString
+        let matches = regex.matches(in: template, range: NSRange(location: 0, length: ns.length))
+        guard !matches.isEmpty else { return template }
+        var result = ""
+        var cursor = 0
+        for match in matches {
+            if match.range.location > cursor {
+                result += ns.substring(with: NSRange(location: cursor, length: match.range.location - cursor))
+            }
+            let key = ns.substring(with: match.range(at: 1))
+            result += escaping(variables[key] ?? "")
+            cursor = match.range.location + match.range.length
+        }
+        if cursor < ns.length {
+            result += ns.substring(with: NSRange(location: cursor, length: ns.length - cursor))
         }
         return result
     }

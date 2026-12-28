@@ -124,8 +124,29 @@ final class PlaybackPreferenceStore: ObservableObject {
               let pref = preference(for: track.identityKey),
               let candidate = matchingCandidate(for: track, preference: pref),
               candidate.id != track.primaryCandidate?.id else { return track }
-        var updated = Track.from(candidate: candidate)
+        // Promote the saved candidate in place so the song's identity
+        // (title/artist/album/id) and queue position stay stable even when the
+        // candidate came from a fuzzy source search.
+        var updated = track
+        updated.id = "remote::\(candidate.sourceID)::\(candidate.remoteID)"
+        updated.sourceID = candidate.sourceID
+        updated.remoteID = candidate.remoteID
+        updated.qualities = Array(Set(track.qualities).union(candidate.qualities)).sorted(by: >)
+        updated.lx = candidate.lx
+        updated.musicFree = candidate.musicFree
         updated.alternates = track.allCandidates.filter { $0.id != candidate.id }
+        if updated.album.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           !candidate.album.isEmpty {
+            updated.album = candidate.album
+        }
+        if (updated.coverURL ?? "").isEmpty,
+           let cover = candidate.coverURL,
+           !cover.isEmpty {
+            updated.coverURL = cover
+        }
+        if updated.duration == nil {
+            updated.duration = candidate.duration
+        }
         return updated
     }
 

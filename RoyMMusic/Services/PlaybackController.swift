@@ -186,6 +186,9 @@ final class PlaybackController: ObservableObject {
     private var originalQueue: [Track] = []
     private var loadTask: Task<Void, Never>?
     private var loadToken = UUID()
+    /// Fails a stuck AVPlayerItem load so the user never stays on
+    /// "正在解析播放地址…" forever; auto source fallback then runs.
+    private var loadingWatchdogTask: Task<Void, Never>?
     private var timeObservers: [Any] = []
     private var itemCancellables: Set<AnyCancellable> = []
     private var playerCancellables: Set<AnyCancellable> = []
@@ -243,6 +246,13 @@ final class PlaybackController: ObservableObject {
     )
     private let preferences = PlaybackPreferenceStore()
     private let registry: SourceRegistry?
+    /// Candidate IDs already attempted for the current track during the active
+    /// load. AVPlayer-level failures use this to advance to another source
+    /// without retrying a source that already failed; fresh loads reset it.
+    private var triedSourceCandidateIDs: Set<String> = []
+    /// Number of automatic source fallbacks started for the current track load.
+    private var automaticSourceFallbacks = 0
+    private let maximumAutomaticSourceFallbacks = 4
     private var pendingResumePosition: TimeInterval?
     private var lastPlaybackStateSave = Date.distantPast
     private let playbackStateSaveInterval: TimeInterval = 5
@@ -750,8 +760,10 @@ final class PlaybackController: ObservableObject {
             candidate: candidate,
             sourceName: displayName(for: candidate, track: track)
         )
-        var updated = Track.from(candidate: candidate)
-        updated.alternates = candidates.filter { $0.id != candidate.id }
+        // Keep the song identity (title/artist/album) and queue position even
+        // when the chosen candidate comes from a different source or a
+        // synthesized chart-track search result.
+        let updated = promotedTrack(track, candidate: candidate)
         if let index = currentIndex, queue.indices.contains(index) {
             queue[index] = updated
         }
@@ -793,6 +805,16 @@ final class PlaybackController: ObservableObject {
         let preference = preferences.preference(for: track.identityKey)
         let stats = preferences.stats(for: track.identityKey)
         let primaryID = track.primaryCandidate?.id
+        // "Current" means the source that actually produced the active stream
+        // when one is playing (automatic routing may pick a non-primary
+        // candidate), otherwise the track's primary candidate.
+        let activeName = activeSourceName
+        let activeIDs = activeName.map { name in
+            track.allCandidates
+                .filter { displayName(for: $0, track: track) == name }
+                .map(\.id)
+        } ?? []
+        let currentID = activeIDs.first ?? primaryID
         return track.allCandidates.map { candidate in
             let name = displayName(for: candidate, track: track)
             var qualities = candidate.qualities
@@ -812,7 +834,7 @@ final class PlaybackController: ObservableObject {
                 sourceID: candidate.sourceID,
                 sourceName: name,
                 qualities: qualities.sorted(by: >),
-                isCurrent: candidate.id == primaryID,
+                isCurrent: candidate.id == currentID,
                 isSaved: isSaved,
                 recentLatencyMs: latency
             )
@@ -868,6 +890,33 @@ final class PlaybackController: ObservableObject {
         clearQualityPreference(for: track)
         invalidatePrefetchCache()
         loadAndPlay(track, preferredQuality: settings.settings.preferredQuality)
+    }
+
+    /// Re-resolves and reloads the current song after a failure. The current
+    /// primary source is tried first and the saved source/quality choices are
+    /// kept, so the same route is tried again without forgetting the user's
+    /// preference.
+    func retryCurrentTrack() {
+        guard let track = currentTrack else { return }
+        if let primary = track.primaryCandidate {
+            loadAndPlay(track, forcingCandidate: primary)
+        } else {
+            loadAndPlay(track)
+        }
+    }
+
+    /// Whether a candidate's source is currently enabled and able to resolve.
+    /// The Now Playing source menu uses this to disable unavailable choices.
+    func isSourceAvailable(_ candidate: TrackCandidate) -> Bool {
+        guard let registry else { return true }
+        if let payload = candidate.lx {
+            return registry.lxSources?.qualities(for: payload.platform).isEmpty == false
+        }
+        if let payload = candidate.musicFree {
+            return registry.musicFreeSources?.isAvailable(scriptID: payload.scriptID) ?? false
+        }
+        return registry.source(withID: candidate.sourceID) != nil
+            && registry.isEnabled(candidate.sourceID)
     }
 
     /// Clears every per-song source/quality preference. Called by reset-all-data
@@ -956,6 +1005,8 @@ final class PlaybackController: ObservableObject {
         invalidatePrefetchCache()
         loadTask?.cancel()
         loadTask = nil
+        loadingWatchdogTask?.cancel()
+        loadingWatchdogTask = nil
         loadToken = UUID()
         cancelSleepTimer()
         cancelCrossfade(restoreVolume: true)
@@ -984,6 +1035,8 @@ final class PlaybackController: ObservableObject {
         artworkImage = nil
         errorMessage = nil
         pendingResumePosition = nil
+        triedSourceCandidateIDs = []
+        automaticSourceFallbacks = 0
         isRestoredSession = false
         clearPersistedPlaybackState()
         updateNowPlayingInfo()
@@ -1153,11 +1206,28 @@ final class PlaybackController: ObservableObject {
         _ track: Track,
         allowingAudioProcessing: Bool = true,
         preferredQuality: AudioQuality? = nil,
-        resumeAtOverride: TimeInterval? = nil
+        resumeAtOverride: TimeInterval? = nil,
+        forcingCandidate: TrackCandidate? = nil,
+        preservingSourceState: Bool = false
     ) {
+        // A fresh load starts a new source-fallback history. Automatic fallbacks
+        // and the audio-mix retry keep the current history instead.
+        if !preservingSourceState {
+            triedSourceCandidateIDs = []
+            automaticSourceFallbacks = 0
+        }
         // A saved source choice is promoted before resolving/prefetching. The
         // queue entry is updated too so badges and persistence stay consistent.
-        let targetTrack = preferences.applyingSourcePreference(to: track)
+        // Automatic source fallbacks force the next candidate without clearing
+        // (or being overridden by) the user's saved choice.
+        let targetTrack: Track
+        if let forcingCandidate {
+            targetTrack = promotedTrack(track, candidate: forcingCandidate)
+        } else if preservingSourceState {
+            targetTrack = track
+        } else {
+            targetTrack = preferences.applyingSourcePreference(to: track)
+        }
         if targetTrack.id != track.id {
             replaceQueueTrack(with: targetTrack)
         }
@@ -1170,6 +1240,8 @@ final class PlaybackController: ObservableObject {
             cancelSleepTimer()
         }
         loadTask?.cancel()
+        loadingWatchdogTask?.cancel()
+        loadingWatchdogTask = nil
         let token = UUID()
         loadToken = token
         currentLoadAllowsAudioProcessing = allowingAudioProcessing
@@ -1225,7 +1297,8 @@ final class PlaybackController: ObservableObject {
                 } else {
                     resolved = try await self.resolvePlaybackWithPreferences(
                         track: targetTrack,
-                        preferredQuality: preferredQuality
+                        preferredQuality: preferredQuality,
+                        forcingCandidate: forcingCandidate
                     )
                     try Task.checkCancellation()
                     guard self.loadToken == token else { return }
@@ -1236,8 +1309,13 @@ final class PlaybackController: ObservableObject {
                 }
                 try Task.checkCancellation()
                 guard self.loadToken == token else { return }
+                // The resolver caches every candidate it considered (including
+                // synthesized JSON/MusicFree routes for chart tracks). Merge
+                // them into the displayed track so the source menu can offer
+                // them, then pass the enriched track to the player.
+                let playableTrack = self.mergeCachedCandidates(into: targetTrack)
                 self.beginPlayback(
-                    track: targetTrack,
+                    track: playableTrack,
                     resolved: resolved,
                     item: prepared.item,
                     dspContext: prepared.context,
@@ -1256,6 +1334,9 @@ final class PlaybackController: ObservableObject {
                 self.isLoading = false
                 self.isPlaying = false
                 self.isBuffering = false
+                // Keep the cached candidates available in the failure menu even
+                // when this load never resolved successfully.
+                self.mergeCachedCandidates(into: targetTrack)
                 self.errorMessage = error.localizedDescription
                 self.updateNowPlayingInfo()
                 self.persistPlaybackState()
@@ -1338,11 +1419,34 @@ final class PlaybackController: ObservableObject {
             pendingResumePosition = nil
             player.play()
         }
+        if item.status == .readyToPlay {
+            // The status publisher may have fired before the item became the
+            // current item (the guard in handleItemStatus ignores it). Replay
+            // it after setup so isLoading never stays true for an already-ready
+            // item and the resume position is applied correctly.
+            handleItemStatus(.readyToPlay, item: item)
+        }
         library.recordPlayed(track)
         loadArtwork(for: track)
         updateNowPlayingInfo()
         persistPlaybackState()
         prefetchUpcomingTracks()
+
+        // A validated URL can still leave AVPlayer stuck in `.unknown`
+        // (slow CDN, expired token). Without this the UI stays on
+        // "正在解析播放地址…" forever and retry is disabled. Give the item
+        // 20 seconds, then surface the failure so auto source fallback can run.
+        loadingWatchdogTask?.cancel()
+        loadingWatchdogTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 20_000_000_000)
+            guard !Task.isCancelled, let self else { return }
+            guard self.isLoading,
+                  self.player.currentItem === item,
+                  item.status != .readyToPlay else { return }
+            self.handlePlaybackFailure(
+                String(localized: "音频加载超时，请重试。")
+            )
+        }
     }
 
     private func observe(item: AVPlayerItem) {
@@ -1384,6 +1488,8 @@ final class PlaybackController: ObservableObject {
                 clock.duration = loadedDuration
             }
             isLoading = false
+            loadingWatchdogTask?.cancel()
+            loadingWatchdogTask = nil
             applyPendingResumeIfNeeded()
             updateNowPlayingInfo()
             prepareNextTrackForCrossfadeIfNeeded()
@@ -1421,6 +1527,8 @@ final class PlaybackController: ObservableObject {
     }
 
     private func handlePlaybackFailure(_ message: String) {
+        loadingWatchdogTask?.cancel()
+        loadingWatchdogTask = nil
         cancelCrossfade(restoreVolume: true)
         if sleepTimerMode == .endOfTrack {
             cancelSleepTimer()
@@ -1428,11 +1536,79 @@ final class PlaybackController: ObservableObject {
         isLoading = false
         isPlaying = false
         isBuffering = false
-        errorMessage = message
         currentDSPContext = nil
         player.volume = 1
         player.replaceCurrentItem(with: nil)
+
+        // A source can resolve a valid URL and still fail inside AVPlayer
+        // (expired stream, unsupported codec, ...). Try the next candidate
+        // before surfacing an error; only the final failure is shown.
+        markFailedSourceCandidate()
+        if attemptAutomaticSourceFallback() {
+            return
+        }
+        errorMessage = message
         updateNowPlayingInfo()
+    }
+
+    /// Records the candidate that AVPlayer just rejected so automatic fallback
+    /// never retries the same source. `ResolvedPlayback` only carries the
+    /// source display name, so every candidate sharing that name is treated as
+    /// attempted; the primary candidate is the fallback when nothing matches.
+    private func markFailedSourceCandidate() {
+        guard let track = currentTrack else { return }
+        if let name = activeSourceName, !name.isEmpty {
+            let matching = track.allCandidates.filter {
+                displayName(for: $0, track: track) == name
+            }
+            if !matching.isEmpty {
+                triedSourceCandidateIDs.formUnion(matching.map(\.id))
+                return
+            }
+        }
+        if let primary = track.primaryCandidate {
+            triedSourceCandidateIDs.insert(primary.id)
+        }
+    }
+
+    /// Moves to the next untried, currently available candidate after an
+    /// AVPlayer-level failure. The user's saved source preference is left
+    /// untouched, and the retry count is capped to avoid an endless loop.
+    @discardableResult
+    private func attemptAutomaticSourceFallback() -> Bool {
+        guard let track = currentTrack, track.kind == .remote else { return false }
+        guard automaticSourceFallbacks < maximumAutomaticSourceFallbacks else { return false }
+        // Pick up any candidate the registry cached after the last enrichment
+        // (for example a newly enabled source) before choosing the next route.
+        let enrichedTrack = mergeCachedCandidates(into: track)
+        let candidates = orderedPlaybackCandidates(for: enrichedTrack)
+        guard let next = candidates.first(where: {
+            !triedSourceCandidateIDs.contains($0.id) && isSourceAvailable($0)
+        }) else { return false }
+        automaticSourceFallbacks += 1
+        loadAndPlay(
+            enrichedTrack,
+            forcingCandidate: next,
+            preservingSourceState: true
+        )
+        return true
+    }
+
+    /// Cached playback candidates (including synthesized JSON/MusicFree routes)
+    /// followed by any candidate the track already carries, in registry order.
+    /// Cache-only: never performs network work.
+    private func orderedPlaybackCandidates(for track: Track) -> [TrackCandidate] {
+        var ordered: [TrackCandidate] = []
+        var seen: Set<String> = []
+        if let cached = registry?.cachedPlaybackCandidates(for: track) {
+            for candidate in cached where seen.insert(candidate.id).inserted {
+                ordered.append(candidate)
+            }
+        }
+        for candidate in track.allCandidates where seen.insert(candidate.id).inserted {
+            ordered.append(candidate)
+        }
+        return ordered
     }
 
     /// One-shot safety net for sources where attaching an audio tap makes the
@@ -1446,7 +1622,10 @@ final class PlaybackController: ObservableObject {
         loadAndPlay(
             track,
             allowingAudioProcessing: false,
-            resumeAtOverride: resumeAt
+            resumeAtOverride: resumeAt,
+            // Keep the current primary source and the tried-candidate history;
+            // this is a plain-playback retry, not a fresh source selection.
+            preservingSourceState: true
         )
     }
 
@@ -1945,12 +2124,14 @@ final class PlaybackController: ObservableObject {
         }
     }
 
-    /// Resolves with the per-song quality/source policy applied. A saved
-    /// source is tried first as a constrained candidate, then the normal
-    /// multi-source fallback runs if that source is unavailable.
+    /// Resolves with the per-song quality/source policy applied. A forced
+    /// candidate (automatic source fallback) is tried first, otherwise a saved
+    /// source is tried first as a constrained candidate; in both cases the
+    /// normal multi-source fallback runs if that source is unavailable.
     private func resolvePlaybackWithPreferences(
         track: Track,
-        preferredQuality: AudioQuality?
+        preferredQuality: AudioQuality?,
+        forcingCandidate: TrackCandidate? = nil
     ) async throws -> ResolvedPlayback {
         let identityKey = track.identityKey
         let quality = preferredQuality
@@ -1959,13 +2140,27 @@ final class PlaybackController: ObservableObject {
         let startedAt = Date()
         let resolved: ResolvedPlayback
 
-        if track.kind == .remote,
+        if let forcingCandidate {
+            var forced = Track.from(candidate: forcingCandidate)
+            forced.alternates = []
+            do {
+                resolved = try await resolver.resolve(track: forced, preferredQuality: quality, allowSynthesis: false)
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                if Task.isCancelled { throw CancellationError() }
+                // The forced source cannot resolve right now: fall back to the
+                // normal multi-source routing so a transient failure is not
+                // fatal.
+                resolved = try await resolver.resolve(track: track, preferredQuality: quality)
+            }
+        } else if track.kind == .remote,
            let preference = preferences.preference(for: identityKey),
            let candidate = preferences.matchingCandidate(for: track, preference: preference) {
             var forced = Track.from(candidate: candidate)
             forced.alternates = []
             do {
-                resolved = try await resolver.resolve(track: forced, preferredQuality: quality)
+                resolved = try await resolver.resolve(track: forced, preferredQuality: quality, allowSynthesis: false)
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
@@ -2017,6 +2212,59 @@ final class PlaybackController: ObservableObject {
         if let index = originalQueue.firstIndex(where: { $0.identityKey == track.identityKey }) {
             originalQueue[index] = track
         }
+    }
+
+    /// Merges the registry's cached playback candidates (synthesized JSON or
+    /// MusicFree routes plus whatever the last resolution observed) into the
+    /// track's alternates. Cache-only: this never performs network work. The
+    /// primary candidate is never replaced and duplicates are skipped by id.
+    /// The current track and its queue entries are updated so the source menu
+    /// and persistence observe the enriched list.
+    @discardableResult
+    private func mergeCachedCandidates(into track: Track) -> Track {
+        guard track.kind == .remote, let registry else { return track }
+        let cached = registry.cachedPlaybackCandidates(for: track)
+        guard !cached.isEmpty else { return track }
+        var updated = track
+        // `Track.merge` only fills in primary metadata and appends unseen
+        // alternates, so the primary source identity is never replaced.
+        for candidate in cached {
+            updated.merge(candidate: candidate)
+        }
+        guard updated != track else { return track }
+        if currentTrack?.identityKey == updated.identityKey {
+            currentTrack = updated
+        }
+        replaceQueueTrack(with: updated)
+        return updated
+    }
+
+    /// Returns `track` with `candidate` promoted to its primary source while
+    /// keeping the song identity (title/artist/album) and every candidate as an
+    /// alternate. Automatic source fallback uses this so the queue entry, the
+    /// current-track identity and the saved per-song policy stay aligned.
+    private func promotedTrack(_ track: Track, candidate: TrackCandidate) -> Track {
+        var updated = track
+        updated.id = "remote::\(candidate.sourceID)::\(candidate.remoteID)"
+        updated.sourceID = candidate.sourceID
+        updated.remoteID = candidate.remoteID
+        updated.qualities = Array(Set(track.qualities).union(candidate.qualities)).sorted(by: >)
+        updated.lx = candidate.lx
+        updated.musicFree = candidate.musicFree
+        updated.alternates = track.allCandidates.filter { $0.id != candidate.id }
+        if updated.album.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           !candidate.album.isEmpty {
+            updated.album = candidate.album
+        }
+        if (updated.coverURL ?? "").isEmpty,
+           let cover = candidate.coverURL,
+           !cover.isEmpty {
+            updated.coverURL = cover
+        }
+        if updated.duration == nil {
+            updated.duration = candidate.duration
+        }
+        return updated
     }
 
     /// Resolves and loads the next queue item into `standbyPlayer`, so the
@@ -2253,6 +2501,13 @@ final class PlaybackController: ObservableObject {
 
         currentIndex = nextIndex
         currentTrack = incoming.track
+        // A crossfade advances to a different song, so its source-fallback
+        // history starts fresh.
+        triedSourceCandidateIDs = []
+        automaticSourceFallbacks = 0
+        // The crossfade preload resolved through the same registry cache, so
+        // enrich the now-current track before the source menu renders it.
+        let playableTrack = mergeCachedCandidates(into: incoming.track)
         isRestoredSession = false
         activeSourceName = incoming.resolved.sourceName
         activeQuality = incoming.resolved.quality
@@ -2270,7 +2525,7 @@ final class PlaybackController: ObservableObject {
         if loadedDuration.isFinite, loadedDuration > 0 {
             clock.duration = loadedDuration
         } else {
-            clock.duration = incoming.track.duration ?? 0
+            clock.duration = playableTrack.duration ?? 0
         }
         let incomingTime = player.currentTime().seconds
         if incomingTime.isFinite, incomingTime >= 0 {
@@ -2285,8 +2540,8 @@ final class PlaybackController: ObservableObject {
 
         loadToken = UUID()
         loadTask = nil
-        library.recordPlayed(incoming.track)
-        loadArtwork(for: incoming.track)
+        library.recordPlayed(playableTrack)
+        loadArtwork(for: playableTrack)
         updateNowPlayingInfo()
         persistPlaybackState()
         prefetchUpcomingTracks()

@@ -22,7 +22,7 @@ struct LXSourcesView: View {
                         EmptyStateView(
                             icon: "curlybraces",
                             title: "还没有 JS 音源",
-                            message: "导入兼容洛雪协议的 .js 自定义源，应用会用内置的五平台搜索提供歌曲，再由脚本解析播放地址。支持一次选择多个文件批量导入。",
+                            message: "导入兼容洛雪协议的 .js 自定义源，应用会用内置的六平台（含汽水）搜索提供歌曲，再由脚本解析播放地址。支持一次选择多个文件批量导入。",
                             actionTitle: "导入 JS 音源",
                             action: { showImport = true }
                         )
@@ -239,7 +239,7 @@ struct LXSourcesView: View {
                     Text("用现成的洛雪脚本扩展曲库")
                         .font(LXFont.body(16, weight: .semibold))
                         .foregroundStyle(LXPalette.textPrimary)
-                    Text("脚本只负责把歌曲转换成播放地址；歌曲搜索由应用内置的酷我、酷狗、QQ音乐、网易云音乐和咪咕音乐接口完成。")
+                    Text("脚本只负责把歌曲转换成播放地址；歌曲搜索由应用内置的酷我、酷狗、QQ音乐、网易云音乐、咪咕音乐和汽水音乐接口完成。")
                         .font(LXFont.caption(12))
                         .foregroundStyle(LXPalette.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)

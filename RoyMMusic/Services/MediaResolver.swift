@@ -27,7 +27,11 @@ final class MediaResolver {
         self.demo = demo
     }
 
-    func resolve(track: Track, preferredQuality: AudioQuality) async throws -> ResolvedPlayback {
+    func resolve(
+        track: Track,
+        preferredQuality: AudioQuality,
+        allowSynthesis: Bool = true
+    ) async throws -> ResolvedPlayback {
         switch track.kind {
         case .demo:
             guard let url = demo.audioURL(for: track) else {
@@ -73,7 +77,11 @@ final class MediaResolver {
                     )
                 }
             }
-            return try await registry.resolveRemote(track: track, preferredQuality: preferredQuality)
+            return try await registry.resolveRemote(
+                track: track,
+                preferredQuality: preferredQuality,
+                allowSynthesis: allowSynthesis
+            )
         }
     }
 }

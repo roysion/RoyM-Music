@@ -611,7 +611,7 @@ struct HomeView: View {
                 return String(localized: "正在准备示例内容，下拉或稍后刷新即可。")
             }
             return String(
-                localized: "添加 JSON 音源或导入洛雪 JS 音源后，首页会自动更新今日精选和为你推荐。"
+                localized: "添加 JSON 音源、导入洛雪 JS 音源或 MusicFree 插件后，首页会自动更新今日精选和为你推荐。"
             )
         }
         return String(

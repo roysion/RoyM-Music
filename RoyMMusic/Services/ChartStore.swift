@@ -6,7 +6,7 @@ import os
 ///
 /// The aggregated chart is not hard-coded: it runs several real searches through
 /// `SourceRegistry.searchAll(query:limitPerSource:includeDemo:false)` (enabled
-/// JSON sources + enabled LX platform adapters), merges identical songs by
+/// JSON sources + enabled LX platform adapters + MusicFree plugins), merges identical songs by
 /// `Track.identityKey`, and ranks them by:
 ///
 /// 1. how many seed searches contained the song,
@@ -88,11 +88,24 @@ final class ChartStore: ObservableObject {
 
         if !force {
             let key = usesAggregate ? aggregateKey : officialKey
-            if let cached = cachedResult(for: key) {
+            if let cached = cachedResult(for: key),
+               !(usesAggregate && cached.entries.isEmpty) {
                 guard activeToken == token else { return }
                 loadedSource = source
                 loadedCategory = category
                 isLoading = false
+                // A source change can make a cached official board playable
+                // without refetching it. Refresh the Home snapshot in that
+                // case so the shelf follows the new playability.
+                if !usesAggregate, category == .hot,
+                   canPlayOfficialChart(source: source, registry: registry),
+                   !hasCurrentSnapshot(
+                       signature: signature,
+                       dayKey: dayKey,
+                       sourceRaw: source.rawValue
+                   ) {
+                    recordSnapshot(cached, signature: signature, dayKey: dayKey)
+                }
                 if usesAggregate && source != .aggregate {
                     apply(repackageAggregate(cached, source: source, board: board, reason: nil))
                 } else {
@@ -150,9 +163,11 @@ final class ChartStore: ObservableObject {
             )
             guard !Task.isCancelled, activeToken == token else { return }
             cache[officialKey] = CachedResult(result: result, storedAt: Date())
-            // Only let official rows reach the home shelf when the matching LX
-            // platform source can actually resolve them. Otherwise the chart
-            // page can still browse the board, but Home stays playable.
+            // Only let official rows reach the home shelf when an enabled
+            // source can actually resolve the platform (LX adapter, JSON
+            // source or a matching MusicFree plugin). JSON/MusicFree routes
+            // are synthesized even when an LX adapter exists. Otherwise the
+            // chart page can still browse the board, but Home stays playable.
             if category == .hot, canPlayOfficialChart(source: source, registry: registry) {
                 recordSnapshot(result, signature: signature, dayKey: dayKey)
             }
@@ -264,6 +279,22 @@ final class ChartStore: ObservableObject {
         }
     }
 
+    /// True when the persisted hot snapshot already belongs to this source,
+    /// signature and day, so a cache hit does not need to rewrite it.
+    private func hasCurrentSnapshot(
+        signature: String,
+        dayKey: String,
+        sourceRaw: String
+    ) -> Bool {
+        loadSnapshotRecordsIfNeeded()
+        guard let snapshot = snapshotRecords[ChartCategory.hot.rawValue] else {
+            return false
+        }
+        return snapshot.signature == signature
+            && snapshot.dayKey == dayKey
+            && snapshot.sourceRaw == sourceRaw
+    }
+
     private func recordSnapshot(
         _ result: ChartResult,
         signature: String,
@@ -361,7 +392,13 @@ final class ChartStore: ObservableObject {
             result = await task.value
             aggregateTasks.removeValue(forKey: key)
         }
-        cache[key] = CachedResult(result: result, storedAt: Date())
+        // An all-failed aggregate (empty entries) must not poison the cache
+        // for ten minutes; the next open / pull-to-refresh should retry.
+        if !result.entries.isEmpty {
+            cache[key] = CachedResult(result: result, storedAt: Date())
+        } else {
+            cache.removeValue(forKey: key)
+        }
         recordSnapshot(result, signature: signature, dayKey: dayKey)
         return result
     }
@@ -395,7 +432,9 @@ final class ChartStore: ObservableObject {
             entries: base.entries,
             chartTitle: board.category.title,
             note: parts.isEmpty ? nil : parts.joined(separator: " "),
-            isFallback: source != .aggregate,
+            // A board that simply has no official endpoint is not a
+            // fallback due to failure; only an actual error reason is.
+            isFallback: (reason?.isEmpty == false),
             updatedAt: base.updatedAt
         )
     }
@@ -527,7 +566,7 @@ final class ChartStore: ObservableObject {
         if rankedEntries.isEmpty {
             if registry.onlineSourceCount == 0 {
                 noteParts.append(
-                    String(localized: "还没有可用的在线音源。添加 JSON 音源或导入洛雪 JS 自定义源后即可生成聚合榜。")
+                    String(localized: "还没有可用的在线音源。添加 JSON 音源、导入洛雪 JS 自定义源或 MusicFree 插件后即可生成聚合榜。")
                 )
             } else {
                 noteParts.append(
@@ -559,7 +598,7 @@ final class ChartStore: ObservableObject {
         registry: SourceRegistry
     ) -> Bool {
         guard let platform = source.platform else { return false }
-        return registry.lxSources?.qualities(for: platform).isEmpty == false
+        return registry.canPlayPlatform(platform)
     }
 
     // MARK: - Deterministic daily ordering helpers

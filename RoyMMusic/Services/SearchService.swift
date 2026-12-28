@@ -23,8 +23,11 @@ final class SearchService: ObservableObject {
         }
     }
 
-    func search(query: String) async -> SearchOutcome {
-        await registry.searchAll(query: query, limitPerSource: 20)
+    func search(query: String, limitPerSource: Int = 20) async -> SearchOutcome {
+        await registry.searchAll(
+            query: query,
+            limitPerSource: max(1, min(100, limitPerSource))
+        )
     }
 
     func remember(_ query: String) {
