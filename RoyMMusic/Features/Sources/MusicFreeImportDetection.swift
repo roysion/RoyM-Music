@@ -49,14 +49,39 @@ enum MusicFreeContentDetector {
     }
 
     private static func isSubscriptionRoot(_ root: Any) -> Bool {
-        if root is [Any] { return true }
+        if let array = root as? [Any] {
+            return looksLikePluginEntries(array)
+        }
         guard let dictionary = root as? [String: Any] else { return false }
 
-        if dictionary["plugins"] is [Any] { return true }
-        if let nested = dictionary["data"] as? [String: Any] {
-            return nested["plugins"] is [Any] || nested["data"] is [Any]
+        if let plugins = dictionary["plugins"] as? [Any] {
+            return looksLikePluginEntries(plugins)
         }
-        return dictionary["data"] is [Any]
+        if let nested = dictionary["data"] as? [String: Any] {
+            if let plugins = nested["plugins"] as? [Any] {
+                return looksLikePluginEntries(plugins)
+            }
+            if let entries = nested["data"] as? [Any] {
+                return looksLikePluginEntries(entries)
+            }
+            return false
+        }
+        if let entries = dictionary["data"] as? [Any] {
+            return looksLikePluginEntries(entries)
+        }
+        return false
+    }
+
+    /// A bare JSON array (or `data` array) is only treated as a MusicFree
+    /// subscription when its entries look like plugin entries. Arbitrary
+    /// arrays pasted into the JSON-source flow keep their normal error path.
+    private static func looksLikePluginEntries(_ array: [Any]) -> Bool {
+        guard !array.isEmpty else { return false }
+        return array.allSatisfy { item in
+            guard let dictionary = item as? [String: Any] else { return false }
+            if dictionary["url"] is String { return true }
+            return dictionary["name"] is String && dictionary["version"] is String
+        }
     }
 
     private static func isPluginScript(_ text: String) -> Bool {

@@ -1921,7 +1921,7 @@ final class SourceRegistry: ObservableObject {
         for candidateMirror in mirrors {
             if Task.isCancelled { throw CancellationError() }
             do {
-                let request = try SourceRequestBuilder.makeRequest(
+                var request = try SourceRequestBuilder.makeRequest(
                     source: source,
                     mirror: candidateMirror,
                     endpoint: endpoint,
@@ -1929,6 +1929,9 @@ final class SourceRegistry: ObservableObject {
                     timeout: timeout
                 )
                 let started = Date()
+                // Search/stream/health responses must be fresh; a cached JSON
+                // response can mask a broken source or stale song ID.
+                request.cachePolicy = .reloadIgnoringLocalCacheData
                 let (data, response) = try await URLSession.shared.data(for: request)
                 let latency = max(1, Int(Date().timeIntervalSince(started) * 1000))
                 guard let http = response as? HTTPURLResponse else {
